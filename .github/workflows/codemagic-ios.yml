@@ -1,24 +1,73 @@
 name: Compiler iPhone + Watch sur Codemagic
-# GitHub n'a plus de Mac disponible : cette tâche (Linux) transmet les secrets Apple
-# déjà enregistrés sur GitHub à Codemagic et y lance la compilation + l'envoi TestFlight.
+# Logique de secours :
+#   1. À chaque modification de l'app, GitHub essaie d'abord de compiler sur ses Mac
+#      (workflow « iOS 27 Local AI Build »).
+#   2. Cette tâche Linux surveille ce build pendant 15 minutes.
+#      - Si GitHub a trouvé un Mac (le build démarre), on ne fait rien : GitHub s'en charge.
+#      - Si aucun Mac n'est trouvé en 15 minutes, on annule l'attente GitHub et on lance
+#        Codemagic avec les secrets Apple enregistrés sur GitHub.
+#   3. Lancement manuel (Run workflow) : Codemagic directement.
 on:
   workflow_dispatch:
   push:
     branches: [main]
     paths:
       - 'SarahIA/**'
-      - 'codemagic.yaml'
-      - '.github/workflows/codemagic-ios.yml'
 
 permissions:
   contents: read
+  actions: write
 
 jobs:
   lancer:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
+      - name: Attendre un Mac GitHub (15 minutes maximum)
+        id: arbitre
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            echo "Lancement manuel : Codemagic directement."
+            echo "codemagic=yes" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          DEADLINE=$(( $(date +%s) + 15*60 ))
+          RUN_ID=""
+          while [ "$(date +%s)" -lt "$DEADLINE" ]; do
+            if [ -z "$RUN_ID" ]; then
+              RUN_ID=$(gh api "repos/$REPO/actions/workflows/ios-build.yml/runs?head_sha=$SHA&per_page=1" --jq '.workflow_runs[0].id // empty' || true)
+              if [ -z "$RUN_ID" ]; then echo "Build GitHub pas encore créé…"; sleep 30; continue; fi
+              echo "Build GitHub : https://github.com/$REPO/actions/runs/$RUN_ID"
+            fi
+            JOB=$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs" --jq '.jobs[0] | "\(.status) \(.conclusion) \(.runner_name // "")"' || echo "unknown")
+            read -r STATUS CONCLUSION RUNNER <<<"$JOB"
+            echo "$(date +%H:%M:%S) job=$STATUS conclusion=$CONCLUSION mac=${RUNNER:-aucun}"
+            if [ "$STATUS" = "in_progress" ] || { [ "$STATUS" = "completed" ] && [ -n "${RUNNER:-}" ]; }; then
+              echo "GitHub a trouvé un Mac ($RUNNER) : pas besoin de Codemagic."
+              echo "codemagic=no" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+            if [ "$STATUS" = "completed" ] && [ -z "${RUNNER:-}" ]; then
+              echo "GitHub a abandonné sans Mac : Codemagic prend le relais."
+              echo "codemagic=yes" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+            sleep 30
+          done
+          if [ -n "$RUN_ID" ]; then
+            echo "Aucun Mac GitHub en 15 minutes : annulation de l'attente GitHub."
+            gh api -X POST "repos/$REPO/actions/runs/$RUN_ID/cancel" || true
+            echo "codemagic=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "Aucun build GitHub pour ce commit : rien à faire."
+            echo "codemagic=no" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Lancer la compilation Codemagic avec les secrets GitHub
+        if: steps.arbitre.outputs.codemagic == 'yes'
         env:
           CM_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -57,4 +106,9 @@ jobs:
           echo "Réponse Codemagic ($CODE) : $OUT"
           [ "$CODE" -lt 300 ]
           BUILD_ID=$(jq -r '.buildId // empty' <<<"$OUT")
-          echo "Compilation lancée : https://codemagic.io/app/6b0f1f7564213f4882e31ac5/build/$BUILD_ID" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Compilation Codemagic lancée : https://codemagic.io/app/6b0f1f7564213f4882e31ac5/build/$BUILD_ID" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Résumé
+        if: steps.arbitre.outputs.codemagic == 'no'
+        run: |
+          echo "Compilation faite par GitHub (Mac trouvé) ou rien à compiler, Codemagic non utilisé." | tee -a "$GITHUB_STEP_SUMMARY"
