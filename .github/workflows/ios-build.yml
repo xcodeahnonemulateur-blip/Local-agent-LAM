@@ -142,6 +142,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/QwenModels"
           curl -fL --retry 3 'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/LICENSE' -o "$RUNNER_TEMP/QwenModels/LICENSE"
 
+      - name: Generate high-contrast Apple Watch icon
+        run: python3 scripts/generate_watch_icon.py
+
       - name: Xcode version
         run: xcodebuild -version
 
