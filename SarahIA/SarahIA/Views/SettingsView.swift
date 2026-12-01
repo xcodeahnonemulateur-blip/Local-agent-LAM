@@ -2470,6 +2470,8 @@ struct SarahConnectionsView: View {
     @State private var nativeStatus = ""
     @State private var songs: [String] = []
     @State private var isLoadingMusic = false
+    @State private var musicPlayer: AVPlayer?
+    @State private var playingURL: URL?
     var initialDraft: String = ""
     var onResult: ((String) -> Void)? = nil
 
@@ -2540,13 +2542,32 @@ struct SarahConnectionsView: View {
             if !client.result.isEmpty {
                 Section("Résultat de l’outil") {
                     Text(client.result).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
-                    ForEach(client.links, id: \.self) { url in
-                        Link(destination: url) { Label(url.host ?? "Ouvrir", systemImage: "arrow.up.right.square") }
+                    ForEach(Array(client.links.enumerated()), id: \.offset) { index, url in
+                        if ["mp3", "m4a", "aac", "wav", "flac"].contains(url.pathExtension.lowercased()) {
+                            Button {
+                                if playingURL == url {
+                                    musicPlayer?.pause(); musicPlayer = nil; playingURL = nil
+                                } else {
+                                    musicPlayer?.pause()
+                                    let player = AVPlayer(url: url)
+                                    musicPlayer = player
+                                    playingURL = url
+                                    player.play()
+                                }
+                            } label: {
+                                Label(playingURL == url ? "Arrêter la piste \(index + 1)" : "Écouter la piste \(index + 1)", systemImage: playingURL == url ? "stop.circle.fill" : "play.circle.fill")
+                            }
+                            Text(url.host ?? "").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Link(destination: url) { Label("Ouvrir le lien \(index + 1) · " + (url.host ?? ""), systemImage: "arrow.up.right.square") }
                     }
                     if let onResult { Button("Ajouter le résultat à la discussion") { onResult(client.result) } }
                 }
             }
             Section("Studio musique · Suno") {
+                Button { UIPasteboard.general.string = draft; nativeStatus = "Paroles copiées." } label: {
+                    Label("Copier les paroles préparées", systemImage: "doc.on.doc")
+                }.disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 Link(destination: URL(string: "https://suno.com/create")!) {
                     Label("Ouvrir Suno", systemImage: "music.mic")
                 }
@@ -2555,7 +2576,7 @@ struct SarahConnectionsView: View {
         }
         .navigationTitle("Connexions")
         .onAppear { if draft.isEmpty { draft = initialDraft } }
-        .onDisappear { client.disconnect(); token = "" }
+        .onDisappear { client.disconnect(); token = ""; musicPlayer?.pause(); musicPlayer = nil; playingURL = nil }
         .onChange(of: tool) { _ in arguments = "{}" }
         .alert("Autoriser cet outil externe ?", isPresented: $approval) {
             Button("Exécuter") {
