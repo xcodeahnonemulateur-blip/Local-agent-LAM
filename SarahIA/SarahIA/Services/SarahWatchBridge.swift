@@ -13,6 +13,10 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
     @Published private(set) var isWatchInstalled = false
     @Published private(set) var isWatchReachable = false
 
+    // Retained UI route, including when the SwiftUI root has not mounted yet.
+    @Published private(set) var translationPresentationID: UUID?
+    private(set) var presentationMayReconnect = true
+    private var lastOpenedNotice: Double = 0
     private var lastLaunchNotice: Date?
     private var lastStoppedAt: Double = 0
 
@@ -151,6 +155,7 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
                    stoppedAt < live.watchSessionStartedAt.timeIntervalSince1970 { return }
                 self.lastStoppedAt = max(self.lastStoppedAt, message["stoppedAt"] as? Double ?? Date().timeIntervalSince1970)
                 self.pendingLaunchVoice = nil
+                self.translationPresentationID = nil
                 self.lastLaunchNotice = nil
                 UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["watch-translation-start"])
                 UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["watch-translation-start"])
@@ -192,32 +197,54 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
         }
     }
 
-    // Called after the user taps the notification and the scene is active.
+    // Presentation does not wait for a WatchConnectivity handshake.
+    private func requestTranslationPresentation(mayReconnect: Bool = true) {
+        presentationMayReconnect = mayReconnect
+        if translationPresentationID == nil { translationPresentationID = UUID() }
+    }
+
+    func consumeTranslationPresentation(_ id: UUID) {
+        guard translationPresentationID == id else { return }
+        translationPresentationID = nil
+    }
+
+    // Both scene connectionOptions and the notification delegate can deliver the
+    // same response on cold launch. Keep a single route, not two presentations.
     func resumeTranslationFromNotification(_ info: [AnyHashable: Any]) {
         guard info["watchTranslation"] as? Bool == true,
               let sent = info["requestedAt"] as? Double,
-              abs(Date().timeIntervalSince1970 - sent) < 120, sent > lastStoppedAt else { return }
+              sent > lastOpenedNotice else { return }
+        lastOpenedNotice = sent
+        let live = LiveTranslationSession.shared
         let voice = info["voice"] as? Bool ?? true
-        guard UIApplication.shared.applicationState == .active else {
-            pendingLaunchVoice = voice
-            pendingLaunchDeadline = Date().addingTimeInterval(30)
-            return
+        let fresh = abs(Date().timeIntervalSince1970 - sent) < 120 && sent > lastStoppedAt
+        let alreadyActive = live.isActive && live.microphoneSource == .watch
+        // Even a stale notification opens the right screen; it must not restart
+        // a stopped or expired microphone request.
+        if !alreadyActive && !live.isActive {
+            live.setLanguages(LiveLanguagePair(sourceLanguage: "he", targetLanguage: "fr", isVoiceEnabled: voice))
         }
-        // Ask Watch to start/retry; it acknowledges before recording starts.
-        if LiveTranslationSession.shared.isActive && LiveTranslationSession.shared.microphoneSource == .watch {
-            NotificationCenter.default.post(name: .sarahPresentLiveTranslation, object: nil)
-        } else if !requestStart() {
-            LiveTranslationSession.shared.setWatchError("Reconnecte l’Apple Watch et relance Translate Live.")
-        }
+        requestTranslationPresentation(mayReconnect: fresh || alreadyActive)
+        guard fresh, !alreadyActive else { return }
+        pendingLaunchVoice = voice
+        pendingLaunchStamp = sent
+        pendingLaunchDeadline = Date().addingTimeInterval(30)
+        resumePendingNotification()
     }
 
     private var pendingLaunchVoice: Bool?
+    private var pendingLaunchStamp: Double = 0
     private var pendingLaunchDeadline = Date.distantPast
     func resumePendingNotification() {
-        guard let voice = pendingLaunchVoice else { return }
+        guard UIApplication.shared.applicationState == .active,
+              pendingLaunchVoice != nil else { return }
         pendingLaunchVoice = nil
-        guard Date() < pendingLaunchDeadline else { return }
-        resumeTranslationFromNotification(["watchTranslation": true, "voice": voice, "requestedAt": Date().timeIntervalSince1970])
+        guard Date() < pendingLaunchDeadline, pendingLaunchStamp > lastStoppedAt,
+              abs(Date().timeIntervalSince1970 - pendingLaunchStamp) < 120 else { return }
+        let live = LiveTranslationSession.shared
+        guard !(live.isActive && live.microphoneSource == .watch) else { return }
+        // The watch retries its own request; ask once as an additional wake path.
+        _ = requestStart()
     }
 
     private func prepareTranslation(voice: Bool) -> [String: Any] {
@@ -252,7 +279,7 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
         }
         lastLaunchNotice = nil
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["watch-translation-start"])
-        NotificationCenter.default.post(name: .sarahPresentLiveTranslation, object: nil)
+        requestTranslationPresentation()
         return ["ready": true]
     }
 }
