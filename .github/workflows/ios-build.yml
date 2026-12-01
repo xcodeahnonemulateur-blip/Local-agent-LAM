@@ -247,20 +247,6 @@ jobs:
           curl -fL --retry 3 'https://huggingface.co/litert-community/MediaPipe-ImageClassifier-EfficientNet-Lite0/resolve/main/efficientnet_lite0_int8.tflite' -o "$APP_PATH/VisionModels/efficientnet_lite0_int8.tflite"
           curl -fL --retry 3 'https://www.apache.org/licenses/LICENSE-2.0.txt' -o "$APP_PATH/VisionModels/Apache-2.0.txt"
           python3 -c 'import sys; p=open(sys.argv[1],"rb"); assert p.read(8)[4:] == b"TFL3"' "$APP_PATH/VisionModels/efficientnet_lite0_int8.tflite"
-          python3 - "$APP_PATH/YoanAlert.wav" <<'PY'
-          import math, struct, sys, wave
-          rate = 22050
-          with wave.open(sys.argv[1], "wb") as w:
-              w.setparams((1, 2, rate, 0, "NONE", "not compressed"))
-              frames = bytearray()
-              for i in range(rate * 4):
-                  t = i / rate
-                  phase = t % 1
-                  envelope = max(0, min(1, phase / .03, (.65 - phase) / .04))
-                  value = int(11000 * envelope * math.sin(2 * math.pi * (660 if int(t * 2) % 2 == 0 else 880) * t))
-                  frames.extend(struct.pack("<h", value))
-              w.writeframes(frames)
-          PY
           mkdir -p "$APP_PATH/SarahEngine"
           cp "$RUNNER_TEMP/QwenModels/ios-device-packs-v2.json" "$APP_PATH/SarahEngine/"
           printf '%s  %s\n' '422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898' "$APP_PATH/WhisperModels/ggml-base.bin" | shasum -a 256 -c -
