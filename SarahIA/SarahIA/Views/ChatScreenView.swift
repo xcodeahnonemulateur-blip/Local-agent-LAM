@@ -19,7 +19,7 @@ public struct ChatScreenView: View {
     @State private var isShowingActionSheet = false
     @State private var isShowingConnections = false
     @State private var connectionsDraft = ""
-    @State private var isShowingLiveTranslation = false
+    @Binding private var isShowingLiveTranslation: Bool
     @State private var isShowingPhotoPicker = false
     @State private var selectedPhotoItems: [PhotosPickerItem] = []
     @State private var isShowingPhotoReview = false
@@ -32,9 +32,10 @@ public struct ChatScreenView: View {
     @AppStorage("sarah.airpods.offerTranslation") private var offerAirPodsTranslation = false
     @AppStorage("sarah.airpods.heardLanguage") private var airPodsHeardLanguage = "he"
 
-    public init(viewModel: ChatViewModel, isShowingSettings: Binding<Bool>) {
+    public init(viewModel: ChatViewModel, isShowingSettings: Binding<Bool>, isShowingLiveTranslation: Binding<Bool>) {
         self.viewModel = viewModel
         self._isShowingSettings = isShowingSettings
+        self._isShowingLiveTranslation = isShowingLiveTranslation
     }
 
     /// Le mode vocal et la traduction ne doivent jamais ouvrir deux micros simultanément.
@@ -255,19 +256,16 @@ public struct ChatScreenView: View {
         .sheet(isPresented: $viewModel.isShowingWebsiteBuilder) {
             WebsiteBuilderFlowView(viewModel: viewModel)
         }
-        .fullScreenCover(isPresented: $isShowingLiveTranslation) {
-            LiveTranslationView()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .sarahPresentLiveTranslation)) { _ in
-            // Si la Watch a démarré, la session existe déjà : afficher simplement.
-            if !isShowingLiveTranslation {
-                presentContinuousTranslation()
-            }
+        .onReceive(SarahWatchBridge.shared.$translationPresentationID) { id in
+            guard id != nil else { return }
+            keyboard.dismiss()
+            isShowingAirPodsTranslationOffer = false
+            isShowingActionSheet = false
+            isShowingConnections = false
+            viewModel.isShowingVAICodingStudio = false
+            viewModel.isShowingWebsiteBuilder = false
         }
         .onAppear {
-            if LiveTranslationSession.shared.isActive && LiveTranslationSession.shared.microphoneSource == .watch && !isShowingLiveTranslation {
-                presentContinuousTranslation()
-            }
             lastDetectedAirPods = nil
             refreshAirPodsTranslationOffer(allowOffer: true)
         }
