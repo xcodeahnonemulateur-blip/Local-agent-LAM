@@ -13,6 +13,7 @@ import Darwin
 public struct ContentView: View {
     @StateObject private var viewModel = ChatViewModel()
     @State private var isShowingSettings = false
+    @State private var isShowingConnections = false
     @StateObject private var engine = SarahEnginePackInstaller.shared
     @State private var showEngineInstaller = false
     @State private var isShowingStartupAnimation = true
@@ -52,7 +53,11 @@ public struct ContentView: View {
 
                     SidebarView(
                         viewModel: viewModel,
-                        isShowingSettings: $isShowingSettings
+                        isShowingSettings: $isShowingSettings,
+                        onOpenConnections: {
+                            viewModel.closeDrawer()
+                            isShowingConnections = true
+                        }
                     )
                     .frame(width: sidebarWidth)
                     .frame(maxHeight: .infinity)
@@ -79,6 +84,19 @@ public struct ContentView: View {
         }
         .sheet(isPresented: $isShowingSettings) {
             SettingsView(viewModel: viewModel)
+        }
+        .sheet(isPresented: $isShowingConnections) {
+            NavigationStack {
+                SarahConnectionsView(initialDraft: viewModel.inputText, onResult: { result in
+                    viewModel.appendExternalToolResult(result)
+                    isShowingConnections = false
+                })
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Fermer") { isShowingConnections = false }
+                    }
+                }
+            }
         }
         .sheet(isPresented: $showEngineInstaller) {
             SarahEngineInstallerView(engine: engine)
