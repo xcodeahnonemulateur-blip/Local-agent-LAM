@@ -2115,19 +2115,30 @@ private struct SarahIsraelAlertSettingsView: View {
     @State private var relaySecret = ""
     @AppStorage("yoanSelectedZone") private var zone = ""
     @State private var testStatus = ""
+    @State private var showAlertConsent = false
+    @State private var alertPermissionStatus = ""
     var body: some View {
         Form {
             Section("Alertes complémentaires") {
                 Toggle("Recevoir les informations Israël", isOn: $enabled)
                     .onChange(of: enabled) { on in
                         if on {
-                            NotificationService.shared.requestPermission()
+                            showAlertConsent = true
                             RedAlertService.shared.startMonitoring()
                         } else { RedAlertService.shared.stopMonitoring() }
                         relay.refreshRegistrationIfConfigured()
                     }
                 Text(relay.registered ? "Relais inscrit. La réception réelle dépend du serveur, de la source et d’iOS." : "Surveillance pendant l’utilisation uniquement, tant que le relais distant n’est pas inscrit.")
                     .font(.footnote)
+                Button("Autoriser les notifications de sécurité") {
+                    showAlertConsent = true
+                }
+                if !alertPermissionStatus.isEmpty {
+                    Text(alertPermissionStatus).font(.footnote)
+                }
+                Button("Ouvrir les réglages iOS") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                }
                 Button("Vérifier le flux") {
                     status = "Vérification…"
                     RedAlertService.shared.getSecurityStatusSummary { status = $0 }
@@ -2174,5 +2185,16 @@ private struct SarahIsraelAlertSettingsView: View {
             }
         }
         .navigationTitle("Sécurité intérieure Israël")
+        .alert("Activer les notifications de sécurité ?", isPresented: $showAlertConsent) {
+            Button("Continuer") {
+                YoanNotificationAuthorization.request { message in
+                    alertPermissionStatus = message
+                    relay.refreshRegistrationIfConfigured()
+                }
+            }
+            Button("Plus tard", role: .cancel) {}
+        } message: {
+            Text("Yoan peut afficher un écran d’alerte lorsque Local Agent est ouvert. Sur l’écran verrouillé ou dans une autre application, iOS présente une notification. Si Apple autorise les alertes critiques et que vous les acceptez, les alertes urgentes éligibles peuvent émettre un son même en mode silencieux. Yoan est complémentaire aux alertes officielles.")
+        }
     }
 }
