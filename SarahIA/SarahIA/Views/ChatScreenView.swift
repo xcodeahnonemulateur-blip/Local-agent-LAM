@@ -17,6 +17,7 @@ public struct ChatScreenView: View {
 
     @State private var isShowingActionSheet = false
     @State private var isShowingConnections = false
+    @State private var connectionsDraft = ""
     @State private var isShowingLiveTranslation = false
     @State private var isShowingPhotoPicker = false
     @State private var selectedPhotoItems: [PhotosPickerItem] = []
@@ -224,7 +225,7 @@ public struct ChatScreenView: View {
         }
         .sheet(isPresented: $isShowingConnections) {
             NavigationStack {
-                SarahConnectionsView(initialDraft: viewModel.inputText, onResult: { result in
+                SarahConnectionsView(initialDraft: connectionsDraft, onResult: { result in
                     viewModel.appendExternalToolResult(result)
                     isShowingConnections = false
                 })
@@ -421,7 +422,16 @@ public struct ChatScreenView: View {
                 keyboard.dismiss()
                 isShowingFileImporter = true
             },
-            onSend: { text in viewModel.sendMessage(text) },
+            onSend: { text in
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                let command = trimmed.split(separator: " ", maxSplits: 1).first?.lowercased()
+                if command == "/mcp" || command == "/suno" {
+                    connectionsDraft = trimmed.split(separator: " ", maxSplits: 1).dropFirst().first.map(String.init) ?? ""
+                    viewModel.inputText = ""
+                    keyboard.dismiss()
+                    isShowingConnections = true
+                } else { viewModel.sendMessage(text) }
+            },
             onCancel: { viewModel.cancelCurrentGeneration() },
             onToggleMic: { viewModel.toggleMicrophone() },
             onOpenVoiceOrb: {
@@ -454,7 +464,7 @@ public struct ChatScreenView: View {
                 Button("Ethel") { viewModel.activeAgent = .ethel }
                 Button("Nathan") { viewModel.activeAgent = .nathan }
                 Divider()
-                Button { keyboard.dismiss(); isShowingConnections = true } label: {
+                Button { keyboard.dismiss(); connectionsDraft = viewModel.inputText; isShowingConnections = true } label: {
                     Label("Connexions MCP", systemImage: "point.3.connected.trianglepath.dotted")
                 }
                 Button("Outils") { isShowingActionSheet = true }
