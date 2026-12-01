@@ -545,6 +545,7 @@ public final class ChatViewModel: ObservableObject {
                   self.isContinuousConversationActive,
                   !self.isVoiceMicrophoneMuted,
                   !self.isTyping,
+                  !LiveTranslationSession.shared.isActive,
                   !self.voiceManager.isSpeaking else { return }
 
             let recognizer = WhisperSpeechRecognizer.shared
@@ -662,6 +663,16 @@ public final class ChatViewModel: ObservableObject {
         isContinuousConversationActive = false
         isVoiceMicrophoneMuted = false
         isBargeInMonitorActive = false
+
+        // A watch-started translation may already own the audio session. Its bridge
+        // stopped chat capture before starting translation; do not deactivate its audio.
+        if LiveTranslationSession.shared.isActive {
+            isMicRunning = false
+            micInputLevel = 0
+            liveTranscriptionText = ""
+            voiceStatus = .idle
+            return
+        }
 
         // Couper d'abord la synthèse, puis la capture micro. Dans l'ordre inverse,
         // la session AVAudioSession pouvait rester active si Sarah parlait encore.
