@@ -41,7 +41,9 @@ struct WatchHomeView: View {
                     HStack(spacing: 5) {
                         Image(systemName: "infinity")
                             .font(.title2.weight(.bold))
-                            .foregroundStyle(WatchPalette.violet)
+                            .foregroundStyle(.white)
+                            .padding(6)
+                            .background(WatchPalette.blue, in: Circle())
                         VStack(alignment: .leading, spacing: 0) {
                             Text("Sarahia").font(.headline)
                             Text("Local Agent LLM").font(.system(size: 10))
@@ -132,6 +134,11 @@ private struct WatchListeningView: View {
     var body: some View {
         if mode == .translate {
             translatePanel
+                .onAppear {
+                    guard !started else { return }
+                    started = true
+                    if !link.isRecording && !link.isStarting { link.start(mode: "translate") }
+                }
         } else {
         ScrollView {
             VStack(spacing: 12) {
@@ -214,11 +221,20 @@ private struct WatchListeningView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                     HStack(spacing: 4) {
-                        languagePill("🇮🇱", "Hébreu")
-                        Image(systemName: "arrow.right")
-                            .font(.system(size: 10, weight: .semibold)).foregroundStyle(.cyan)
-                        languagePill("🇫🇷", "Français")
+                        Button { link.setSourceLanguage("fr") } label: {
+                            Label("FR → HE", systemImage: "arrow.right")
+                                .font(.system(size: 11, weight: .bold))
+                                .frame(maxWidth: .infinity, minHeight: 34)
+                                .background(link.sourceLanguage == "fr" ? Color.blue : WatchPalette.panel, in: Capsule())
+                        }.buttonStyle(.plain)
+                        Button { link.setSourceLanguage("he") } label: {
+                            Label("HE → FR", systemImage: "arrow.left")
+                                .font(.system(size: 11, weight: .bold))
+                                .frame(maxWidth: .infinity, minHeight: 34)
+                                .background(link.sourceLanguage == "he" ? Color.blue : WatchPalette.panel, in: Capsule())
+                        }.buttonStyle(.plain)
                     }
+                    .foregroundStyle(.white)
                     ReactiveListeningOrb(level: link.inputLevel,
                                          listening: link.isRecording && link.activeMode == "translate")
                         .frame(width: diameter, height: diameter)
@@ -233,18 +249,19 @@ private struct WatchListeningView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     VStack(spacing: 4) {
-                        Text(link.frenchText.isEmpty ? "La traduction apparaît ici" : link.frenchText)
+                        Text(link.translationText.isEmpty ? "La traduction apparaît ici" : link.translationText)
                             .font(.system(size: compact ? 12 : 14, weight: .semibold))
-                            .foregroundStyle(link.frenchText.isEmpty ? Color.secondary : Color.white)
+                            .foregroundStyle(link.translationText.isEmpty ? Color.secondary : Color.white)
+                            .environment(\.layoutDirection, link.sourceLanguage == "fr" ? .rightToLeft : .leftToRight)
                             .lineLimit(2)
                             .frame(maxWidth: .infinity)
-                        if !link.recognizedText.isEmpty {
+                        if !link.originalText.isEmpty {
                             Divider().overlay(Color.cyan.opacity(0.25))
-                            Text(link.recognizedText)
+                            Text(link.originalText)
                                 .font(.system(size: compact ? 11 : 13))
                                 .foregroundStyle(.cyan)
                                 .lineLimit(2)
-                                .environment(\.layoutDirection, .rightToLeft)
+                                .environment(\.layoutDirection, link.sourceLanguage == "he" ? .rightToLeft : .leftToRight)
                                 .frame(maxWidth: .infinity)
                         }
                     }
@@ -314,11 +331,12 @@ private struct WatchListeningView: View {
             ScrollView {
                 VStack(spacing: 8) {
                     Text("Traduction").font(.headline)
-                    Text(link.frenchText.isEmpty ? "Aucune traduction" : link.frenchText)
-                    if !link.recognizedText.isEmpty {
+                    Text(link.translationText.isEmpty ? "Aucune traduction" : link.translationText)
+                        .environment(\.layoutDirection, link.sourceLanguage == "fr" ? .rightToLeft : .leftToRight)
+                    if !link.originalText.isEmpty {
                         Divider()
-                        Text(link.recognizedText).foregroundStyle(.cyan)
-                            .environment(\.layoutDirection, .rightToLeft)
+                        Text(link.originalText).foregroundStyle(.cyan)
+                            .environment(\.layoutDirection, link.sourceLanguage == "he" ? .rightToLeft : .leftToRight)
                     }
                 }.frame(maxWidth: .infinity).padding(5)
             }
@@ -455,6 +473,31 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
     @Published var message = "Prêt à écouter"
     @Published var recognizedText = ""
     @Published var frenchText = ""
+    @Published private(set) var sourceLanguage = "he"
+    var originalText: String { sourceLanguage == "fr" ? frenchText : recognizedText }
+    var translationText: String { sourceLanguage == "fr" ? recognizedText : frenchText }
+
+    func setSourceLanguage(_ source: String) {
+        guard ["he", "fr"].contains(source), source != sourceLanguage else { return }
+        guard !isRecording || reachable else { message = "Reconnecte l’iPhone pour changer la langue."; return }
+        if !isRecording {
+            sourceLanguage = source
+            recognizedText = ""; frenchText = ""
+            return
+        }
+        let epoch = startEpoch
+        WCSession.default.sendMessage(["type": "watch.language", "source": source],
+            replyHandler: { [weak self] reply in
+                DispatchQueue.main.async {
+                    guard let self, self.startEpoch == epoch,
+                          let actual = reply["source"] as? String, ["he", "fr"].contains(actual) else { return }
+                    self.sourceLanguage = actual
+                    self.recognizedText = ""; self.frenchText = ""
+                }
+            }, errorHandler: { [weak self] _ in
+                DispatchQueue.main.async { self?.message = "Impossible de changer la langue. Réessaie." }
+            })
+    }
 
     private let audioEngine = AVAudioEngine()
     private var audioConverter: AVAudioConverter?
@@ -512,7 +555,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
             if mode == "translate", !queuedStartNotice, WCSession.default.activationState == .activated {
                 queuedStartNotice = true
                 let epoch = startEpoch
-                let info: [String: Any] = ["type": "watch.start", "mode": mode, "voice": phoneVoiceEnabled, "requestedAt": sessionStartedAt.timeIntervalSince1970]
+                let info: [String: Any] = ["type": "watch.start", "mode": mode, "voice": phoneVoiceEnabled, "source": sourceLanguage, "requestedAt": sessionStartedAt.timeIntervalSince1970]
                 SarahWatchPushRelay.requestStart { [weak self] accepted in
                     DispatchQueue.main.async {
                         guard let self, self.startEpoch == epoch, self.pendingStartMode != nil else { return }
@@ -529,11 +572,12 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         isStarting = true
         let epoch = startEpoch
         if mode == "translate" {
-            WCSession.default.sendMessage(["type": "watch.start", "mode": mode, "voice": phoneVoiceEnabled, "requestedAt": sessionStartedAt.timeIntervalSince1970],
+            WCSession.default.sendMessage(["type": "watch.start", "mode": mode, "voice": phoneVoiceEnabled, "source": sourceLanguage, "requestedAt": sessionStartedAt.timeIntervalSince1970],
                 replyHandler: { [weak self] reply in
                     DispatchQueue.main.async {
                         guard let self, self.startEpoch == epoch, self.pendingStartMode != nil else { return }
                         if reply["ready"] as? Bool == true {
+                            if let source = reply["source"] as? String, ["he", "fr"].contains(source) { self.sourceLanguage = source }
                             self.requestCapturePermission(mode: mode, epoch: epoch)
                         } else {
                             self.isStarting = false
@@ -548,7 +592,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
                         self.message = "Réveil de l’iPhone…"
                         if !self.queuedStartNotice {
                             self.queuedStartNotice = true
-                            let info: [String: Any] = ["type": "watch.start", "mode": mode, "voice": self.phoneVoiceEnabled, "requestedAt": self.sessionStartedAt.timeIntervalSince1970]
+                            let info: [String: Any] = ["type": "watch.start", "mode": mode, "voice": self.phoneVoiceEnabled, "source": self.sourceLanguage, "requestedAt": self.sessionStartedAt.timeIntervalSince1970]
                             SarahWatchPushRelay.requestStart { accepted in
                                 DispatchQueue.main.async {
                                     guard self.startEpoch == epoch, self.pendingStartMode != nil else { return }
@@ -821,7 +865,14 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
                 self.start(mode: "translate")
             case "iphone.stop":
                 self.applyPhoneStop(message)
+            case "phone.language":
+                if let source = message["source"] as? String, ["fr", "he"].contains(source), source != self.sourceLanguage {
+                    self.sourceLanguage = source
+                    self.recognizedText = ""; self.frenchText = ""
+                }
             case "phone.transcript":
+                guard self.isRecording || self.isStarting else { return }
+                if let source = message["source"] as? String, source != self.sourceLanguage { return }
                 self.recognizedText = message["he"] as? String ?? ""
                 self.frenchText = message["fr"] as? String ?? ""
             case "phone.status":
