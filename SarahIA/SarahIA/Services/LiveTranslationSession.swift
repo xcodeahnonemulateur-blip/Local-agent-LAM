@@ -207,6 +207,20 @@ public final class LiveTranslationSession: ObservableObject {
         items.removeAll()
     }
 
+    public func resetForNewSession() {
+        stop()
+        items.removeAll()
+        lastError = nil
+        micEnergy = 0
+        isMuted = false
+        headphonesOnly = false
+        microphoneSource = .iphone
+        languagePair = LiveLanguagePair()
+        muteLock.lock()
+        audioThreadMuted = false
+        muteLock.unlock()
+    }
+
     // MARK: - Contrôles
 
     public func toggleMute() {
@@ -244,12 +258,15 @@ public final class LiveTranslationSession: ObservableObject {
     // MARK: - Transcription
 
     private func upsert(_ item: LiveTranscriptItem) {
+        guard isActive else { return }
         if microphoneSource == .watch {
             if item.isSpeech {
                 // Les segments partiels sont envoyés aussi : la montre montre la parole
                 // reconnue puis la traduction dès qu'elle est disponible.
-                let french = item.translatedText == "…" ? "" : item.translatedText
-                SarahWatchBridge.shared.sendTranscript(hebrew: item.originalText, french: french)
+                let translated = item.translatedText == "…" ? "" : item.translatedText
+                let hebrew = item.originalLanguage == "he" ? item.originalText : translated
+                let french = item.originalLanguage == "fr" ? item.originalText : translated
+                SarahWatchBridge.shared.sendTranscript(hebrew: hebrew, french: french)
             } else {
                 SarahWatchBridge.shared.sendStatus(item.originalText)
             }
