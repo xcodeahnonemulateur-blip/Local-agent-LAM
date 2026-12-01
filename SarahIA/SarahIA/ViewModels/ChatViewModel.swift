@@ -205,7 +205,8 @@ public final class ChatViewModel: ObservableObject {
         NotificationCenter.default.publisher(for: NSNotification.Name("WhisperSpeechRecognizerStateChanged"))
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                guard let self = self else { return }
+                guard let self = self, self.isContinuousConversationActive, !self.isVoiceMicrophoneMuted else { return }
+                if self.voiceManager.isSpeaking { self.voiceStatus = .speaking; return }
                 switch WhisperSpeechRecognizer.shared.state {
                 case .idle:
                     if self.isTyping {
@@ -214,7 +215,8 @@ public final class ChatViewModel: ObservableObject {
                        !self.isVoiceMicrophoneMuted,
                        !self.voiceManager.isSpeaking,
                        !WhisperSpeechRecognizer.shared.isListening {
-                        self.voiceStatus = .idle
+                        self.voiceStatus = .starting
+                        self.scheduleVoiceListeningRecovery()
                     }
                 case .listening:
                     self.isMicRunning = true
@@ -476,7 +478,7 @@ public final class ChatViewModel: ObservableObject {
 
         WhisperSpeechRecognizer.shared.onFinalTranscription = { [weak self] finalTranscription in
             // Un résultat Whisper retardé ne doit pas rouvrir le chat pendant Live Translate.
-            guard let self = self, self.isContinuousConversationActive else { return }
+            guard let self = self, self.isContinuousConversationActive, !self.isVoiceMicrophoneMuted, !self.isTyping, !LiveTranslationSession.shared.isActive else { return }
             let cleaned = finalTranscription.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !cleaned.isEmpty else {
                 // Whisper peut rendre une transcription vide sur une pause ou
@@ -509,15 +511,11 @@ public final class ChatViewModel: ObservableObject {
                 return
             }
 
-            self.isBargeInMonitorActive = true
-            AudioSessionManager.shared.restoreContinuousVoiceSessionIfNeeded()
-            if !WhisperSpeechRecognizer.shared.isListening {
-                WhisperSpeechRecognizer.shared.startListening(
-                    autoFinalizeOnSilence: true,
-                    preserveActiveSpeech: true
-                )
-            }
-            self.isMicRunning = WhisperSpeechRecognizer.shared.isListening
+            // Stable half-duplex: avoid recording the assistant's own TTS.
+            self.isBargeInMonitorActive = false
+            WhisperSpeechRecognizer.shared.stopListening()
+            self.isMicRunning = false
+            self.voiceStatus = .speaking
         }
         
         voiceManager.onSpeechFinished = { [weak self] in
@@ -526,39 +524,14 @@ public final class ChatViewModel: ObservableObject {
             self.currentSpeakingText = nil
             self.haptics.speechFinished()
 
-            let finishedWithoutBargeIn = self.isBargeInMonitorActive
             self.isBargeInMonitorActive = false
-
-            guard self.isContinuousConversationActive,
-                  !self.isVoiceMicrophoneMuted else {
+            guard self.isContinuousConversationActive, !self.isVoiceMicrophoneMuted else {
                 self.voiceStatus = .idle
                 return
             }
-
-            if finishedWithoutBargeIn {
-                // Sarah a fini normalement. On jette le tampon utilisé uniquement
-                // pour surveiller une interruption afin qu'aucun résidu d'écho ne
-                // devienne un faux message, puis on repart sur une capture propre.
-                WhisperSpeechRecognizer.shared.stopListening()
-                self.isMicRunning = false
-                self.voiceStatus = .starting
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) {
-                    guard self.isContinuousConversationActive,
-                          !self.isVoiceMicrophoneMuted,
-                          !self.voiceManager.isSpeaking else { return }
-                    WhisperSpeechRecognizer.shared.startListening(
-                        autoFinalizeOnSilence: true,
-                        preserveActiveSpeech: true
-                    )
-                    self.isMicRunning = WhisperSpeechRecognizer.shared.isListening
-                    self.voiceStatus = self.isMicRunning ? .listening(level: self.micInputLevel) : .starting
-                    if !self.isMicRunning { self.scheduleVoiceListeningRecovery() }
-                }
-            } else {
-                // Barge-in : Whisper est déjà en train d'enregistrer l'utilisateur.
-                self.isMicRunning = WhisperSpeechRecognizer.shared.isListening
-                self.voiceStatus = self.isMicRunning ? .listening(level: self.micInputLevel) : .starting
-            }
+            self.isMicRunning = false
+            self.voiceStatus = .starting
+            self.scheduleVoiceListeningRecovery(after: 0.25)
         }
     }
     
@@ -582,7 +555,7 @@ public final class ChatViewModel: ObservableObject {
                 self.scheduleVoiceListeningRecovery(after: 0.8)
                 return
             }
-            if WhisperService.shared.lastError != nil { return }
+            if let error = WhisperService.shared.lastError { self.voiceStatus = .error(error); return }
 
             AudioSessionManager.shared.restoreContinuousVoiceSessionIfNeeded()
             recognizer.startListening(autoFinalizeOnSilence: true, preserveActiveSpeech: true)
@@ -606,7 +579,7 @@ public final class ChatViewModel: ObservableObject {
             isVoiceStarting = false
         }
         if isContinuousConversationActive && !isVoiceMicrophoneMuted &&
-           !(isVoiceStarting && !isMicRunning) {
+           !(isVoiceStarting && !isMicRunning && WhisperService.shared.lastError != nil) {
             isVoiceMicrophoneMuted = true
             WhisperSpeechRecognizer.shared.stopListening()
             isMicRunning = false
@@ -676,7 +649,7 @@ public final class ChatViewModel: ObservableObject {
         isMicRunning = WhisperSpeechRecognizer.shared.isListening
         if isMicRunning {
             voiceStatus = .listening(level: 0.0)
-        } else if WhisperService.shared.isModelLoading || WhisperService.shared.isTranscribing {
+        } else {
             scheduleVoiceListeningRecovery(after: 0.8)
         }
     }
@@ -934,7 +907,7 @@ public final class ChatViewModel: ObservableObject {
                     self.vaiCurrentCode = code
                 }
                 
-                let shouldSpeakAutomatically = self.isContinuousConversationActive
+                let shouldSpeakAutomatically = self.isContinuousConversationActive && !LiveTranslationSession.shared.isActive
                 if shouldSpeakAutomatically {
                     if let transitionPart = response.handoffSarahTransition,
                        let agentPart = response.handoffAgentGreeting {
