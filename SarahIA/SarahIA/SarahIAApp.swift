@@ -527,6 +527,12 @@ private struct YoanSafetyScreen: View {
                             } else {
                                 Image(systemName: waiting ? "hourglass" : "exclamationmark.triangle.fill").font(.system(size: 92)).padding(18)
                                 Text(waiting ? YoanWords.pick("Exercice : attendre les consignes.", "Exercise: await instructions.", "תרגיל: המתינו להנחיות.") : YoanWords.pick("Consulte immédiatement les consignes officielles.", "Check official instructions immediately.", "יש לעיין מיד בהנחיות פיקוד העורף.")).font(.title2.bold()).multilineTextAlignment(.center)
+                                if !event.isTest && event.isLocal {
+                                    Text(String(format: "%02d:%02d", Int(elapsed)/60, Int(elapsed)%60))
+                                        .font(.system(size: 48, weight: .heavy, design: .monospaced))
+                                    Text(YoanWords.pick("Temps écoulé depuis réception · pas un délai de sécurité", "Time since receipt · not a shelter deadline", "זמן מאז קבלת ההתרעה · לא זמן למיגון"))
+                                        .font(.caption.bold()).multilineTextAlignment(.center)
+                                }
                                 if !event.title.isEmpty { Text(event.title).font(.headline) }
                                 if !event.instructions.isEmpty { Text(event.instructions).multilineTextAlignment(.center) }
                             }
