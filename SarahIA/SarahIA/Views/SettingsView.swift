@@ -2,6 +2,8 @@ import SwiftUI
 import UIKit
 import AVFoundation
 import CoreLocation
+import MessageUI
+import MediaPlayer
 
 /// Vue Réglages de Sarah AI Multi-Agents : moteurs locaux, voix et runtime de code agentique optionnel :
 /// - Section Mode : Bouton et sélecteur interactif des Modes (Sarah, Nathan, Esther, Tom, Yohan, Ethel)
@@ -107,6 +109,16 @@ public struct SettingsView: View {
                                 tint: .orange,
                                 title: "Sécurité intérieure · Israël",
                                 detail: "Flux Pikoud HaOref, notifications complémentaires"
+                            )
+
+                            settingsDivider
+
+                            settingsLink(
+                                destination: SarahConnectionsView(),
+                                icon: "point.3.connected.trianglepath.dotted",
+                                tint: .cyan,
+                                title: "Connexions MCP",
+                                detail: "Mail, messages, musique et outils externes"
                             )
 
                             settingsDivider
@@ -2271,6 +2283,349 @@ private struct SarahIsraelAlertSettingsView: View {
             Button("Plus tard", role: .cancel) {}
         } message: {
             Text("Yoan peut afficher un écran d’alerte lorsque Local Agent est ouvert. Sur l’écran verrouillé ou dans une autre application, iOS présente une notification. Si Apple autorise les alertes critiques et que vous les acceptez, les alertes urgentes éligibles peuvent émettre un son même en mode silencieux. Yoan est complémentaire aux alertes officielles.")
+        }
+    }
+}
+
+
+// MARK: - Connections: explicit, user-approved tool calls.
+// The phone is a client of an existing trusted MCP server, not a background daemon.
+// This initial transport supports MCP 2025-11-25 Streamable HTTP with finite responses.
+private final class SarahMCPNoRedirect: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+@MainActor private final class SarahMCPClient: ObservableObject {
+    struct Tool: Identifiable {
+        let id: String
+        let description: String
+        let schema: String
+    }
+    @Published private(set) var tools: [Tool] = []
+    @Published private(set) var result = ""
+    @Published private(set) var links: [URL] = []
+    @Published private(set) var busy = false
+    @Published private(set) var connected = false
+    @Published private(set) var status = "Non connecté"
+    private var endpoint: URL?
+    private var bearer = ""
+    private var sessionID: String?
+    private var version = "2025-11-25"
+    private var epoch = UUID()
+    private lazy var network = URLSession(configuration: .ephemeral, delegate: SarahMCPNoRedirect(), delegateQueue: nil)
+    private func failure(_ text: String) -> NSError {
+        NSError(domain: "SarahMCP", code: 1, userInfo: [NSLocalizedDescriptionKey: text])
+    }
+    func disconnect() {
+        epoch = UUID()
+        endpoint = nil
+        bearer = ""
+        sessionID = nil
+        tools = []
+        result = ""
+        links = []
+        connected = false
+        busy = false
+        status = "Non connecté"
+        network.invalidateAndCancel()
+        network = URLSession(configuration: .ephemeral, delegate: SarahMCPNoRedirect(), delegateQueue: nil)
+    }
+    private func rpc(_ method: String, params: [String: Any], notification: Bool = false) async throws -> [String: Any] {
+        guard let endpoint else { throw failure("Aucun serveur.") }
+        let current = epoch
+        let id = UUID().uuidString
+        var body: [String: Any] = ["jsonrpc": "2.0", "method": method, "params": params]
+        if !notification { body["id"] = id }
+        var request = URLRequest(url: endpoint, timeoutInterval: 60)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
+        if method != "initialize" { request.setValue(version, forHTTPHeaderField: "MCP-Protocol-Version") }
+        if let sessionID { request.setValue(sessionID, forHTTPHeaderField: "Mcp-Session-Id") }
+        if !bearer.isEmpty { request.setValue("Bearer " + bearer, forHTTPHeaderField: "Authorization") }
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, response) = try await network.data(for: request)
+        guard current == epoch else { throw CancellationError() }
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            throw failure("Connexion refusée ou erreur HTTP. Vérifiez le serveur et son autorisation.")
+        }
+        guard data.count <= 2_000_000 else { throw failure("Réponse trop volumineuse.") }
+        if let newSession = http.value(forHTTPHeaderField: "Mcp-Session-Id") { sessionID = newSession }
+        if notification { return [:] }
+        var candidates: [[String: Any]] = []
+        if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] { candidates.append(object) }
+        else if let stream = String(data: data, encoding: .utf8) {
+            for event in stream.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n\n") {
+                let payload = event.components(separatedBy: "\n").filter { $0.hasPrefix("data:") }
+                    .map { String($0.dropFirst(5)).trimmingCharacters(in: .whitespaces) }.joined(separator: "\n")
+                if let bytes = payload.data(using: .utf8), let object = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any] { candidates.append(object) }
+            }
+        }
+        guard let message = candidates.first(where: { $0["id"] as? String == id }) else {
+            throw failure("Réponse MCP non reconnue. Un flux permanent n’est pas encore pris en charge.")
+        }
+        if let error = message["error"] as? [String: Any] { throw failure(String((error["message"] as? String ?? "Erreur MCP").prefix(300))) }
+        guard let result = message["result"] as? [String: Any] else { throw failure("Résultat MCP absent.") }
+        return result
+    }
+    func connect(address: String, token: String) async {
+        guard !busy else { return }
+        disconnect()
+        guard let url = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
+              url.scheme?.lowercased() == "https", url.host != nil,
+              url.user == nil, url.password == nil, url.fragment == nil, url.query == nil else {
+            status = "Saisissez une adresse HTTPS MCP de confiance, sans identifiant dans l’URL."
+            return
+        }
+        endpoint = url
+        bearer = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        busy = true
+        let current = epoch
+        defer { if current == epoch { busy = false } }
+        do {
+            let initResult = try await rpc("initialize", params: [
+                "protocolVersion": "2025-11-25", "capabilities": [:],
+                "clientInfo": ["name": "Local Agent LLM", "version": "1.0"]
+            ])
+            guard let accepted = initResult["protocolVersion"] as? String, ["2025-11-25", "2025-06-18", "2025-03-26"].contains(accepted) else {
+                throw failure("Version MCP non prise en charge par ce client.")
+            }
+            version = accepted
+            _ = try await rpc("notifications/initialized", params: [:], notification: true)
+            var found: [Tool] = []
+            var cursor: String?
+            for _ in 0..<5 {
+                let page = try await rpc("tools/list", params: cursor.map { ["cursor": $0] } ?? [:])
+                for item in page["tools"] as? [[String: Any]] ?? [] {
+                    guard let name = item["name"] as? String, !name.isEmpty else { continue }
+                    let schema = item["inputSchema"] as? [String: Any] ?? [:]
+                    let bytes = try JSONSerialization.data(withJSONObject: schema, options: [.prettyPrinted, .sortedKeys])
+                    if !found.contains(where: { $0.id == name }) {
+                        found.append(Tool(id: name, description: String((item["description"] as? String ?? "").prefix(500)), schema: String(data: bytes, encoding: .utf8) ?? "{}"))
+                    }
+                }
+                cursor = page["nextCursor"] as? String
+                if cursor == nil { break }
+            }
+            guard current == epoch else { return }
+            tools = found
+            connected = true
+            status = "\(found.count) outil(s) disponible(s)" + (cursor == nil ? "" : " · liste partielle")
+        } catch {
+            guard current == epoch else { return }
+            disconnect()
+            status = error.localizedDescription
+        }
+    }
+    func run(tool: String, arguments: String) async {
+        guard connected, !busy, tools.contains(where: { $0.id == tool }) else { return }
+        guard let bytes = arguments.data(using: .utf8), bytes.count <= 64_000,
+              let args = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any] else {
+            status = "Les paramètres doivent être un objet JSON valide."
+            return
+        }
+        busy = true
+        let current = epoch
+        result = ""
+        links = []
+        defer { if current == epoch { busy = false } }
+        do {
+            let output = try await rpc("tools/call", params: ["name": tool, "arguments": args])
+            guard current == epoch else { return }
+            let bytes = try JSONSerialization.data(withJSONObject: output, options: [.prettyPrinted, .sortedKeys])
+            result = String((String(data: bytes, encoding: .utf8) ?? "").prefix(24_000))
+            status = output["isError"] as? Bool == true ? "Erreur renvoyée par l’outil" : "Réponse reçue"
+            var urls: [URL] = []
+            func collect(_ value: Any) {
+                guard urls.count < 12 else { return }
+                if let text = value as? String, let url = URL(string: text), url.scheme == "https",
+                   url.host != nil, url.user == nil, url.password == nil, !urls.contains(url) {
+                    urls.append(url)
+                } else if let values = value as? [Any] { values.forEach(collect) }
+                else if let object = value as? [String: Any] { object.values.forEach(collect) }
+            }
+            collect(output)
+            links = urls
+        } catch {
+            if current == epoch { status = error.localizedDescription }
+        }
+    }
+}
+
+struct SarahConnectionsView: View {
+    @StateObject private var client = SarahMCPClient()
+    @AppStorage("sarah.mcp.endpoint") private var address = ""
+    @State private var token = ""
+    @State private var tool = ""
+    @State private var arguments = "{}"
+    @State private var approval = false
+    @State private var draft = ""
+    @State private var recipient = ""
+    @State private var subject = ""
+    @State private var composer: SarahNativeComposer.Kind?
+    @State private var nativeStatus = ""
+    @State private var songs: [String] = []
+    @State private var isLoadingMusic = false
+    var initialDraft: String = ""
+    var onResult: ((String) -> Void)? = nil
+
+    var body: some View {
+        Form {
+            Section {
+                HStack(spacing: 14) {
+                    Image(systemName: "point.3.connected.trianglepath.dotted")
+                        .font(.system(size: 30, weight: .semibold))
+                        .foregroundStyle(.cyan)
+                        .frame(width: 56, height: 56)
+                        .background(.cyan.opacity(0.13), in: RoundedRectangle(cornerRadius: 16))
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("Connecter Sarah").font(.title2.bold())
+                        Text("Vos outils, votre contrôle").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }.padding(.vertical, 8)
+            }
+            Section("Outils du téléphone") {
+                TextField("Destinataire (email ou numéro)", text: $recipient)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                TextField("Objet (mail)", text: $subject)
+                TextEditor(text: $draft).frame(minHeight: 76)
+                Button { openComposer(.mail) } label: { Label("Préparer un email", systemImage: "envelope") }
+                Button { openComposer(.message) } label: { Label("Préparer un message", systemImage: "message") }
+                Button { readMusic() } label: { Label("Afficher ma bibliothèque musicale", systemImage: "music.note.list") }.disabled(isLoadingMusic)
+                if !nativeStatus.isEmpty { Text(nativeStatus).font(.footnote) }
+                ForEach(Array(songs.enumerated()), id: \.offset) { _, song in Text(song).font(.subheadline) }
+                Text("Mail et Messages s’ouvrent avec le texte préparé. L’envoi est validé par vous. Aucun accès à votre boîte de réception ni à l’historique des SMS.").font(.footnote).foregroundStyle(.secondary)
+            }
+            Section("Serveur MCP · Streamable HTTP") {
+                TextField("https://serveur.example/mcp", text: $address)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                    .disabled(client.connected || client.busy)
+                SecureField("Jeton d’accès (facultatif, session uniquement)", text: $token)
+                    .textInputAutocapitalization(.never).disabled(client.connected || client.busy)
+                if client.connected {
+                    Button("Déconnecter", role: .destructive) { client.disconnect(); token = ""; tool = ""; arguments = "{}" }
+                } else {
+                    Button("Connecter et découvrir les outils") {
+                        let credential = token
+                        token = ""
+                        Task { await client.connect(address: address, token: credential) }
+                    }.disabled(client.busy || address.isEmpty)
+                }
+                HStack {
+                    if client.busy { ProgressView() }
+                    Text(client.status).font(.footnote)
+                }
+                Text("Utilisez un serveur HTTPS de confiance, par exemple sur votre ordinateur avec un certificat reconnu. Rien n’est envoyé automatiquement depuis une conversation.").font(.footnote).foregroundStyle(.secondary)
+            }
+            if client.connected {
+                Section("Outils disponibles") {
+                    Picker("Outil", selection: $tool) {
+                        Text("Sélectionner").tag("")
+                        ForEach(client.tools) { item in Text(item.id).tag(item.id) }
+                    }
+                    if let selected = client.tools.first(where: { $0.id == tool }) {
+                        Text(selected.description).font(.footnote)
+                        DisclosureGroup("Schéma des paramètres") {
+                            Text(selected.schema).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                        }
+                        TextEditor(text: $arguments).font(.system(.body, design: .monospaced)).frame(minHeight: 100)
+                        Button("Vérifier et exécuter") { approval = true }.disabled(client.busy)
+                    }
+                }
+            }
+            if !client.result.isEmpty {
+                Section("Résultat de l’outil") {
+                    Text(client.result).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                    ForEach(client.links, id: \.self) { url in
+                        Link(destination: url) { Label(url.host ?? "Ouvrir", systemImage: "arrow.up.right.square") }
+                    }
+                    if let onResult { Button("Ajouter le résultat à la discussion") { onResult(client.result) } }
+                }
+            }
+            Section("Studio musique · Suno") {
+                Link(destination: URL(string: "https://suno.com/create")!) {
+                    Label("Ouvrir Suno", systemImage: "music.mic")
+                }
+                Text("Préparez vos paroles dans Sarah, puis ouvrez Suno. Pour générer et récupérer automatiquement des morceaux, connectez un serveur MCP disposant d’une API musicale autorisée. Aucun cookie ni mot de passe Suno n’est demandé.").font(.footnote)
+            }
+        }
+        .navigationTitle("Connexions")
+        .onAppear { if draft.isEmpty { draft = initialDraft } }
+        .onDisappear { client.disconnect(); token = "" }
+        .onChange(of: tool) { _ in arguments = "{}" }
+        .alert("Autoriser cet outil externe ?", isPresented: $approval) {
+            Button("Exécuter") {
+                let name = tool, params = arguments
+                Task { await client.run(tool: name, arguments: params) }
+            }
+            Button("Annuler", role: .cancel) {}
+        } message: { Text("Les paramètres saisis seront transmis au serveur choisi. L’action peut modifier des données ou utiliser des crédits. Vérifiez le nom de l’outil et le contenu avant de continuer.") }
+        .sheet(item: $composer) { kind in
+            SarahNativeComposer(kind: kind, recipient: recipient, subject: subject, bodyText: draft) { status in
+                nativeStatus = status
+                composer = nil
+            }
+        }
+    }
+    private func openComposer(_ kind: SarahNativeComposer.Kind) {
+        if kind == .mail ? MFMailComposeViewController.canSendMail() : MFMessageComposeViewController.canSendText() {
+            composer = kind
+        } else { nativeStatus = "Ce service n’est pas configuré sur cet iPhone." }
+    }
+    private func readMusic() {
+        isLoadingMusic = true
+        MPMediaLibrary.requestAuthorization { status in
+            DispatchQueue.main.async {
+                isLoadingMusic = false
+                guard status == .authorized else {
+                    nativeStatus = "Accès à la musique refusé ou indisponible."
+                    return
+                }
+                songs = Array((MPMediaQuery.songs().items ?? []).prefix(40)).map {
+                    ($0.title ?? "Titre inconnu") + " · " + ($0.artist ?? "Artiste inconnu")
+                }
+                nativeStatus = songs.isEmpty ? "Aucune piste disponible." : "\(songs.count) titres affichés (40 maximum)."
+            }
+        }
+    }
+}
+
+private struct SarahNativeComposer: UIViewControllerRepresentable {
+    enum Kind: String, Identifiable { case mail, message; var id: String { rawValue } }
+    let kind: Kind
+    let recipient: String
+    let subject: String
+    let bodyText: String
+    let completion: (String) -> Void
+    func makeCoordinator() -> Coordinator { Coordinator(completion) }
+    func makeUIViewController(context: Context) -> UIViewController {
+        if kind == .mail {
+            let controller = MFMailComposeViewController()
+            controller.mailComposeDelegate = context.coordinator
+            if !recipient.isEmpty { controller.setToRecipients([recipient]) }
+            controller.setSubject(subject)
+            controller.setMessageBody(bodyText, isHTML: false)
+            return controller
+        }
+        let controller = MFMessageComposeViewController()
+        controller.messageComposeDelegate = context.coordinator
+        if !recipient.isEmpty { controller.recipients = [recipient] }
+        controller.body = bodyText
+        return controller
+    }
+    func updateUIViewController(_ controller: UIViewController, context: Context) {}
+    final class Coordinator: NSObject, MFMailComposeViewControllerDelegate, MFMessageComposeViewControllerDelegate {
+        let completion: (String) -> Void
+        init(_ completion: @escaping (String) -> Void) { self.completion = completion }
+        func mailComposeController(_ controller: MFMailComposeViewController, didFinishWith result: MFMailComposeResult, error: Error?) {
+            completion(result == .sent ? "Email confié au système d’envoi." : result == .saved ? "Brouillon enregistré." : result == .failed ? "Échec de l’envoi." : "Envoi annulé.")
+        }
+        func messageComposeViewController(_ controller: MFMessageComposeViewController, didFinishWith result: MessageComposeResult) {
+            completion(result == .sent ? "Message confié au système d’envoi." : result == .failed ? "Échec de l’envoi." : "Envoi annulé.")
         }
     }
 }
