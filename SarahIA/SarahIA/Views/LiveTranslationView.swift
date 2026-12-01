@@ -173,7 +173,7 @@ public struct LiveTranslationView: View {
     private var directionControls: some View {
         HStack(spacing: 16) {
             Button {
-                if session.languagePair.sourceLanguage != "fr" { session.swapLanguages() }
+                session.setLanguages(LiveLanguagePair(sourceLanguage: "fr", targetLanguage: "he", isVoiceEnabled: session.languagePair.isVoiceEnabled))
             } label: {
                 Label("FR → HE", systemImage: "arrow.down")
                     .font(.caption.bold())
@@ -181,7 +181,7 @@ public struct LiveTranslationView: View {
                     .background(session.languagePair.sourceLanguage == "fr" ? Color.blue : Color.white.opacity(0.10), in: Capsule())
             }
             Button {
-                if session.languagePair.sourceLanguage != "he" { session.swapLanguages() }
+                session.setLanguages(LiveLanguagePair(sourceLanguage: "he", targetLanguage: "fr", isVoiceEnabled: session.languagePair.isVoiceEnabled))
             } label: {
                 Label("HE → FR", systemImage: "arrow.up")
                     .font(.caption.bold())
