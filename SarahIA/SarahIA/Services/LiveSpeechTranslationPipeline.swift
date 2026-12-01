@@ -50,7 +50,7 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
     // Whisper
     private let whisperSampleRate: Double = 16_000
     private let whisperVoiceThresholdDB: Float = -45
-    private let whisperPartialInterval: TimeInterval = 2.5
+    private let whisperPartialInterval: TimeInterval = 1.6
     private let whisperMinimumSpeech: Double = 0.25
     private let whisperMaximumSegment: Double = 25
     private let whisperPreRoll: Double = 0.4
@@ -496,6 +496,11 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
     }
 
     private func convertTo16kMono(_ buffer: AVAudioPCMBuffer) -> [Float]? {
+        // Watch packets already contain 16 kHz mono float samples. No resampling.
+        if buffer.format.sampleRate == whisperSampleRate, buffer.format.channelCount == 1,
+           let channel = buffer.floatChannelData?[0] {
+            return Array(UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength)))
+        }
         guard let targetFormat = AVAudioFormat(
             commonFormat: .pcmFormatFloat32,
             sampleRate: whisperSampleRate,
@@ -887,7 +892,7 @@ final class LiveWhisperTranscriber {
 
     private let queue = DispatchQueue(label: "sarah.live.whisper", qos: .userInitiated)
     private let lock = NSLock()
-    private var busy = false
+    private var pendingInferenceCount = 0
     private var context: OpaquePointer?
 
     private static var modelURL: URL? {
@@ -926,18 +931,18 @@ final class LiveWhisperTranscriber {
     func transcribe(_ samples: [Float], language: String?, skipIfBusy: Bool = false) async -> String? {
         guard !samples.isEmpty else { return nil }
         lock.lock()
-        if skipIfBusy && busy {
+        if (skipIfBusy && pendingInferenceCount > 0) || pendingInferenceCount >= 3 {
             lock.unlock()
             return nil
         }
-        busy = true
+        pendingInferenceCount += 1
         lock.unlock()
 
         return await withCheckedContinuation { continuation in
             queue.async { [weak self] in
                 let text = self?.runInference(samples, language: language)
                 self?.lock.lock()
-                self?.busy = false
+                if let self { self.pendingInferenceCount = max(0, self.pendingInferenceCount - 1) }
                 self?.lock.unlock()
                 continuation.resume(returning: text)
             }
