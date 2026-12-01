@@ -253,7 +253,7 @@ private struct WatchListeningView: View {
                         .padding(.vertical, 3)
                     HStack(spacing: 4) {
                         Image(systemName: "waveform").foregroundStyle(.cyan)
-                        Text(link.isStarting ? "Connexion iPhone…" : (!link.reachable ? "iPhone indisponible" : (link.isRecording ? "J’écoute…" : "Prêt à écouter")))
+                        Text((link.isStarting || link.isWaitingForPhone) ? "Connexion iPhone…" : (!link.reachable ? "iPhone indisponible" : (link.isRecording ? "J’écoute…" : "Prêt à écouter")))
                             .foregroundStyle(link.reachable ? Color.white : Color.orange)
                         Image(systemName: "waveform").foregroundStyle(.cyan)
                     }
@@ -299,11 +299,11 @@ private struct WatchListeningView: View {
                         .accessibilityLabel("Afficher la traduction complète")
                         Spacer(minLength: 0)
                         Button {
-                            if link.isRecording || link.isStarting { link.stop() }
+                            if link.isRecording || link.isStarting || link.isWaitingForPhone { link.stop() }
                             else { link.start(mode: "translate") }
                         } label: {
                             VStack(spacing: 1) {
-                                Image(systemName: (link.isRecording || link.isStarting) ? "stop.fill" : "mic.fill")
+                                Image(systemName: (link.isRecording || link.isStarting || link.isWaitingForPhone) ? "stop.fill" : "mic.fill")
                                     .font(.system(size: link.isRecording ? 18 : 15, weight: .semibold))
                                 if !link.isRecording {
                                     Text("LIVE").font(.system(size: 8, weight: .bold))
@@ -588,7 +588,8 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate, UNU
     private var tapInstalled = false
     private var sessionStartedAt = Date.distantPast
     private let pendingAudio = DispatchSemaphore(value: 4)
-    private var pendingStartMode: String?
+    @Published private var pendingStartMode: String?
+    var isWaitingForPhone: Bool { pendingStartMode != nil }
     @Published private(set) var isStarting = false
     private var startEpoch = 0
     private var retryStart: DispatchWorkItem?
@@ -608,7 +609,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate, UNU
     }
 
     func start(mode: String) {
-        guard !isRecording, !isStarting else { return }
+        guard !isRecording, !isStarting, pendingStartMode == nil else { return }
         self.mode = mode
         sessionStartedAt = Date()
         recognizedText = ""
