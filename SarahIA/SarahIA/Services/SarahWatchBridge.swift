@@ -14,6 +14,7 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
     @Published private(set) var isWatchReachable = false
 
     private var lastLaunchNotice: Date?
+    private var lastStoppedAt: Double = 0
 
     private override init() {
         super.init()
@@ -110,6 +111,11 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
                  replyHandler: @escaping ([String: Any]) -> Void) {
         if message["type"] as? String == "watch.start", message["mode"] as? String == "translate" {
             DispatchQueue.main.async {
+                if let sent = message["requestedAt"] as? Double,
+                   (abs(Date().timeIntervalSince1970 - sent) >= 120 || sent <= self.lastStoppedAt) {
+                    replyHandler(["ready": false, "text": "Demande expirée. Relance Translate Live."])
+                    return
+                }
                 replyHandler(self.prepareTranslation(voice: message["voice"] as? Bool ?? true))
             }
             return
@@ -136,11 +142,18 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
                 // Le mode vocal de la Watch a une UI dédiée mais son dialogue
                 // avec le LLM n'est pas encore branché dans ce premier prototype.
                 guard (message["mode"] as? String) == "translate" else { return }
+                if let sent = message["requestedAt"] as? Double,
+                   (abs(Date().timeIntervalSince1970 - sent) >= 120 || sent <= self.lastStoppedAt) { return }
                 _ = self.prepareTranslation(voice: message["voice"] as? Bool ?? true)
             case "watch.stop":
                 let live = LiveTranslationSession.shared
                 if let stoppedAt = message["stoppedAt"] as? Double,
                    stoppedAt < live.watchSessionStartedAt.timeIntervalSince1970 { return }
+                self.lastStoppedAt = max(self.lastStoppedAt, message["stoppedAt"] as? Double ?? Date().timeIntervalSince1970)
+                self.pendingLaunchVoice = nil
+                self.lastLaunchNotice = nil
+                UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["watch-translation-start"])
+                UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["watch-translation-start"])
                 if live.microphoneSource == .watch {
                     live.stop(notifyWatch: false)
                 }
@@ -183,7 +196,7 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
     func resumeTranslationFromNotification(_ info: [AnyHashable: Any]) {
         guard info["watchTranslation"] as? Bool == true,
               let sent = info["requestedAt"] as? Double,
-              abs(Date().timeIntervalSince1970 - sent) < 120 else { return }
+              abs(Date().timeIntervalSince1970 - sent) < 120, sent > lastStoppedAt else { return }
         let voice = info["voice"] as? Bool ?? true
         guard UIApplication.shared.applicationState == .active else {
             pendingLaunchVoice = voice
@@ -219,13 +232,15 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
                 content.title = "Sarah • Translate Live"
                 content.body = "Ta montre attend l’iPhone. Touche cette notification pour reprendre la traduction hébreu → français."
                 content.sound = .default
-                content.interruptionLevel = .active
+                if #available(iOS 15.0, *) { content.interruptionLevel = .timeSensitive }
                 content.userInfo = ["watchTranslation": true, "voice": voice, "requestedAt": Date().timeIntervalSince1970]
                 UNUserNotificationCenter.current().add(
                     UNNotificationRequest(identifier: "watch-translation-start", content: content, trigger: nil),
-                    withCompletionHandler: nil)
+                    withCompletionHandler: { [weak self] error in
+                        if error != nil { DispatchQueue.main.async { self?.lastLaunchNotice = nil } }
+                    })
             }
-            return ["ready": false, "text": "Ouvre la notification sur l’iPhone."]
+            return ["ready": false, "text": "Ouvre la notification sur l’iPhone. Autorise les notifications urgentes dans Réglages si nécessaire."]
         }
         if live.isActive && live.microphoneSource != .watch {
             live.stop(notifyWatch: false)
@@ -236,6 +251,7 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
             return ["ready": false, "text": "Moteur indisponible. Réessaie."]
         }
         lastLaunchNotice = nil
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["watch-translation-start"])
         NotificationCenter.default.post(name: .sarahPresentLiveTranslation, object: nil)
         return ["ready": true]
     }
