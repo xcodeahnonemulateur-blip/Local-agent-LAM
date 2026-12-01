@@ -2233,6 +2233,9 @@ private struct SarahIsraelAlertSettingsView: View {
                 }
                 TextField("Nom officiel de la zone (ex. נתניה)", text: $zone)
                     .autocorrectionDisabled()
+                Button("Enregistrer la zone choisie") {
+                    relay.refreshRegistrationIfConfigured()
+                }
                 Text("Nom exact de la zone du Pikoud HaOref. Toutes les villes restent suivies. La localisation propose une ville ; vérifiez toujours la zone officielle exacte. Aucun suivi permanent n’est activé.").font(.footnote)
             }
             Section("Notifications push · configuration unique") {
