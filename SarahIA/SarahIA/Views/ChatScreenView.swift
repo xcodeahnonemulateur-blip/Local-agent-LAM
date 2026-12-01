@@ -18,7 +18,10 @@ public struct ChatScreenView: View {
     @State private var isShowingActionSheet = false
     @State private var isShowingLiveTranslation = false
     @State private var isShowingPhotoPicker = false
-    @State private var selectedPhotoItem: PhotosPickerItem? = nil
+    @State private var selectedPhotoItems: [PhotosPickerItem] = []
+    @State private var isShowingPhotoReview = false
+    @State private var isAnalyzingPhotos = false
+    @State private var photoError: String?
     @State private var isShowingCamera = false
     @State private var isShowingFileImporter = false
     @State private var isShowingAirPodsTranslationOffer = false
@@ -67,26 +70,59 @@ public struct ChatScreenView: View {
         presentContinuousTranslation()
     }
 
-    private func analyzeSelectedPhoto(_ item: PhotosPickerItem?) {
-        guard let item else { return }
-        Task {
-            do {
-                guard let data = try await item.loadTransferable(type: Data.self),
-                      let image = UIImage(data: data) else {
-                    await MainActor.run { viewModel.inputText = "Impossible de lire cette image." }
-                    return
-                }
-                LocalVisionEngine.shared.recognizeObject(in: image) { result in
-                    DispatchQueue.main.async {
-                        viewModel.appendVisionAnalysis(image: image, result: result)
+    @MainActor private func analyzeSelectedPhotos() {
+        guard !isAnalyzingPhotos, !selectedPhotoItems.isEmpty else { return }
+        let items = Array(selectedPhotoItems.prefix(5))
+        selectedPhotoItems = []
+        isShowingPhotoReview = false
+        isAnalyzingPhotos = true
+        photoError = nil
+        Task { @MainActor in
+            defer { isAnalyzingPhotos = false }
+            var failures = 0
+            // Sequential processing avoids loading five full-size photos at once.
+            for item in items {
+                do {
+                    guard let data = try await item.loadTransferable(type: Data.self),
+                          let image = UIImage(data: data) else {
+                        failures += 1
+                        continue
                     }
-                }
-            } catch {
-                await MainActor.run {
-                    viewModel.inputText = "Impossible d'ouvrir la photo : \(error.localizedDescription)"
+                    let result = await LocalVisionEngine.shared.analyzeImageAsync(image)
+                    viewModel.appendVisionAnalysis(image: image, result: result)
+                } catch {
+                    failures += 1
                 }
             }
+            if failures > 0 {
+                photoError = "\(failures) photo(s) n’ont pas pu être lues."
+            }
         }
+    }
+
+    private var photoReview: some View {
+        NavigationStack {
+            VStack(spacing: 18) {
+                Image(systemName: "photo.on.rectangle.angled")
+                    .font(.system(size: 42)).foregroundStyle(.blue)
+                Text("\(selectedPhotoItems.count) / 5 photos sélectionnées")
+                    .font(.headline)
+                Text("Les images sélectionnées seront analysées sur cet appareil.")
+                    .multilineTextAlignment(.center).foregroundStyle(.secondary)
+                Button {
+                    analyzeSelectedPhotos()
+                } label: {
+                    Label("Envoyer et analyser", systemImage: "arrow.up.circle.fill")
+                        .frame(maxWidth: .infinity)
+                }.buttonStyle(.borderedProminent)
+                Button("Annuler", role: .cancel) {
+                    selectedPhotoItems = []
+                    isShowingPhotoReview = false
+                }
+            }.padding()
+            .navigationTitle("Photos sélectionnées")
+            .navigationBarTitleDisplayMode(.inline)
+        }.presentationDetents([.medium])
     }
 
     private func handleCameraImage(_ image: UIImage) {
@@ -144,12 +180,26 @@ public struct ChatScreenView: View {
         }
         .photosPicker(
             isPresented: $isShowingPhotoPicker,
-            selection: $selectedPhotoItem,
+            selection: $selectedPhotoItems,
+            maxSelectionCount: 5,
+            selectionBehavior: .ordered,
             matching: .images
         )
-        .onChange(of: selectedPhotoItem) { item in
-            analyzeSelectedPhoto(item)
+        .onChange(of: isShowingPhotoPicker) { shown in
+            if !shown && !selectedPhotoItems.isEmpty {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    if !isShowingPhotoPicker && !selectedPhotoItems.isEmpty {
+                        isShowingPhotoReview = true
+                    }
+                }
+            }
         }
+        .sheet(isPresented: $isShowingPhotoReview, onDismiss: {
+            if !isAnalyzingPhotos { selectedPhotoItems = [] }
+        }) { photoReview }
+        .alert("Photos", isPresented: Binding(get: { photoError != nil }, set: { if !$0 { photoError = nil } })) {
+            Button("OK") { photoError = nil }
+        } message: { Text(photoError ?? "") }
         .sheet(isPresented: $isShowingCamera) {
             SarahCameraPicker { image in
                 isShowingCamera = false
@@ -345,7 +395,8 @@ public struct ChatScreenView: View {
             isProcessing: viewModel.isGeneratingResponse,
             onOpenPhotoLibrary: {
                 keyboard.dismiss()
-                selectedPhotoItem = nil
+                guard !isAnalyzingPhotos else { return }
+                selectedPhotoItems = []
                 isShowingPhotoPicker = true
             },
             onOpenCamera: {
