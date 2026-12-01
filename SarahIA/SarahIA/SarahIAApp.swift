@@ -183,6 +183,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         SessionTimeoutManager.shared.checkAndResetSessionIfNeeded()
         NotificationService.shared.requestPermission()
         SarahWatchBridge.shared.resumePendingNotification()
+        YoanAlertPresenter.shared.restoreDueTest()
         YoanAlertPresenter.shared.presentIfNeeded()
         SarahPushRelayClient.shared.refreshRegistrationIfConfigured()
         if UserDefaults.standard.bool(forKey: "sarahIsraelAlertsEnabled") { RedAlertService.shared.startMonitoring() }
@@ -357,6 +358,22 @@ final class YoanAlertPresenter: ObservableObject {
     @Published fileprivate var event: YoanDisplayEvent?
     private weak var host: UIViewController?
     private var seen = Set<String>()
+    private let testSpeech = AVSpeechSynthesizer()
+    private static let testStateKey = "yoan.local.simulation.pending"
+    private func announceTest() {
+        let phrase = YoanWords.pick("Attention. Test dans une minute. Verrouillez votre écran.", "Attention. Test in one minute. Lock your screen.", "שימו לב. בדיקה בעוד דקה. נעלו את המסך.")
+        let speech = AVSpeechUtterance(string: phrase)
+        speech.voice = AVSpeechSynthesisVoice(language: YoanWords.pick("fr-FR", "en-US", "he-IL"))
+        testSpeech.stopSpeaking(at: .immediate)
+        testSpeech.speak(speech)
+    }
+    func restoreDueTest() {
+        guard let info = UserDefaults.standard.dictionary(forKey: Self.testStateKey),
+              let stamp = info["scheduledAt"] as? Double,
+              Date().timeIntervalSince1970 >= stamp else { return }
+        UserDefaults.standard.removeObject(forKey: Self.testStateKey)
+        _ = receive(info, opened: true)
+    }
     private var lastLocalActive: [String: Date] = [:]
     private var lastLocalEnd: [String: Date] = [:]
     private init() {}
@@ -381,6 +398,12 @@ final class YoanAlertPresenter: ObservableObject {
             let request = UNNotificationRequest(identifier: id, content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 60, repeats: false))
             center.add(request) { error in
                 DispatchQueue.main.async {
+                    if error == nil {
+                        UserDefaults.standard.set(content.userInfo.reduce(into: [String: Any]()) { result, pair in
+                            if let key = pair.key as? String { result[key] = pair.value }
+                        }, forKey: Self.testStateKey)
+                        YoanAlertPresenter.shared.announceTest()
+                    }
                     completion(error == nil
                         ? YoanWords.pick("Test programmé dans 60 secondes. Verrouille ton iPhone.", "Test scheduled in 60 seconds. Lock your iPhone.", "הבדיקה תתחיל בעוד 60 שניות. נעלו את הטלפון.")
                         : YoanWords.pick("Impossible de programmer la notification.", "Could not schedule the notification.", "לא ניתן לתזמן את ההתראה."))
@@ -389,11 +412,14 @@ final class YoanAlertPresenter: ObservableObject {
         }
     }
     static func cancelLocalTest() {
+        UserDefaults.standard.removeObject(forKey: Self.testStateKey)
+        YoanAlertPresenter.shared.testSpeech.stopSpeaking(at: .immediate)
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["yoan-local-test"])
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["yoan-local-test"])
     }
     @discardableResult func receive(_ info: [AnyHashable: Any], opened: Bool) -> Bool {
         if info["yoanSimulation"] as? Bool == true {
+            UserDefaults.standard.removeObject(forKey: Self.testStateKey)
             guard let stamp = info["scheduledAt"] as? Double,
                   abs(Date().timeIntervalSince1970 - stamp) < 600,
                   let id = info["alertID"] as? String else { return true }
