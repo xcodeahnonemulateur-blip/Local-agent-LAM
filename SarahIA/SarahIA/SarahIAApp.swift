@@ -28,6 +28,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
         )
 
         UNUserNotificationCenter.current().delegate = self
+        YoanNotificationAuthorization.registerCategories()
         _ = SarahWatchBridge.shared // Activation légère de WatchConnectivity
 
         DispatchQueue.main.async {
@@ -363,6 +364,24 @@ private struct YoanDisplayEvent: Identifiable {
 }
 // Critical Alerts are optional and require Apple's signed entitlement.
 enum YoanNotificationAuthorization {
+    static let alertCategory = "YOAN_SECURITY_ALERT"
+    static let endCategory = "YOAN_SECURITY_END"
+    static let testCategory = "YOAN_SECURITY_TEST"
+    static func registerCategories() {
+        let center = UNUserNotificationCenter.current()
+        let open = UNNotificationAction(identifier: "YOAN_OPEN", title: YoanWords.pick("Afficher l’alerte", "View alert", "הצגת התרעה"), options: [.foreground])
+        let end = UNNotificationAction(identifier: "YOAN_OPEN_END", title: YoanWords.pick("Afficher la fin", "View update", "הצגת סיום"), options: [.foreground])
+        let test = UNNotificationAction(identifier: "YOAN_OPEN_TEST", title: YoanWords.pick("Afficher le test", "View test", "הצגת בדיקה"), options: [.foreground])
+        let categories = [
+            UNNotificationCategory(identifier: alertCategory, actions: [open], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: endCategory, actions: [end], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: testCategory, actions: [test], intentIdentifiers: [], options: [])
+        ]
+        center.getNotificationCategories { existing in
+            let identifiers = Set(categories.map { $0.identifier })
+            center.setNotificationCategories(Set(existing.filter { !identifiers.contains($0.identifier) }).union(categories))
+        }
+    }
     static func status(_ completion: @escaping (UNNotificationSettings) -> Void) {
         UNUserNotificationCenter.current().getNotificationSettings { settings in
             DispatchQueue.main.async { completion(settings) }
@@ -441,6 +460,7 @@ final class YoanAlertPresenter: ObservableObject {
             let id = "yoan-local-test"
             let endID = "yoan-local-test-end"
             let content = UNMutableNotificationContent()
+            content.categoryIdentifier = YoanNotificationAuthorization.testCategory
             content.title = YoanWords.pick("Local Agent · TEST Yoan", "Local Agent · Yoan TEST", "Local Agent · בדיקת יואן")
             content.body = YoanWords.pick("SIMULATION à Netanya. Aucun danger réel. Touche pour ouvrir le test.", "SIMULATION in Netanya. No real danger. Tap to open the test.", "תרגיל בנתניה בלבד. אין סכנה אמיתית. לחצו לפתיחת הבדיקה.")
             content.sound = UNNotificationSound(named: UNNotificationSoundName("YoanAlert.wav"))
@@ -456,6 +476,7 @@ final class YoanAlertPresenter: ObservableObject {
                         // A second standard notification allows the end screen to be opened
                         // even if the app was locked during the exercise.
                         let finish = UNMutableNotificationContent()
+                        finish.categoryIdentifier = YoanNotificationAuthorization.endCategory
                         finish.title = YoanWords.pick("Yoan · FIN DU TEST", "Yoan · TEST ENDED", "יואן · סיום הבדיקה")
                         finish.body = YoanWords.pick("Simulation terminée. Touchez pour afficher la fin du test.", "Simulation ended. Tap to view the result.", "התרגיל הסתיים. לחצו לצפייה בסיום הבדיקה.")
                         finish.sound = .default
