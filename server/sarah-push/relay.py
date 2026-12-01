@@ -59,6 +59,7 @@ def db():
     os.chmod(DB, 0o600)
     conn.execute("CREATE TABLE IF NOT EXISTS device (singleton INTEGER PRIMARY KEY CHECK(singleton=1), token TEXT NOT NULL, israel INTEGER NOT NULL)")
     conn.execute("CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY, ts REAL)")
+    conn.execute("CREATE TABLE IF NOT EXISTS notification_prefs (singleton INTEGER PRIMARY KEY CHECK(singleton=1), zone TEXT NOT NULL, critical INTEGER NOT NULL)")
     return conn
 
 def authorize(value):
@@ -69,10 +70,24 @@ def authorize(value):
 class Device(BaseModel):
     token: str
     israel: bool = False
+    zone: str = ""
+    critical: bool = False
 
 def device():
     with db() as c:
         return c.execute("SELECT token, israel FROM device WHERE singleton=1").fetchone()
+
+def eligible_critical(alert):
+    # Fail closed: only a separately approved deployment may send critical APNs.
+    if os.environ.get("SARAH_CRITICAL_ALERTS_APPROVED") != "1":
+        return False
+    if alert.get("source") != "Pikoud HaOref via Siren":
+        return False
+    if alert.get("type") not in {"missiles", "hostileAircraftIntrusion"}:
+        return False
+    with db() as c:
+        prefs = c.execute("SELECT zone, critical FROM notification_prefs WHERE singleton=1").fetchone()
+    return bool(prefs and prefs[1] and prefs[0] and prefs[0] in alert.get("areas", []))
 
 def payload_for_alert(alert):
     source = alert.get("source", "oref.org.il")
@@ -80,8 +95,10 @@ def payload_for_alert(alert):
     cities = alert["areas"]
     title = alert["title"] or ""
     body = (", ".join(cities) + " : " + title)[:400]
+    critical = eligible_critical(alert)
     return {"aps": {"alert": {"title": "Local Agent · Yoan", "body": body},
-        "sound": "default", "interruption-level": "active"},
+        "sound": {"critical": 1, "name": "YoanAlert.wav", "volume": 1.0} if critical else "YoanAlert.wav",
+        "interruption-level": "critical" if critical else "active"},
         "sarahIsraelInfo": True, "source": source, "alertID": alert["id"],
         "areas": cities, "alertTitle": title, "instructions": alert.get("description", "")[:600],
         "receivedAt": alert.get("receivedAt", time.time()), "alertType": kind}
@@ -238,6 +255,8 @@ async def enroll(data: Device, authorization: str = Header(default="")):
         raise HTTPException(400, "Invalid APNs device token")
     with db() as c:
         c.execute("INSERT OR REPLACE INTO device VALUES (1, ?, ?)", (data.token, int(data.israel)))
+        c.execute("INSERT OR REPLACE INTO notification_prefs VALUES (1, ?, ?)",
+                  (data.zone.strip()[:160] if data.israel else "", int(data.israel and data.critical)))
     return {"registered": True, "feed": health["feed"]}
 
 @app.post("/v1/watch-start")
