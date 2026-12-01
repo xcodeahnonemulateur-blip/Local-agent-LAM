@@ -1,6 +1,9 @@
 import Foundation
 import UIKit
 import Vision
+#if canImport(MediaPipeTasksVision)
+import MediaPipeTasksVision
+#endif
 
 /// Moteur de Vision Multimodale Local pour iOS (100% Hors-Ligne & Sans Serveur) :
 /// - Reconnaissance et classification d'objets en local (bouteille, piano, téléphone, ordinateur, etc.)
@@ -18,6 +21,23 @@ public final class LocalVisionEngine {
         public let confidence: Float
     }
     
+    // The small Google classifier is bundled, never downloaded at runtime.
+    static func googleLabels(in image: UIImage) -> [(label: String, confidence: Float)] {
+        #if canImport(MediaPipeTasksVision)
+        guard let path = Bundle.main.path(forResource: "efficientnet_lite0_int8", ofType: "tflite", inDirectory: "VisionModels") else { return [] }
+        do {
+            let classifier = try ImageClassifier(modelPath: path)
+            let result = try classifier.classify(image: MPImage(uiImage: image))
+            return result.classificationResult.classifications.flatMap(\.categories).compactMap { category in
+                guard let name = category.categoryName, category.score >= 0.15 else { return nil }
+                return (name, category.score)
+            }.sorted { $0.confidence > $1.confidence }
+        } catch { return [] }
+        #else
+        return []
+        #endif
+    }
+
     // MARK: - Dictionnaire de Traduction & Emojis des Objets Courants
     private let objectDictionary: [String: (french: String, emoji: String, article: String)] = [
         "bottle": ("bouteille", "🍾", "une"),
@@ -57,6 +77,8 @@ public final class LocalVisionEngine {
         "houseplant": ("plante d'intérieur", "🪴", "une"),
         "flower": ("fleur", "🌸", "une"),
         "tree": ("arbre", "🌳", "un"),
+        "leaf": ("feuille", "🍃", "une"),
+        "paper": ("papier", "📄", "du"),
         "car": ("voiture", "🚗", "une"),
         "automobile": ("voiture", "🚘", "une"),
         "bicycle": ("vélo", "🚲", "un"),
@@ -231,6 +253,19 @@ public final class LocalVisionEngine {
                     }
                 }
             
+            // Supplement Apple Vision with the offline Google classifier without
+            // replacing OCR or treating weak predictions as certain.
+            if detectedFrench.isEmpty, let best = Self.googleLabels(in: readyImage).first, best.confidence >= 0.35 {
+                let normalized = best.label.lowercased().replacingOccurrences(of: "_", with: " ")
+                if let match = self.objectDictionary.first(where: { normalized.contains($0.key) }) {
+                    detectedLabel = match.key
+                    detectedFrench = match.value.french
+                    detectedEmoji = match.value.emoji
+                    detectedArticle = match.value.article
+                    highestConfidence = best.confidence
+                }
+            }
+
             // Fallback Heuristique / OCR si la classification n'a rien détecté de précis
             if detectedFrench.isEmpty {
                 if !recognizedText.isEmpty {
