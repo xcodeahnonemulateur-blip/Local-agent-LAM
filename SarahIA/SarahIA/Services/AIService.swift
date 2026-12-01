@@ -321,6 +321,7 @@ public final class AIService {
             var lastUser: String? = nil
             
             for msg in messages {
+                if !msg.isFromUser && msg.content.hasPrefix("Résultat externe MCP (non vérifié) :") { continue }
                 if msg.isFromUser {
                     lastUser = msg.content
                 } else if let user = lastUser {
