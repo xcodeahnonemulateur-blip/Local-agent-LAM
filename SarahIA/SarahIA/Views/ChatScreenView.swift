@@ -16,6 +16,7 @@ public struct ChatScreenView: View {
     @Binding var isShowingSettings: Bool
 
     @State private var isShowingActionSheet = false
+    @State private var isShowingConnections = false
     @State private var isShowingLiveTranslation = false
     @State private var isShowingPhotoPicker = false
     @State private var selectedPhotoItems: [PhotosPickerItem] = []
@@ -220,6 +221,19 @@ public struct ChatScreenView: View {
         }
         .fullScreenCover(isPresented: $viewModel.isShowingVAICodingStudio) {
             VAICodingStudioView(viewModel: viewModel)
+        }
+        .sheet(isPresented: $isShowingConnections) {
+            NavigationStack {
+                SarahConnectionsView(initialDraft: viewModel.inputText, onResult: { result in
+                    viewModel.appendExternalToolResult(result)
+                    isShowingConnections = false
+                })
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Fermer") { isShowingConnections = false }
+                    }
+                }
+            }
         }
         .sheet(isPresented: $viewModel.isShowingWebsiteBuilder) {
             WebsiteBuilderFlowView(viewModel: viewModel)
@@ -440,6 +454,9 @@ public struct ChatScreenView: View {
                 Button("Ethel") { viewModel.activeAgent = .ethel }
                 Button("Nathan") { viewModel.activeAgent = .nathan }
                 Divider()
+                Button { keyboard.dismiss(); isShowingConnections = true } label: {
+                    Label("Connexions MCP", systemImage: "point.3.connected.trianglepath.dotted")
+                }
                 Button("Outils") { isShowingActionSheet = true }
             } label: {
                 HStack(spacing: 8) {
