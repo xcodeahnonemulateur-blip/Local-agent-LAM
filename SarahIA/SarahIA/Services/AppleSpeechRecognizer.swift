@@ -46,6 +46,7 @@ public final class WhisperSpeechRecognizer: NSObject {
 
     private let whisper = WhisperService.shared
     private var preserveActiveSpeech = false
+    private var permissionEpoch = UUID()
     private var suppressNextExternalFinalCallback = false
 
     #if canImport(Combine)
@@ -180,8 +181,10 @@ public final class WhisperSpeechRecognizer: NSObject {
 
         let permission = AVAudioSession.sharedInstance().recordPermission
         if permission == .undetermined {
+            let epoch = UUID()
+            permissionEpoch = epoch
             requestAuthorization { [weak self] granted in
-                guard let self else { return }
+                guard let self, self.permissionEpoch == epoch else { return }
                 guard granted else {
                     self.state = .error("Autorisation microphone refusée")
                     return
@@ -213,6 +216,7 @@ public final class WhisperSpeechRecognizer: NSObject {
     }
 
     public func stopListening() {
+        permissionEpoch = UUID()
         suppressNextExternalFinalCallback = false
         whisper.stopRecordingWithoutTranscription()
         if isListening {
