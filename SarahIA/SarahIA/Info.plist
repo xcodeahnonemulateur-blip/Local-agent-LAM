@@ -74,7 +74,7 @@
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Local Agent LLM accède à la photothèque pour joindre les photos que vous choisissez à une conversation.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Local Agent LLM utilise votre position pour afficher la météo de votre localisation.</string>
+	<string>Local Agent LLM utilise votre position pour la météo et, à votre demande, pour vous suggérer une ville afin de choisir votre zone d’informations Israël.</string>
 	<!-- Vérifier les applications de navigation installées avant de proposer le navigateur web. -->
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
