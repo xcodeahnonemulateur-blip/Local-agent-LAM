@@ -97,7 +97,7 @@ def payload_for_alert(alert):
     body = (", ".join(cities) + " : " + title)[:400]
     critical = eligible_critical(alert)
     return {"aps": {"alert": {"title": "Local Agent · Yoan", "body": body},
-        "sound": {"critical": 1, "name": "YoanAlert.wav", "volume": 1.0} if critical else "YoanAlert.wav",
+        "sound": {"critical": 1, "name": "default", "volume": 1.0} if critical else "default",
         "interruption-level": "critical" if critical else "active",
         "category": "YOAN_SECURITY_END" if kind == "endAlert" else "YOAN_SECURITY_ALERT"},
         "sarahIsraelInfo": True, "source": source, "alertID": alert["id"],
@@ -107,7 +107,7 @@ def payload_for_alert(alert):
 def payload_for_test(stamp, event_id):
     return {"aps": {"alert": {"title": "Local Agent · TEST Yoan",
         "body": "SIMULATION / TEST / תרגיל בלבד — Netanya. Aucun danger réel / No real danger."},
-        "sound": "YoanAlert.wav", "interruption-level": "active", "category": "YOAN_SECURITY_TEST"},
+        "sound": "default", "interruption-level": "active", "category": "YOAN_SECURITY_TEST"},
         "yoanSimulation": True, "alertID": event_id, "scheduledAt": stamp, "source": "remote-test"}
 
 def parse_siren_event(row, now):
