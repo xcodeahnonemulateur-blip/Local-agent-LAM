@@ -1919,13 +1919,29 @@ private struct LegalNoticesView: View {
                         .foregroundColor(.secondary)
                 }
 
-                Section("Sarah Engine — modèles locaux Qwen3") {
-                    Text("Les variantes locales Qwen3 0.6B, 1.7B et 4B utilisées par Sarah Engine sont distribuées sous licence Apache License 2.0.")
+                Section("Whisper Flow — OpenAI Whisper") {
+                    Text("Reconnaissance vocale locale : modèle OpenAI Whisper Base multilingue, quantifié Q5_1 au format GGML, exécuté avec whisper.cpp. Inclus dans l’application, sans téléchargement ni API cloud.")
+                    Text("OpenAI Whisper : licence MIT, copyright OpenAI. whisper.cpp : licence MIT, copyright Georgi Gerganov et contributeurs.")
+                        .font(.footnote)
+                    ForEach(["OpenAI-Whisper-MIT", "whisper.cpp-MIT"], id: \.self) { name in
+                        if let url = Bundle.main.url(forResource: name, withExtension: "txt", subdirectory: "WhisperModels"),
+                           let license = try? String(contentsOf: url, encoding: .utf8) {
+                            DisclosureGroup(name) {
+                                Text(license).font(.caption).textSelection(.enabled)
+                            }
+                        }
+                    }
+                    Link("Licence officielle OpenAI Whisper", destination: URL(string: "https://github.com/openai/whisper/blob/main/LICENSE")!)
+                    Link("Licence whisper.cpp", destination: URL(string: "https://github.com/ggml-org/whisper.cpp/blob/master/LICENSE")!)
+                }
+
+                Section("Sarah Engine — modèles locaux Qwen") {
+                    Text("Les packs de conversation Sarah Engine utilisent Qwen2.5 0.5B et 1.5B Instruct GGUF, distribués sous licence Apache 2.0. Les profils iPhone 14 à 17 privilégient le modèle 1.5B.")
                     Text("La licence Apache-2.0 autorise l'utilisation, la modification et la distribution commerciale, sous réserve de conserver la licence et les notices applicables.")
                         .font(.footnote)
                         .foregroundColor(.secondary)
                     Link("Lire la licence Apache-2.0", destination: URL(string: "https://www.apache.org/licenses/LICENSE-2.0")!)
-                    Link("Notice officielle Qwen3", destination: URL(string: "https://huggingface.co/Qwen/Qwen3-4B-GGUF")!)
+                    Link("Notice officielle Qwen2.5 1.5B", destination: URL(string: "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF")!)
                 }
 
                 Section("Développement agentique — Qwen3-Coder") {

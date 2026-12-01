@@ -127,11 +127,16 @@ jobs:
           test -d build-apple/whisper.xcframework
           find build-apple/whisper.xcframework -maxdepth 3 -type d -name 'whisper.framework' -print
 
-      - name: Prepare runtime licenses without model weights
+      - name: Prepare verified bundled Whisper and device pack catalog
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/WhisperModels"
+          mkdir -p "$RUNNER_TEMP/WhisperModels" "$RUNNER_TEMP/QwenModels"
           curl -fL --retry 3 'https://raw.githubusercontent.com/openai/whisper/main/LICENSE' -o "$RUNNER_TEMP/WhisperModels/OpenAI-Whisper-MIT.txt"
+          curl -fL --retry 3 'https://huggingface.co/ggerganov/whisper.cpp/resolve/f281eb45af861ab5e5297d23694b7d46e090c02c/ggml-base-q5_1.bin' -o "$RUNNER_TEMP/WhisperModels/ggml-base.bin"
+          printf '%s  %s\n' '422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898' "$RUNNER_TEMP/WhisperModels/ggml-base.bin" | shasum -a 256 -c -
+          curl -fL --retry 3 'https://raw.githubusercontent.com/200012Yoel/Sarah-Engine-pack/8b3ced27e20f5f793cadb8ad3db3357c87d8f860/catalog/ios-device-packs-v2.json' -o "$RUNNER_TEMP/QwenModels/ios-device-packs-v2.json"
+          python3 -m json.tool "$RUNNER_TEMP/QwenModels/ios-device-packs-v2.json" >/dev/null
+          curl -fL --retry 3 'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/LICENSE' -o "$RUNNER_TEMP/QwenModels/LICENSE-1.5B"
           cp "$RUNNER_TEMP/whisper.cpp/LICENSE" "$RUNNER_TEMP/WhisperModels/whisper.cpp-MIT.txt"
           cp "$RUNNER_TEMP/llama.cpp/LICENSE" "$RUNNER_TEMP/WhisperModels/llama.cpp-MIT.txt"
           mkdir -p "$RUNNER_TEMP/QwenModels"
@@ -226,7 +231,7 @@ jobs:
           git push -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" ci-logs-build
           head -60 build-errors.txt
 
-      - name: Bundle local AI frameworks and licenses
+      - name: Bundle local AI frameworks, Whisper and licenses
         run: |
           set -euo pipefail
           APP_PATH=$(find "$GITHUB_WORKSPACE/DerivedData" -name 'SarahIA.app' -type d | head -n 1)
@@ -236,6 +241,11 @@ jobs:
           cp "$RUNNER_TEMP/WhisperModels/whisper.cpp-MIT.txt" "$APP_PATH/WhisperModels/"
           cp "$RUNNER_TEMP/WhisperModels/llama.cpp-MIT.txt" "$APP_PATH/WhisperModels/"
           cp "$RUNNER_TEMP/QwenModels/LICENSE" "$APP_PATH/Qwen-Apache-2.0-LICENSE.txt"
+          cp "$RUNNER_TEMP/QwenModels/LICENSE-1.5B" "$APP_PATH/Qwen2.5-1.5B-LICENSE.txt"
+          cp "$RUNNER_TEMP/WhisperModels/ggml-base.bin" "$APP_PATH/WhisperModels/ggml-base.bin"
+          mkdir -p "$APP_PATH/SarahEngine"
+          cp "$RUNNER_TEMP/QwenModels/ios-device-packs-v2.json" "$APP_PATH/SarahEngine/"
+          printf '%s  %s\n' '422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898' "$APP_PATH/WhisperModels/ggml-base.bin" | shasum -a 256 -c -
 
           WHISPER_FRAMEWORK=$(find "$RUNNER_TEMP/whisper.cpp/build-apple/whisper.xcframework" -path '*/ios-arm64/whisper.framework' -type d -print -quit)
           test -n "$WHISPER_FRAMEWORK"
@@ -286,14 +296,18 @@ jobs:
           echo "Pas de certificat ni de profil Apple ecrit en clair dans le depot."
           echo "Les journaux sont disponibles dans GitHub Actions ; aucun artefact n'est uploade (quota sature)."
 
-      - name: Verify lightweight IPA contains runtime but no model weights
+      - name: Verify IPA includes Whisper and no chat weights
         run: |
           set -euo pipefail
           IPA="$GITHUB_WORKSPACE/dist/SarahIA.ipa"
           unzip -Z -1 "$IPA" > "$RUNNER_TEMP/ipa-entries.txt"
           grep -q '/SarahIA.app/SarahIA$' "$RUNNER_TEMP/ipa-entries.txt"
           grep -q '/Watch/SarahiaWatch.app/' "$RUNNER_TEMP/ipa-entries.txt"
-          if grep -Ei '\.(gguf|safetensors)$|/ggml-.*\.bin$' "$RUNNER_TEMP/ipa-entries.txt"; then
+          grep -Fq '/WhisperModels/ggml-base.bin' "$RUNNER_TEMP/ipa-entries.txt"
+          grep -Fq '/WhisperModels/OpenAI-Whisper-MIT.txt' "$RUNNER_TEMP/ipa-entries.txt"
+          grep -Fq '/WhisperModels/whisper.cpp-MIT.txt' "$RUNNER_TEMP/ipa-entries.txt"
+          grep -Fq '/SarahEngine/ios-device-packs-v2.json' "$RUNNER_TEMP/ipa-entries.txt"
+          if grep -Ei '\.(gguf|safetensors)$' "$RUNNER_TEMP/ipa-entries.txt"; then
             echo 'Unexpected model weights in lightweight IPA'; exit 1
           fi
           ls -lh "$IPA"

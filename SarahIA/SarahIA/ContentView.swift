@@ -319,30 +319,72 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
             String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
         }
     }
+    private struct DeviceProfile: Decodable {
+        let name: String
+        let contextTokens: Int
+        let chatFile: String
+        let chatURL: String
+        let chatBytes: Int64
+        let chatSHA256: String
+    }
+    private struct DeviceCatalog: Decodable {
+        let schemaVersion: Int
+        let profiles: [String: DeviceProfile]
+    }
+    private static let deviceNames: [String: String] = [
+        "iPhone14,7": "iPhone 14", "iPhone14,8": "iPhone 14 Plus",
+        "iPhone15,2": "iPhone 14 Pro", "iPhone15,3": "iPhone 14 Pro Max",
+        "iPhone15,4": "iPhone 15", "iPhone15,5": "iPhone 15 Plus",
+        "iPhone16,1": "iPhone 15 Pro", "iPhone16,2": "iPhone 15 Pro Max",
+        "iPhone17,1": "iPhone 16 Pro", "iPhone17,2": "iPhone 16 Pro Max",
+        "iPhone17,3": "iPhone 16", "iPhone17,4": "iPhone 16 Plus",
+        "iPhone17,5": "iPhone 16e", "iPhone18,1": "iPhone 17 Pro",
+        "iPhone18,2": "iPhone 17 Pro Max", "iPhone18,3": "iPhone 17",
+        "iPhone18,4": "iPhone Air"
+    ]
+    private static let catalog: DeviceCatalog? = {
+        guard let url = Bundle.main.url(forResource: "ios-device-packs-v2", withExtension: "json", subdirectory: "SarahEngine"),
+              let data = try? Data(contentsOf: url),
+              let decoded = try? JSONDecoder().decode(DeviceCatalog.self, from: data),
+              decoded.schemaVersion == 2 else { return nil }
+        return decoded
+    }()
+    private static var deviceProfile: DeviceProfile? {
+        guard let profile = catalog?.profiles[deviceIdentifier],
+              profile.name == deviceNames[deviceIdentifier],
+              profile.chatFile == standardChat.name,
+              profile.chatSHA256 == standardChat.sha,
+              profile.chatBytes == standardChat.size,
+              profile.chatURL == release + standardChat.name else { return nil }
+        return profile
+    }
     static var tier: String {
+        if deviceNames[deviceIdentifier] != nil {
+            return memory >= 7 * 1024 * 1024 * 1024 ? "Performance" : "Compact"
+        }
         if memory >= 7 * 1024 * 1024 * 1024 { return "Performance" }
-        let id = deviceIdentifier
-        // iPhone 14/14 Plus are iPhone14,7/8; 14 Pro/Pro Max are iPhone15,2/3.
-        // Do not mistake iPhone14,5 (iPhone 13) for an iPhone 14.
-        if id == "iPhone14,7" || id == "iPhone14,8" { return "Compact" }
-        if id.hasPrefix("iPhone"),
-           let family = Int(id.dropFirst("iPhone".count).split(separator: ",").first ?? ""),
-           family >= 15 { return "Compact" }
-        // Physical memory exposed by iOS may be below marketed RAM.
         if memory >= 5_200_000_000 { return "Compact" }
         return "Lite"
     }
+    static var contextTokens: Int {
+        let safe = tier == "Performance" ? 4096 : 2048
+        return min(safe, deviceProfile?.contextTokens ?? safe)
+    }
     static var packLabel: String {
-        switch deviceIdentifier {
-        case "iPhone14,7": return "iPhone 14 · Optimisé"
-        case "iPhone14,8": return "iPhone 14 Plus · Optimisé"
-        case "iPhone15,2": return "iPhone 14 Pro · Optimisé"
-        case "iPhone15,3": return "iPhone 14 Pro Max · Optimisé"
-        default: return tier == "Lite" ? "Léger" : (tier == "Performance" ? "Performance" : "Optimisé")
-        }
+        if let name = deviceNames[deviceIdentifier] { return name + " · Optimisé" }
+        return tier == "Lite" ? "Léger" : (tier == "Performance" ? "Performance" : "Optimisé")
+    }
+    static var bundledSpeechURL: URL? {
+        Bundle.main.url(forResource: "ggml-base", withExtension: "bin", subdirectory: "WhisperModels")
     }
     static var recommended: [Asset] {
-        [tier == "Lite" ? liteChat : standardChat, tier == "Lite" ? liteSpeech : standardSpeech]
+        [tier == "Lite" ? liteChat : standardChat]
+    }
+    private static func downloadURL(for asset: Asset) -> URL? {
+        if asset.name == standardChat.name, let profile = deviceProfile {
+            return URL(string: profile.chatURL)
+        }
+        return URL(string: release + asset.name)
     }
     private static var directory: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -358,7 +400,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
         return url
     }
     static var chatURL: URL? { installed(recommended[0]) }
-    static var speechURL: URL? { installed(recommended[1]) ?? installed(liteSpeech) }
+    static var speechURL: URL? { bundledSpeechURL ?? installed(liteSpeech) ?? installed(standardSpeech) }
     static var ready: Bool { recommended.allSatisfy { installed($0) != nil } }
     static var downloadBytes: Int64 { recommended.filter { installed($0) == nil }.reduce(0) { $0 + $1.size } }
     @Published private(set) var isInstalled = SarahEnginePackInstaller.ready
@@ -467,7 +509,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
                 }
             }
             for asset in missing {
-                guard let url = URL(string: Self.release + asset.name) else { throw URLError(.badURL) }
+                guard let url = Self.downloadURL(for: asset) else { throw URLError(.badURL) }
                 let key = "SarahEngine.resume." + asset.name
                 let task: URLSessionDownloadTask
                 if let data = UserDefaults.standard.data(forKey: key) {
@@ -656,7 +698,7 @@ struct SarahEngineInstallerView: View {
                 Text("Le cerveau et le moteur de votre application.").foregroundStyle(.secondary).multilineTextAlignment(.center)
                 Label("Pack \(SarahEnginePackInstaller.packLabel)", systemImage: "checkmark.seal")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(.cyan)
-                Text(engine.isInstalled ? "Votre moteur est installé." : "Installez les composants IA sur votre appareil.").multilineTextAlignment(.center)
+                Text(engine.isInstalled ? "Votre moteur est installé." : "Installez le modèle de conversation. Whisper est déjà inclus.").multilineTextAlignment(.center)
                 if engine.isInstalling {
                     ProgressView(value: engine.progress).tint(.cyan)
                     Text("\(Int(engine.progress * 100)) % · \(engine.status)").font(.subheadline)
@@ -678,7 +720,7 @@ struct SarahEngineInstallerView: View {
                 if let error = engine.error { Text(error).font(.footnote).foregroundStyle(.orange).multilineTextAlignment(.center) }
                 Button(more ? "Voir moins" : "Voir plus") { withAnimation { more.toggle() } }.foregroundStyle(.cyan)
                 if more {
-                    Text("Sarah Engine permet de comprendre votre voix et de répondre à vos questions directement sur l’appareil. Les composants sont choisis selon le modèle de votre iPhone et sa mémoire, téléchargés en arrière-plan sur Wi-Fi et vérifiés avant installation. Les packs de traduction hors ligne sont préparés séparément.").font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                    Text("Sarah Engine permet de comprendre votre voix et de répondre à vos questions directement sur l’appareil. Le modèle de conversation est choisi selon le modèle exact de votre iPhone et sa mémoire, téléchargé depuis GitHub et vérifié avant installation. Whisper multilingue est déjà inclus. Les packs de traduction hors ligne sont préparés séparément.").font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading)
                 }
             }.padding(24).frame(maxWidth: 480).frame(maxWidth: .infinity)
         }.background(Color(red: 0.025, green: 0.055, blue: 0.14).ignoresSafeArea()).preferredColorScheme(.dark)

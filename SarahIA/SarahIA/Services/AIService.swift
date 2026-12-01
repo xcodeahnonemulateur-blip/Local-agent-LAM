@@ -149,7 +149,7 @@ public final class QwenLocalCodeRuntime {
         }
         tokens = Array(tokens.prefix(Int(tokenCount)))
 
-        let maxContext = SarahEnginePackInstaller.tier == "Performance" ? 4096 : 2048
+        let maxContext = SarahEnginePackInstaller.contextTokens
         let outputBudget = max(128, min(maxTokens, maxContext / 2))
         let maxPromptTokens = max(512, maxContext - outputBudget - 64)
         if tokens.count > maxPromptTokens {
