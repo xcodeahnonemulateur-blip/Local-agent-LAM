@@ -2573,6 +2573,7 @@ private struct SarahConnectorEntry: Identifiable {
     @AppStorage("sarah.mcp.endpoint") private var address = ""
     @State private var token = ""
     @State private var catalogSearch = ""
+    @State private var catalogExpanded = true
     @State private var selectedService = ""
     @State private var mailQuery = "in:inbox"
     @State private var lastMailQuery = "in:inbox"
@@ -2617,12 +2618,14 @@ private struct SarahConnectorEntry: Identifiable {
                 let entries = SarahConnectorEntry.all.filter {
                     catalogSearch.isEmpty || ($0.name + " " + $0.group).localizedCaseInsensitiveContains(catalogSearch)
                 }
+                DisclosureGroup(isExpanded: $catalogExpanded) {
                 ForEach(entries) { item in
                     Button {
                         client.disconnect()
                         token = ""; tool = ""; arguments = "{}"
                         selectedService = item.name
                         address = item.endpoint
+                        catalogExpanded = false
                     } label: {
                         HStack(spacing: 12) {
                             Image(systemName: item.icon)
@@ -2632,8 +2635,8 @@ private struct SarahConnectorEntry: Identifiable {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(item.name).foregroundStyle(.primary).font(.body.weight(.medium))
                                 Text(item.group + " · " + item.auth).font(.caption).foregroundStyle(.secondary)
-                                Text(item.endpoint.isEmpty ? "Adresse à configurer" : client.connected && selectedService == item.name ? "Connecté" : "Adresse préconfigurée · non connecté")
-                                    .font(.caption2).foregroundStyle(client.connected && selectedService == item.name ? Color.green : Color.secondary)
+                                Text(item.endpoint.isEmpty ? "Adresse à configurer" : client.connected && selectedService == item.name && address == item.endpoint ? "Connecté" : "Adresse préconfigurée · non connecté")
+                                    .font(.caption2).foregroundStyle(client.connected && selectedService == item.name && address == item.endpoint ? Color.green : Color.secondary)
                             }
                             Spacer()
                             Image(systemName: selectedService == item.name ? "checkmark.circle.fill" : "chevron.right")
@@ -2641,6 +2644,7 @@ private struct SarahConnectorEntry: Identifiable {
                         }.padding(.vertical, 3)
                     }.buttonStyle(.plain)
                 }
+                } label: { Text(selectedService.isEmpty ? "\(entries.count) services disponibles au catalogue" : "Service choisi : " + selectedService) }
                 Link(destination: URL(string: "https://registry.modelcontextprotocol.io/")!) {
                     Label("Découvrir tous les serveurs du registre MCP", systemImage: "globe")
                 }
@@ -2777,6 +2781,7 @@ private struct SarahConnectorEntry: Identifiable {
         .onAppear { if draft.isEmpty { draft = initialDraft } }
         .onDisappear { client.disconnect(); token = ""; musicPlayer?.pause(); musicPlayer = nil; playingURL = nil }
         .onChange(of: tool) { _ in arguments = "{}" }
+        .onChange(of: address) { _ in token = "" }
         .alert("Autoriser cet outil externe ?", isPresented: $approval) {
             Button("Exécuter") {
                 let name = tool, params = arguments
