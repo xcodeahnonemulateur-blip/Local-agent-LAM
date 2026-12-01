@@ -512,7 +512,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
             if mode == "translate", !queuedStartNotice, WCSession.default.activationState == .activated {
                 queuedStartNotice = true
                 let epoch = startEpoch
-                let info: [String: Any] = ["type": "watch.start", "mode": mode, "voice": phoneVoiceEnabled, "requestedAt": Date().timeIntervalSince1970]
+                let info: [String: Any] = ["type": "watch.start", "mode": mode, "voice": phoneVoiceEnabled, "requestedAt": sessionStartedAt.timeIntervalSince1970]
                 SarahWatchPushRelay.requestStart { [weak self] accepted in
                     DispatchQueue.main.async {
                         guard let self, self.startEpoch == epoch, self.pendingStartMode != nil else { return }
@@ -529,7 +529,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         isStarting = true
         let epoch = startEpoch
         if mode == "translate" {
-            WCSession.default.sendMessage(["type": "watch.start", "mode": mode, "voice": phoneVoiceEnabled],
+            WCSession.default.sendMessage(["type": "watch.start", "mode": mode, "voice": phoneVoiceEnabled, "requestedAt": sessionStartedAt.timeIntervalSince1970],
                 replyHandler: { [weak self] reply in
                     DispatchQueue.main.async {
                         guard let self, self.startEpoch == epoch, self.pendingStartMode != nil else { return }
@@ -546,6 +546,17 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
                         guard let self, self.startEpoch == epoch, self.pendingStartMode != nil else { return }
                         self.isStarting = false
                         self.message = "Réveil de l’iPhone…"
+                        if !self.queuedStartNotice {
+                            self.queuedStartNotice = true
+                            let info: [String: Any] = ["type": "watch.start", "mode": mode, "voice": self.phoneVoiceEnabled, "requestedAt": self.sessionStartedAt.timeIntervalSince1970]
+                            SarahWatchPushRelay.requestStart { accepted in
+                                DispatchQueue.main.async {
+                                    guard self.startEpoch == epoch, self.pendingStartMode != nil else { return }
+                                    if !accepted && WCSession.default.activationState == .activated { WCSession.default.transferUserInfo(info) }
+                                    self.message = accepted ? "Notification demandée sur l’iPhone." : "Ouvre Local Agent LLM sur l’iPhone."
+                                }
+                            }
+                        }
                         self.scheduleStartRetry()
                     }
                 })
