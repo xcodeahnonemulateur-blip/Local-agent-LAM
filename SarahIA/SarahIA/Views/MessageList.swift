@@ -12,6 +12,7 @@ public struct MessageList: View {
     public var onDismissKeyboard: (() -> Void)?
     public var onRegenerate: ((Message) -> Void)?
     public var onOpenStudio: (() -> Void)?
+    public var privateMailContent: ((Message) -> AnyView?)?
 
     public init(
         messages: [Message],
@@ -22,7 +23,8 @@ public struct MessageList: View {
         onIntroduceSarah: (() -> Void)? = nil,
         onDismissKeyboard: (() -> Void)? = nil,
         onRegenerate: ((Message) -> Void)? = nil,
-        onOpenStudio: (() -> Void)? = nil
+        onOpenStudio: (() -> Void)? = nil,
+        privateMailContent: ((Message) -> AnyView?)? = nil
     ) {
         self.messages = messages
         self.isTyping = isTyping
@@ -33,6 +35,7 @@ public struct MessageList: View {
         self.onDismissKeyboard = onDismissKeyboard
         self.onRegenerate = onRegenerate
         self.onOpenStudio = onOpenStudio
+        self.privateMailContent = privateMailContent
     }
 
     public var body: some View {
@@ -44,6 +47,9 @@ public struct MessageList: View {
                             .frame(height: 40)
                     } else {
                         ForEach(messages) { message in
+                            if let privateContent = privateMailContent?(message) {
+                                privateContent.id(message.id)
+                            } else {
                             ChatBubbleView(
                                 message: message,
                                 isPlayingAudio: SpeechManager.shared.isSpeaking && SpeechManager.shared.currentSpokenText == message.content,
@@ -56,6 +62,7 @@ public struct MessageList: View {
                                 onOpenStudio: onOpenStudio
                             )
                             .id(message.id)
+                            }
                         }
 
                         if isTyping {
