@@ -494,6 +494,26 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate, UNU
         }
     }
 
+    private func receiveMirroredYoan(_ info: [AnyHashable: Any]) {
+        // Only a local-zone event explicitly marked by the enrolled relay can
+        // open a real safety screen directly from a mirrored notification.
+        if info["yoanSimulation"] as? Bool == true,
+           let id = info["alertID"] as? String, let stamp = info["scheduledAt"] as? Double {
+            let ended = info["yoanSimulationEnd"] as? Bool == true
+            receiveYoan(["type": "phone.yoan", "id": ended ? id + "-end" : id, "cities": ["Netanya"],
+                         "kind": "test", "source": "simulation", "stamp": stamp, "test": true, "ended": ended], opened: true)
+            return
+        }
+        guard info["sarahIsraelInfo"] as? Bool == true, info["yoanLocalZoneMatched"] as? Bool == true,
+              let id = info["alertID"] as? String, let stamp = info["receivedAt"] as? Double,
+              let cities = info["areas"] as? [String], let source = info["source"] as? String,
+              let kind = info["alertType"] as? String else { return }
+        let ended = kind == "endAlert"
+        if ended && lastRealYoanStamp <= 0 { return }
+        receiveYoan(["type": "phone.yoan", "id": id, "cities": cities, "kind": kind, "source": source,
+                     "stamp": stamp, "test": false, "ended": ended], opened: true)
+    }
+
     private func receiveYoan(_ info: [String: Any], opened: Bool = false) {
         guard info["type"] as? String == "phone.yoan",
               let id = info["id"] as? String, let stamp = info["stamp"] as? Double,
@@ -536,7 +556,11 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate, UNU
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler([.banner, .sound])
+        let info = notification.request.content.userInfo
+        if info["sarahIsraelInfo"] as? Bool == true || info["yoanSimulation"] as? Bool == true {
+            DispatchQueue.main.async { self.receiveMirroredYoan(info) }
+        }
+        completionHandler([.alert, .sound])
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
@@ -544,7 +568,11 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate, UNU
         let info = response.notification.request.content.userInfo.reduce(into: [String: Any]()) { result, pair in
             if let key = pair.key as? String { result[key] = pair.value }
         }
-        DispatchQueue.main.async { self.receiveYoan(info, opened: true); completionHandler() }
+        DispatchQueue.main.async {
+            if info["type"] as? String == "phone.yoan" { self.receiveYoan(info, opened: true) }
+            else { self.receiveMirroredYoan(response.notification.request.content.userInfo) }
+            completionHandler()
+        }
     }
 
     @Published private(set) var reachable = false
@@ -560,6 +588,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate, UNU
 
     func setSourceLanguage(_ source: String) {
         guard ["he", "fr"].contains(source), source != sourceLanguage else { return }
+        guard !isStarting, !isWaitingForPhone else { message = "Attends la connexion iPhone avant de changer de langue."; return }
         guard !isRecording || reachable else { message = "Reconnecte l’iPhone pour changer la langue."; return }
         if !isRecording {
             sourceLanguage = source
