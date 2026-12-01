@@ -518,6 +518,7 @@ final class YoanAlertPresenter: ObservableObject {
             event = YoanDisplayEvent(id: displayID, cities: [YoanWords.pick("Netanya", "Netanya", "נתניה")],
                 title: "", instructions: "", type: "test", source: "simulation",
                 received: isEnd ? Date().addingTimeInterval(-100) : Date(timeIntervalSince1970: stamp), isTest: true, isLocal: true)
+            SarahWatchBridge.shared.forwardYoanAlert(id: displayID, cities: ["Netanya"], kind: "test", source: "simulation", stamp: stamp, test: true, ended: isEnd)
             presentIfNeeded()
             return true
         }
@@ -552,6 +553,9 @@ final class YoanAlertPresenter: ObservableObject {
         event = YoanDisplayEvent(id: id, cities: cities, title: info["alertTitle"] as? String ?? "",
             instructions: info["instructions"] as? String ?? "", type: type, source: source,
             received: date, isTest: false, isLocal: local)
+        if local {
+            SarahWatchBridge.shared.forwardYoanAlert(id: id, cities: cities, kind: type, source: source, stamp: stamp, test: false, ended: type == "endAlert")
+        }
         presentIfNeeded()
         return true
     }
