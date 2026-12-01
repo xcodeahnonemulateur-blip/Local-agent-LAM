@@ -184,6 +184,18 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
         }
     }
 
+    // Only the validated, exact-zone event from the iPhone presenter is forwarded.
+    func forwardYoanAlert(id: String, cities: [String], kind: String, source: String, stamp: Double, test: Bool, ended: Bool) {
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated,
+              WCSession.default.isPaired, WCSession.default.isWatchAppInstalled else { return }
+        let wc = WCSession.default
+        let payload: [String: Any] = ["type": "phone.yoan", "id": id, "cities": cities,
+            "kind": kind, "source": source, "stamp": stamp, "test": test, "ended": ended]
+        if wc.isReachable {
+            wc.sendMessage(payload, replyHandler: nil, errorHandler: { _ in wc.transferUserInfo(payload) })
+        } else { wc.transferUserInfo(payload) }
+    }
+
     func sendStatus(_ text: String) {
         guard WCSession.isSupported(), WCSession.default.isReachable else { return }
         WCSession.default.sendMessage(["type": "phone.status", "text": text],
