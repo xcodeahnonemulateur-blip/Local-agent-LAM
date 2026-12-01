@@ -2299,7 +2299,10 @@ private final class SarahMCPNoRedirect: NSObject, URLSessionTaskDelegate {
         completionHandler(nil)
     }
 }
-@MainActor private final class SarahMCPClient: ObservableObject {
+@MainActor final class SarahMCPClient: ObservableObject {
+    static let shared = SarahMCPClient()
+    @Published private(set) var trashedIDs: Set<String> = []
+    @Published private(set) var connectionID = UUID()
     struct Tool: Identifiable {
         let id: String
         let description: String
@@ -2333,6 +2336,8 @@ private final class SarahMCPNoRedirect: NSObject, URLSessionTaskDelegate {
     }
     func disconnect() {
         epoch = UUID()
+        connectionID = UUID()
+        trashedIDs = []
         endpoint = nil
         bearer = ""
         sessionID = nil
@@ -2352,13 +2357,24 @@ private final class SarahMCPNoRedirect: NSObject, URLSessionTaskDelegate {
         guard let endpoint else { throw failure("Aucun serveur.") }
         let current = epoch
         let id = UUID().uuidString
-        var body: [String: Any] = ["jsonrpc": "2.0", "method": method, "params": params]
+        var actualParams = params
+        if isGmail && (method == "tools/list" || method == "tools/call") {
+            actualParams["_meta"] = [
+                "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                "io.modelcontextprotocol/clientInfo": ["name": "Local Agent LLM", "version": "1.0"],
+                "io.modelcontextprotocol/clientCapabilities": ["elicitation": ["form": [String: Any]()]]
+            ]
+        }
+        var body: [String: Any] = ["jsonrpc": "2.0", "method": method, "params": actualParams]
         if !notification { body["id"] = id }
         var request = URLRequest(url: endpoint, timeoutInterval: 60)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
-        if method != "initialize" { request.setValue(version, forHTTPHeaderField: "MCP-Protocol-Version") }
+        if isGmail {
+            request.setValue("2026-07-28", forHTTPHeaderField: "MCP-Protocol-Version")
+            request.setValue(Locale.preferredLanguages.first ?? "fr-FR", forHTTPHeaderField: "Accept-Language")
+        } else if method != "initialize" { request.setValue(version, forHTTPHeaderField: "MCP-Protocol-Version") }
         if let sessionID { request.setValue(sessionID, forHTTPHeaderField: "Mcp-Session-Id") }
         if !bearer.isEmpty { request.setValue("Bearer " + bearer, forHTTPHeaderField: "Authorization") }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -2401,6 +2417,9 @@ private final class SarahMCPNoRedirect: NSObject, URLSessionTaskDelegate {
         let current = epoch
         defer { if current == epoch { busy = false } }
         do {
+            if isGmail {
+                _ = try await rpc("server/discover", params: [:])
+            } else {
             let initResult = try await rpc("initialize", params: [
                 "protocolVersion": "2025-11-25", "capabilities": [:],
                 "clientInfo": ["name": "Local Agent LLM", "version": "1.0"]
@@ -2410,6 +2429,7 @@ private final class SarahMCPNoRedirect: NSObject, URLSessionTaskDelegate {
             }
             version = accepted
             _ = try await rpc("notifications/initialized", params: [:], notification: true)
+            }
             var found: [Tool] = []
             var cursor: String?
             for _ in 0..<5 {
@@ -2438,6 +2458,58 @@ private final class SarahMCPNoRedirect: NSObject, URLSessionTaskDelegate {
     var isGmail: Bool {
         endpoint?.host?.lowercased() == "gmailmcp.googleapis.com" && endpoint?.path == "/mcp/v1"
     }
+    // Google 2026 stateless form elicitation. Only explicit, single-use approvals.
+    private func approveGmail(message: String, question: String, allow: String, deny: String) async -> Bool {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+            .first(where: { $0.activationState == .foregroundActive }),
+              var top = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController else { return false }
+        while let presented = top.presentedViewController { top = presented }
+        guard !(top is UIAlertController) else { return false }
+        return await withCheckedContinuation { continuation in
+            let alert = UIAlertController(title: "Gmail · " + question, message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: deny, style: .cancel) { _ in continuation.resume(returning: false) })
+            alert.addAction(UIAlertAction(title: allow, style: .default) { _ in continuation.resume(returning: true) })
+            top.present(alert, animated: true)
+        }
+    }
+
+    private func toolCall(_ name: String, _ arguments: [String: Any]) async throws -> [String: Any] {
+        let current = epoch
+        var params: [String: Any] = ["name": name, "arguments": arguments]
+        for _ in 0..<4 {
+            let result = try await rpc("tools/call", params: params)
+            guard current == epoch else { throw CancellationError() }
+            if result["resultType"] as? String == "input_required" {
+                guard isGmail, let state = result["requestState"] as? String,
+                      let requests = result["inputRequests"] as? [String: Any], requests.count == 1,
+                      let request = requests["approval_choice"] as? [String: Any], request["method"] as? String == "elicitation/create",
+                      let form = request["params"] as? [String: Any], form["mode"] as? String == "form",
+                      let schema = form["requestedSchema"] as? [String: Any],
+                      let fields = schema["properties"] as? [String: Any], fields.count == 1,
+                      let choice = fields["approval_choice"] as? [String: Any],
+                      let values = choice["enum"] as? [String], let labels = choice["enumNames"] as? [String],
+                      values.count == labels.count, let yes = values.firstIndex(of: "ALLOW_ONCE"),
+                      let no = values.firstIndex(of: "DENY_ONCE") else {
+                    throw failure("Validation externe non prise en charge. Action interrompue.")
+                }
+                let allowed = await approveGmail(message: form["message"] as? String ?? name,
+                    question: choice["title"] as? String ?? name, allow: labels[yes], deny: labels[no])
+                guard current == epoch else { throw CancellationError() }
+                params["requestState"] = state
+                params["inputResponses"] = ["approval_choice": ["action": "accept", "content": ["approval_choice": allowed ? "ALLOW_ONCE" : "DENY_ONCE"]]]
+                if !allowed {
+                    _ = try? await rpc("tools/call", params: params)
+                    throw failure("Action annulée.")
+                }
+                continue
+            }
+            if isGmail && result["resultType"] as? String != "complete" { throw failure("Résultat Gmail non confirmé.") }
+            if result["isError"] as? Bool == true { throw failure("Action refusée ou erreur renvoyée par le serveur.") }
+            return result
+        }
+        throw failure("Trop de validations demandées. Action interrompue.")
+    }
+
     private func mailPayload(_ output: [String: Any]) throws -> [String: Any] {
         guard output["isError"] as? Bool != true else { throw failure("Gmail a signalé une erreur. Vérifiez vos autorisations.") }
         if let structured = output["structuredContent"] as? [String: Any] {
@@ -2459,8 +2531,8 @@ private final class SarahMCPNoRedirect: NSObject, URLSessionTaskDelegate {
                         preview: object["snippet"] as? String ?? "",
                         body: object["plaintextBody"] as? String ?? "")
     }
-    func searchMail(_ query: String, next: Bool = false) async {
-        guard connected, isGmail, !busy, tools.contains(where: { $0.id == "search_threads" }) else { return }
+    @discardableResult func searchMail(_ query: String, next: Bool = false) async -> Bool {
+        guard connected, isGmail, !busy, tools.contains(where: { $0.id == "search_threads" }) else { status = "Connectez Gmail ou attendez la fin de l’action."; return false }
         busy = true
         let current = epoch
         defer { if current == epoch { busy = false } }
@@ -2468,29 +2540,64 @@ private final class SarahMCPNoRedirect: NSObject, URLSessionTaskDelegate {
         var arguments: [String: Any] = ["query": query, "pageSize": 20, "view": "THREAD_VIEW_SUMMARY"]
         if next, let page = nextMailPage { arguments["pageToken"] = page }
         do {
-            let output = try await rpc("tools/call", params: ["name": "search_threads", "arguments": arguments])
-            guard current == epoch else { return }
+            let output = try await toolCall("search_threads", arguments)
+            guard current == epoch else { return false }
             let payload = try mailPayload(output)
             let threads = payload["threads"] as? [[String: Any]] ?? []
             let messages = threads.flatMap { $0["messages"] as? [[String: Any]] ?? [] }.compactMap { mailItem($0) }
             for message in messages where !mailItems.contains(where: { $0.id == message.id }) { mailItems.append(message) }
             nextMailPage = payload["nextPageToken"] as? String
             status = "\(mailItems.count) email(s) affiché(s)" + (payload["omittedContent"] != nil ? " · certains résultats sont masqués par Google" : "")
-        } catch { if current == epoch { status = error.localizedDescription } }
+            return true
+        } catch { if current == epoch { status = error.localizedDescription }; return false }
     }
-    func readMail(_ id: String) async {
-        guard connected, isGmail, !busy, tools.contains(where: { $0.id == "get_message" }) else { return }
+    @discardableResult func readMail(_ id: String) async -> MailItem? {
+        guard connected, isGmail, !busy, !trashedIDs.contains(id), tools.contains(where: { $0.id == "get_message" }) else { status = "Lecture indisponible."; return nil }
         busy = true
         let current = epoch
         defer { if current == epoch { busy = false } }
         do {
-            let output = try await rpc("tools/call", params: ["name": "get_message", "arguments": ["messageId": id, "messageFormat": "PLAIN_TEXT"]])
-            guard current == epoch else { return }
+            let output = try await toolCall("get_message", ["messageId": id, "messageFormat": "PLAIN_TEXT"])
+            guard current == epoch else { return nil }
             let payload = try mailPayload(output)
-            guard let item = mailItem(payload["message"] as? [String: Any] ?? payload) else { throw failure("Email absent de la réponse.") }
+            guard let item = mailItem(payload["message"] as? [String: Any] ?? payload), item.id == id else { throw failure("Email absent de la réponse.") }
             openedMail = item
             status = "Email reçu"
-        } catch { if current == epoch { status = error.localizedDescription } }
+            return item
+        } catch { if current == epoch { status = error.localizedDescription }; return nil }
+    }
+    func supports(_ name: String) -> Bool { connected && isGmail && tools.contains(where: { $0.id == name }) }
+    func trashMail(_ id: String) async -> Bool {
+        guard supports("trash_message"), !busy, !trashedIDs.contains(id) else { status = "Suppression non autorisée ou indisponible."; return false }
+        busy = true
+        let current = epoch
+        defer { if current == epoch { busy = false } }
+        do {
+            _ = try await toolCall("trash_message", ["messageId": id])
+            guard current == epoch else { return false }
+            trashedIDs.insert(id)
+            mailItems.removeAll { $0.id == id }
+            if openedMail?.id == id { openedMail = nil }
+            status = "Email placé dans la corbeille Gmail."
+            return true
+        } catch { if current == epoch { status = error.localizedDescription }; return false }
+    }
+    func replyMail(_ id: String, body: String) async -> Bool {
+        guard supports("reply"), !busy, !trashedIDs.contains(id), !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            status = "Envoi indisponible ou texte vide."; return false
+        }
+        busy = true
+        let current = epoch
+        defer { if current == epoch { busy = false } }
+        do {
+            let output = try await toolCall("reply", ["messageId": id, "body": body, "replyAll": false])
+            guard current == epoch else { return false }
+            let payload = try mailPayload(output)
+            let message = payload["message"] as? [String: Any] ?? payload
+            guard let sent = message["id"] as? String, !sent.isEmpty else { throw failure("Envoi non confirmé. Vérifiez Gmail avant de réessayer.") }
+            status = "Réponse envoyée par Gmail."
+            return true
+        } catch { if current == epoch { status = error.localizedDescription }; return false }
     }
     func closeMail() { openedMail = nil }
 
@@ -2507,7 +2614,7 @@ private final class SarahMCPNoRedirect: NSObject, URLSessionTaskDelegate {
         links = []
         defer { if current == epoch { busy = false } }
         do {
-            let output = try await rpc("tools/call", params: ["name": tool, "arguments": args])
+            let output = try await toolCall(tool, args)
             guard current == epoch else { return }
             let bytes = try JSONSerialization.data(withJSONObject: output, options: [.prettyPrinted, .sortedKeys])
             result = String((String(data: bytes, encoding: .utf8) ?? "").prefix(24_000))
@@ -2569,7 +2676,7 @@ private struct SarahConnectorEntry: Identifiable {
 }
 
 @MainActor struct SarahConnectionsView: View {
-    @StateObject private var client = SarahMCPClient()
+    @ObservedObject private var client = SarahMCPClient.shared
     @AppStorage("sarah.mcp.endpoint") private var address = ""
     @State private var token = ""
     @State private var catalogSearch = ""
@@ -2779,7 +2886,7 @@ private struct SarahConnectorEntry: Identifiable {
         }
         .navigationTitle("Connexions")
         .onAppear { if draft.isEmpty { draft = initialDraft } }
-        .onDisappear { client.disconnect(); token = ""; musicPlayer?.pause(); musicPlayer = nil; playingURL = nil }
+        .onDisappear { token = ""; musicPlayer?.pause(); musicPlayer = nil; playingURL = nil }
         .onChange(of: tool) { _ in arguments = "{}" }
         .onChange(of: address) { _ in token = "" }
         .alert("Autoriser cet outil externe ?", isPresented: $approval) {
