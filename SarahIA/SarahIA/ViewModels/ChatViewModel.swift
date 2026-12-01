@@ -296,6 +296,9 @@ public final class ChatViewModel: ObservableObject {
     }
     
     public func startNewChat(silently: Bool = false) {
+        textRequestID = nil
+        isTyping = false
+        voiceStatus = .idle
         if !silently { haptics.buttonTap() }
         voiceManager.stop()
         AIProgressiveScheduler.shared.cancelAllTasks()
@@ -316,6 +319,9 @@ public final class ChatViewModel: ObservableObject {
     }
     
     public func selectConversation(_ conv: Conversation) {
+        textRequestID = nil
+        isTyping = false
+        voiceStatus = .idle
         haptics.buttonTap()
         voiceManager.stop()
         AIProgressiveScheduler.shared.cancelAllTasks()
@@ -755,7 +761,7 @@ public final class ChatViewModel: ObservableObject {
               !mutations.contains(where: { normalized.contains($0) }) else { return nil }
         var query = normalized.contains("non lu") ? "in:inbox is:unread" : "in:inbox"
         if normalized.contains("aujourd'hui") { query += " newer_than:1d" }
-        for delimiter in [" concernant ", " au sujet de ", " sur ", " de la part de ", " mails de ", " mail de "] {
+        for delimiter in [" concernant ", " au sujet de ", " sur ", " de la part de ", " mails de ", " mail de ", " dans mes mails ", " dans mes emails ", " dans gmail "] {
             if let range = normalized.range(of: delimiter) {
                 let term = String(normalized[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
                     .replacingOccurrences(of: "\"", with: "").replacingOccurrences(of: "\n", with: " ")
