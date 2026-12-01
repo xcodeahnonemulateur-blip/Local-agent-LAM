@@ -132,6 +132,9 @@ public final class AdvancedVisionEngine {
             
             group.wait()
             
+            if detectedObjects.isEmpty {
+                detectedObjects = LocalVisionEngine.googleLabels(in: preparedImage)
+            }
             // E. Traduction et formatage des objets détectés en français
             let translatedObjects = self.translateAndFormatObjects(detectedObjects)
             let fullText = recognizedTexts.isEmpty ? nil : recognizedTexts.joined(separator: "\n")
