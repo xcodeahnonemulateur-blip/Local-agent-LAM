@@ -49,7 +49,7 @@ public final class WhisperService: ObservableObject {
 
     private let targetSampleRate: Double = 16_000
     private let silenceThreshold: TimeInterval = 0.92
-    private let minimumUtteranceSeconds: Double = 0.35
+    private let minimumUtteranceSeconds: Double = 0.18
     private let maximumUtteranceSeconds: Double = 30
     private let activityDBThreshold: Float = -48
 
@@ -196,8 +196,7 @@ public final class WhisperService: ObservableObject {
             }
         }
 
-        // inputFormat is the microphone's native capture format. outputFormat can
-        // describe the downstream graph instead and may be invalid after route changes.
+        // The tap receives the output format of the input node; use it for the converter.
         let sourceFormat = input.outputFormat(forBus: 0)
         guard sourceFormat.sampleRate > 0,
               sourceFormat.channelCount > 0,
@@ -352,6 +351,14 @@ public final class WhisperService: ObservableObject {
                 enoughAudio &&
                 now.timeIntervalSince(self.lastVoiceActivity) >= self.silenceThreshold
             let reachedSafetyLimit = self.hasDetectedSpeech && duration >= self.maximumUtteranceSeconds
+            if self.automaticFinalize && self.hasDetectedSpeech && !enoughAudio &&
+               now.timeIntervalSince(self.lastVoiceActivity) >= self.silenceThreshold {
+                self.hasDetectedSpeech = false
+                self.voicedFrames = 0
+                self.consecutiveVoiceChunks = 0
+                self.samples.removeAll(keepingCapacity: true)
+                return
+            }
 
             if self.automaticFinalize && (silenceDetected || reachedSafetyLimit) {
                 self.isFinalizing = true
