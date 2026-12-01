@@ -119,6 +119,7 @@ public final class RedAlertService: NSObject {
                 onNewAlertDetected?(alert)
                 if isMonitoring && UserDefaults.standard.bool(forKey: "sarahIsraelAlertsEnabled") {
                     let content = UNMutableNotificationContent()
+                    content.categoryIdentifier = YoanNotificationAuthorization.alertCategory
                     content.title = "Local Agent · Yoan"
                     content.body = alert.formattedCities + " : " + alert.title + ". Consulte les consignes officielles du Pikoud HaOref."
                     content.sound = UNNotificationSound(named: UNNotificationSoundName("YoanAlert.wav"))
