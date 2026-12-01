@@ -9,15 +9,17 @@ import SwiftUI
 public struct SidebarView: View {
     @ObservedObject var viewModel: ChatViewModel
     @Binding var isShowingSettings: Bool
+    private let onOpenConnections: () -> Void
 
     @State private var isSearching = false
     @State private var isShowingArchives = false
     @State private var conversationPendingDeletion: Conversation?
     @State private var isShowingDeleteConfirmation = false
 
-    public init(viewModel: ChatViewModel, isShowingSettings: Binding<Bool>) {
+    public init(viewModel: ChatViewModel, isShowingSettings: Binding<Bool>, onOpenConnections: @escaping () -> Void = {}) {
         self.viewModel = viewModel
         self._isShowingSettings = isShowingSettings
+        self.onOpenConnections = onOpenConnections
     }
 
     public var body: some View {
@@ -39,6 +41,28 @@ public struct SidebarView: View {
                         circleSize: circleSize,
                         topInset: insets.top
                     )
+
+                    Button {
+                        HapticService.shared.buttonTap()
+                        onOpenConnections()
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "at").font(.system(size: 21, weight: .semibold))
+                                .foregroundStyle(.cyan)
+                                .frame(width: 38, height: 38)
+                                .background(.cyan.opacity(0.13), in: RoundedRectangle(cornerRadius: 12))
+                            Text("Connexions").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        }
+                        .padding(10)
+                        .background(Color.white.opacity(0.075), in: RoundedRectangle(cornerRadius: 15))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, horizontal)
+                    .padding(.top, 12)
+                    .accessibilityIdentifier("sarah.sidebar.connections")
 
                     if isSearching {
                         searchField(horizontal: horizontal)
