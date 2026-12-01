@@ -540,7 +540,17 @@ private struct YoanSafetyScreen: View {
                                 Text(event.source + " · " + YoanWords.pick("Information complémentaire", "Supplementary information", "מידע משלים")).font(.caption)
                                 Link(YoanWords.pick("Consignes officielles", "Official guidance", "הנחיות רשמיות"), destination: URL(string: "https://www.oref.org.il/")!).padding(10)
                             }
-                            Button(YoanWords.pick("Fermer", "Close", "סגור")) { presenter.close() }.font(.headline).padding(14).frame(maxWidth: .infinity).background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 15))
+                            Button { presenter.close() } label: {
+                                Label(YoanWords.pick("Fermer l’affichage", "Close display", "סגור תצוגה"), systemImage: "checkmark")
+                                    .font(.headline)
+                                    .padding(14)
+                                    .frame(maxWidth: .infinity)
+                                    .background(Color(red: 0.06, green: 0.43, blue: 0.20), in: RoundedRectangle(cornerRadius: 15))
+                            }
+                            if !event.isTest && !ended {
+                                Text(YoanWords.pick("Fermer cet écran ne signifie pas que le danger est terminé.", "Closing this screen does not mean the danger has ended.", "סגירת המסך אינה מעידה על סיום הסכנה."))
+                                    .font(.caption).multilineTextAlignment(.center)
+                            }
                         }.frame(maxWidth: 520).padding(22).frame(maxWidth: .infinity)
                     }
                 }.foregroundStyle(.white).preferredColorScheme(.dark)
