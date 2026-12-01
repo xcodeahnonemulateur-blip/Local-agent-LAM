@@ -195,3 +195,174 @@ workflows:
     artifacts:
       - dist/*.ipa
       - xcodebuild.log
+
+  # Vidéo de démonstration pour l'équipe de vérification d'Apple :
+  # l'app est compilée pour le simulateur iPhone (iOS 27), Maestro fait le
+  # parcours habituel et l'écran du simulateur est filmé. Aucun secret requis.
+  ios-demo-video:
+    name: Vidéo de démonstration (simulateur iPhone)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+    triggering:
+      events: []
+    scripts:
+      - name: Préparer les sources simulateur
+        script: |
+          set -euo pipefail
+          python3 .github/scripts/restore_website_voice_bridge.py
+          python3 .github/scripts/inject_ui_test_ids.py
+          cat > SarahIA/SarahIA/Services/WhisperService.swift <<'SWIFT'
+          import Foundation
+          import AVFoundation
+          import Combine
+          @available(iOS 13.0, *)
+          public final class WhisperService: ObservableObject {
+              public static let shared = WhisperService()
+              @Published public private(set) var isRecording = false
+              @Published public private(set) var isTranscribing = false
+              @Published public private(set) var currentText = ""
+              @Published public private(set) var micEnergyLevel: Float = 0
+              @Published public private(set) var isModelReady = true
+              @Published public private(set) var isModelLoading = false
+              @Published public private(set) var lastError: String? = nil
+              public var onPartialTranscription: ((String) -> Void)?
+              public var onFinalTranscription: ((String) -> Void)?
+              public var onVoiceActivity: (() -> Void)?
+              private init() {}
+              public func prepareModel() {}
+              public func requestAuthorization(completion: @escaping (Bool) -> Void) { DispatchQueue.main.async { completion(true) } }
+              public func startRecording(autoFinalizeOnSilence: Bool = true) { isRecording = true }
+              public func stopRecordingAndTranscribe(completion: ((String?) -> Void)? = nil) { isRecording = false; completion?(nil) }
+              public func stopRecordingWithoutTranscription() { isRecording = false }
+              public func startTranscription() { startRecording() }
+              public func stopTranscription() { stopRecordingAndTranscribe() }
+              public func appendAudioBuffer(_ buffer: AVAudioPCMBuffer) {}
+              public func reset() { isRecording = false; isTranscribing = false; currentText = "" }
+          }
+          SWIFT
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("SarahIA/SarahIA.xcodeproj/project.pbxproj")
+          s = p.read_text()
+          s, a = re.subn(r'\s*"-framework",\s*whisper,', '', s)
+          s, b = re.subn(r'\s*"-framework",\s*llama,', '', s)
+          print(f"Liens retirés : whisper={a} llama={b}")
+          p.write_text(s)
+          PY
+
+      - name: Compiler pour le simulateur
+        script: |
+          set -euo pipefail
+          xcodebuild -project SarahIA/SarahIA.xcodeproj -scheme SarahIA -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$CM_BUILD_DIR/DerivedDataSim" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO \
+            SWIFT_TREAT_WARNINGS_AS_ERRORS=NO build 2>&1 | tee "$CM_BUILD_DIR/simulator-build.log" | grep -E 'error:|BUILD (SUCCEEDED|FAILED)' || true
+          grep -q '\*\* BUILD SUCCEEDED \*\*' "$CM_BUILD_DIR/simulator-build.log"
+          APP=$(find "$CM_BUILD_DIR/DerivedDataSim" -name SarahIA.app -type d -not -path '*/Watch/*' | head -n 1)
+          test -n "$APP"
+          echo "SIM_APP=$APP" >> "$CM_ENV"
+
+      - name: Démarrer un iPhone simulé
+        script: |
+          set -euo pipefail
+          UDID=$(python3 - <<'PY'
+          import json, re, subprocess
+          rt = json.loads(subprocess.check_output(["xcrun","simctl","list","runtimes","--json"]))["runtimes"]
+          ios = sorted([r for r in rt if r["identifier"].startswith("com.apple.CoreSimulator.SimRuntime.iOS") and r.get("isAvailable", True)],
+                       key=lambda r: tuple(int(x) for x in re.findall(r"\d+", r["version"])[:3]), reverse=True)[0]
+          types = json.loads(subprocess.check_output(["xcrun","simctl","list","devicetypes","--json"]))["devicetypes"]
+          names = [t["name"] for t in types]
+          pref = [n for n in ["iPhone 18 Pro","iPhone 17 Pro","iPhone 18","iPhone 17","iPhone 16 Pro","iPhone 16"] if n in names]
+          dt = next(t["identifier"] for t in types if t["name"] == (pref[0] if pref else next(n for n in names if n.startswith("iPhone"))))
+          print(subprocess.check_output(["xcrun","simctl","create","LAM-Demo",dt,ios["identifier"]], text=True).strip())
+          PY
+          )
+          echo "UDID=$UDID" >> "$CM_ENV"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 || true
+          xcrun simctl install "$UDID" "$SIM_APP"
+          xcrun simctl privacy "$UDID" grant all com.localagentllm.apple || true
+          xcrun simctl ui "$UDID" appearance dark || true
+
+      - name: Installer Maestro
+        script: |
+          set -euo pipefail
+          curl -fsSL https://get.maestro.mobile.dev | bash
+          "$HOME/.maestro/bin/maestro" --version
+
+      - name: Filmer le parcours de l'app
+        script: |
+          set -uo pipefail
+          export PATH="$HOME/.maestro/bin:$PATH"
+          export MAESTRO_DRIVER_STARTUP_TIMEOUT=300000
+          mkdir -p "$CM_BUILD_DIR/dist"
+          cat > "$CM_BUILD_DIR/demo.yaml" <<'YAML'
+          appId: com.localagentllm.apple
+          ---
+          # Pause lisible : attend un texte qui n'existe pas, sans échouer.
+          - launchApp:
+              clearState: true
+          - extendedWaitUntil: {visible: "zz-pause-zz", timeout: 5000, optional: true}
+          - tapOn: {text: "Autoriser", optional: true}
+          - tapOn: {text: "OK", optional: true}
+          - tapOn: {text: "Plus tard", optional: true}
+          - assertVisible: "Sarah"
+          - extendedWaitUntil: {visible: "zz-pause-zz", timeout: 2500, optional: true}
+          # 1. Question écrite à Sarah
+          - tapOn: {id: "sarah.composer.field"}
+          - inputText: "Bonjour Sarah, que peux-tu faire pour moi ?"
+          - extendedWaitUntil: {visible: "zz-pause-zz", timeout: 1500, optional: true}
+          - tapOn: {id: "sarah.composer.action"}
+          - extendedWaitUntil: {visible: "zz-pause-zz", timeout: 12000, optional: true}
+          - hideKeyboard: {optional: true}
+          # 2. Les assistants spécialisés
+          - tapOn: {id: "sarah.agent.menu", optional: true}
+          - extendedWaitUntil: {visible: "zz-pause-zz", timeout: 3500, optional: true}
+          - tapOn: {text: "Yohan", optional: true}
+          - extendedWaitUntil: {visible: "zz-pause-zz", timeout: 2500, optional: true}
+          # 3. Menu Outils puis traduction en direct
+          - launchApp
+          - extendedWaitUntil: {visible: "zz-pause-zz", timeout: 2500, optional: true}
+          - tapOn: {text: "Sarah", optional: true}
+          - tapOn: {text: "Outils", optional: true}
+          - extendedWaitUntil: {visible: "zz-pause-zz", timeout: 3500, optional: true}
+          - tapOn: {text: ".*Traduction en direct", optional: true}
+          - extendedWaitUntil: {visible: "zz-pause-zz", timeout: 8000, optional: true}
+          # 4. Mode vocal
+          - launchApp
+          - extendedWaitUntil: {visible: "zz-pause-zz", timeout: 2000, optional: true}
+          - tapOn: {id: "sarah.composer.action", optional: true}
+          - extendedWaitUntil: {visible: "zz-pause-zz", timeout: 5000, optional: true}
+          # 5. Menu latéral, Réglages et À propos
+          - launchApp
+          - extendedWaitUntil: {visible: "zz-pause-zz", timeout: 2000, optional: true}
+          - tapOn: {id: "sarah.menu.button", optional: true}
+          - extendedWaitUntil: {visible: "zz-pause-zz", timeout: 2500, optional: true}
+          - tapOn: {id: "sarah.settings.button", optional: true}
+          - extendedWaitUntil: {visible: "zz-pause-zz", timeout: 3500, optional: true}
+          - scrollUntilVisible: {element: {text: "À propos"}, timeout: 8000, optional: true}
+          - tapOn: {text: "À propos", optional: true}
+          - extendedWaitUntil: {visible: "zz-pause-zz", timeout: 4000, optional: true}
+          YAML
+          # Préchauffe Maestro (démarrage du pilote) sans filmer.
+          maestro --device "$UDID" hierarchy > /dev/null 2>&1 || true
+          xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$CM_BUILD_DIR/dist/LocalAgentLAM-demo-simulateur.mp4" &
+          REC=$!
+          sleep 2
+          maestro --device "$UDID" test "$CM_BUILD_DIR/demo.yaml" 2>&1 | tee "$CM_BUILD_DIR/maestro-demo.log"
+          STATUS=${PIPESTATUS[0]}
+          sleep 2
+          kill -INT "$REC"; wait "$REC" || true
+          ls -lh "$CM_BUILD_DIR/dist/"
+          test -s "$CM_BUILD_DIR/dist/LocalAgentLAM-demo-simulateur.mp4"
+          echo "Maestro : code $STATUS"
+
+    artifacts:
+      - dist/*.mp4
+      - simulator-build.log
+      - maestro-demo.log
