@@ -340,7 +340,11 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
         "iPhone17,3": "iPhone 16", "iPhone17,4": "iPhone 16 Plus",
         "iPhone17,5": "iPhone 16e", "iPhone18,1": "iPhone 17 Pro",
         "iPhone18,2": "iPhone 17 Pro Max", "iPhone18,3": "iPhone 17",
-        "iPhone18,4": "iPhone Air"
+        "iPhone18,4": "iPhone Air",
+        "iPhone11,8": "iPhone XR", "iPhone11,2": "iPhone XS", "iPhone11,4": "iPhone XS Max", "iPhone11,6": "iPhone XS Max",
+        "iPhone12,1": "iPhone 11", "iPhone12,3": "iPhone 11 Pro", "iPhone12,5": "iPhone 11 Pro Max", "iPhone12,8": "iPhone SE 2",
+        "iPhone13,1": "iPhone 12 mini", "iPhone13,2": "iPhone 12", "iPhone13,3": "iPhone 12 Pro", "iPhone13,4": "iPhone 12 Pro Max",
+        "iPhone14,4": "iPhone 13 mini", "iPhone14,5": "iPhone 13", "iPhone14,2": "iPhone 13 Pro", "iPhone14,3": "iPhone 13 Pro Max", "iPhone14,6": "iPhone SE 3"
     ]
     private static let catalog: DeviceCatalog? = {
         guard let url = Bundle.main.url(forResource: "ios-device-packs-v2", withExtension: "json", subdirectory: "SarahEngine"),
@@ -352,13 +356,14 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
     private static var deviceProfile: DeviceProfile? {
         guard let profile = catalog?.profiles[deviceIdentifier],
               profile.name == deviceNames[deviceIdentifier],
-              profile.chatFile == standardChat.name,
-              profile.chatSHA256 == standardChat.sha,
-              profile.chatBytes == standardChat.size,
-              profile.chatURL == release + standardChat.name else { return nil }
+              [liteChat, standardChat].contains(where: { asset in
+                  asset.name == profile.chatFile && asset.sha == profile.chatSHA256 &&
+                  asset.size == profile.chatBytes && profile.chatURL == release + asset.name
+              }) else { return nil }
         return profile
     }
     static var tier: String {
+        if let profile = deviceProfile, profile.chatFile == liteChat.name { return "Lite" }
         if deviceNames[deviceIdentifier] != nil {
             return memory >= 7 * 1024 * 1024 * 1024 ? "Performance" : "Compact"
         }
@@ -381,7 +386,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
         [tier == "Lite" ? liteChat : standardChat]
     }
     private static func downloadURL(for asset: Asset) -> URL? {
-        if asset.name == standardChat.name, let profile = deviceProfile {
+        if let profile = deviceProfile, profile.chatFile == asset.name {
             return URL(string: profile.chatURL)
         }
         return URL(string: release + asset.name)
