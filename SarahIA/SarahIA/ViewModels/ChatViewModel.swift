@@ -31,6 +31,9 @@ public final class ChatViewModel: ObservableObject {
     @Published public var conversations: [Conversation] = []
     @Published public var currentConversationId: UUID? = nil
     @Published public var messages: [Message] = []
+    // Private Gmail content is held only in memory, keyed by its chat marker.
+    @Published var gmailCards: [UUID: [SarahMCPClient.MailItem]] = [:]
+    var gmailCardsConnectionID: UUID?
     @Published public var inputText: String = ""
     @Published public var isTyping: Bool = false
     @Published public var voiceStatus: VoiceInteractionStatus = .idle
@@ -367,6 +370,7 @@ public final class ChatViewModel: ObservableObject {
     }
     
     public func deleteAllConversations() {
+        clearGmailCards()
         haptics.memoryDeleted()
         voiceManager.stop()
         AIProgressiveScheduler.shared.cancelAllTasks()
@@ -730,6 +734,78 @@ public final class ChatViewModel: ObservableObject {
         appendMessage(Message(content: "Résultat externe MCP (non vérifié) :\n\n" + cleaned, isFromUser: false))
     }
 
+    func clearGmailCards() {
+        gmailCards = [:]
+        gmailCardsConnectionID = nil
+    }
+    func removeGmailCard(_ id: String) {
+        for key in Array(gmailCards.keys) { gmailCards[key]?.removeAll { $0.id == id } }
+    }
+    private func gmailQuery(for text: String) -> String? {
+        let normalized = text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "fr"))
+        if normalized.hasPrefix("/gmail") {
+            let query = String(text.dropFirst(6)).trimmingCharacters(in: .whitespacesAndNewlines)
+            return query.isEmpty ? "in:inbox" : query
+        }
+        let nouns = ["mail", "gmail", "courriel", "boite de reception", "e-mail"]
+        let verbs = ["regarde", "recherche", "cherche", "consulte", "affiche", "lis ", "voir", "recu", "derniers", "dernier"]
+        let mutations = ["supprime", "efface", "envoie", "envoi", "repond", "transfere", "corbeille", "delete"]
+        guard nouns.contains(where: { normalized.contains($0) }),
+              verbs.contains(where: { normalized.contains($0) }),
+              !mutations.contains(where: { normalized.contains($0) }) else { return nil }
+        var query = normalized.contains("non lu") ? "in:inbox is:unread" : "in:inbox"
+        if normalized.contains("aujourd'hui") { query += " newer_than:1d" }
+        for delimiter in [" concernant ", " au sujet de ", " sur ", " de la part de ", " mails de ", " mail de "] {
+            if let range = normalized.range(of: delimiter) {
+                let term = String(normalized[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+                    .replacingOccurrences(of: "\"", with: "").replacingOccurrences(of: "\n", with: " ")
+                if !term.isEmpty { query += " \"" + String(term.prefix(160)) + "\"" }
+                break
+            }
+        }
+        return query
+    }
+    private func searchGmailFromChat(_ query: String) {
+        let client = SarahMCPClient.shared
+        guard client.supports("search_threads") else {
+            appendMessage(Message(content: "Connecte Gmail dans @ Connexions, puis réessaie. L’accès à tes mails doit être autorisé par Google.", isFromUser: false))
+            return
+        }
+        guard !client.busy else {
+            appendMessage(Message(content: "Gmail est déjà en train de traiter une demande.", isFromUser: false))
+            return
+        }
+        let session = client.connectionID
+        let conversation = currentConversationId
+        let requestID = UUID()
+        textRequestID = requestID
+        isTyping = true
+        Task { @MainActor [weak self] in
+            let ok = await client.searchMail(query)
+            guard let self, self.textRequestID == requestID, self.currentConversationId == conversation else { return }
+            self.textRequestID = nil
+            self.isTyping = false
+            self.voiceStatus = .idle
+            guard client.connectionID == session else { return }
+            guard ok else {
+                self.appendMessage(Message(content: "Gmail : " + client.status, isFromUser: false))
+                return
+            }
+            if self.gmailCardsConnectionID != session {
+                self.clearGmailCards()
+                self.gmailCardsConnectionID = session
+            }
+            let items = Array(client.mailItems.filter { !client.trashedIDs.contains($0.id) }.prefix(20))
+            guard !items.isEmpty else {
+                self.appendMessage(Message(content: "Gmail : aucun email correspondant n’a été retourné par Google.", isFromUser: false))
+                return
+            }
+            let marker = Message(content: "Résultat Gmail · aperçu privé disponible pendant la session.", isFromUser: false)
+            self.gmailCards[marker.id] = items
+            self.appendMessage(marker)
+        }
+    }
+
     public func sendMessage(_ explicitText: String? = nil) {
         let text = (explicitText ?? inputText).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
@@ -738,6 +814,11 @@ public final class ChatViewModel: ObservableObject {
         let userMessage = Message(content: text, isFromUser: true)
         appendMessage(userMessage)
         inputText = ""
+
+        if let query = gmailQuery(for: text) {
+            searchGmailFromChat(query)
+            return
+        }
 
         // Commandes vocales et textuelles de traduction continue : priorité sur le LLM.
         // "Je comprends rien" active le mode hébreu → français demandé par l'utilisateur.
