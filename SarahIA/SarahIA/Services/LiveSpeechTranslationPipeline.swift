@@ -100,6 +100,10 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
     private var whisperPartialTimer: Timer?
     private var isWhisperPartialInFlight = false
     private var hasShownUnavailableNotice = false
+    private var preferWhisperAfterAppleFailure = false
+    private var _whisperVoicedFrames = 0
+    private var _whisperNoiseFloor: Float = -65
+    private var _whisperVoiceChunks = 0
 
     private override init() {
         super.init()
@@ -115,6 +119,7 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
             self.currentLanguagePair = languagePair
             self.isPipelineRunning = true
             self.hasShownUnavailableNotice = false
+            self.preferWhisperAfterAppleFailure = false
             let recognitionEpoch = self.pipelineEpoch
 
             // Packs de traduction Google + modèle Whisper : prêts pour le hors ligne
@@ -125,6 +130,11 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
             self.localSpeechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: localeId))
             self.localSpeechRecognizer?.delegate = self
 
+            // Bundled local model does not require Apple Speech authorization.
+            if LiveWhisperTranscriber.isAvailable {
+                self.startRecognitionSession()
+                return
+            }
             self.requestSpeechAuthorizationIfNeeded { [weak self] authorized in
                 guard let self = self,
                       self.isPipelineRunning,
@@ -242,8 +252,9 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
             guard appleAuthorized, let recognizer = localSpeechRecognizer, recognizer.isAvailable else { return false }
             return NetworkMonitor.shared.isOnline || recognizer.supportsOnDeviceRecognition
         }()
-        if appleWorks { return .apple }
+        if appleWorks && localSpeechRecognizer?.supportsOnDeviceRecognition == true && !preferWhisperAfterAppleFailure { return .apple }
         if LiveWhisperTranscriber.isAvailable { return .whisper }
+        if appleWorks { return .apple }
         return .unavailable
     }
 
@@ -365,6 +376,7 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         }
 
         if error != nil {
+            if LiveWhisperTranscriber.isAvailable { preferWhisperAfterAppleFailure = true }
             // Fin de session côté iOS (Internet coupé, limite de durée, silence prolongé…) :
             // on termine la phrase et on relance — le moteur est rechoisi (Whisper si plus d'Internet).
             if !currentOriginalText.isEmpty {
@@ -417,6 +429,9 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         _mode = .whisper
         _whisperSamples.removeAll(keepingCapacity: true)
         _whisperHasSpeech = false
+        _whisperVoicedFrames = 0
+        _whisperNoiseFloor = -65
+        _whisperVoiceChunks = 0
         _whisperFinalizeRequested = false
         audioLock.unlock()
 
@@ -439,9 +454,18 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         if _mode == .whisper && !_whisperFinalizeRequested {
             _whisperSamples.append(contentsOf: chunk)
 
-            if db >= whisperVoiceThresholdDB {
-                _whisperHasSpeech = true
+            let gate = max(whisperVoiceThresholdDB, min(-32, _whisperNoiseFloor + 9))
+            if db >= gate {
+                _whisperVoiceChunks += 1
+                _whisperVoicedFrames += chunk.count
+                if _whisperVoiceChunks >= 2 { _whisperHasSpeech = true }
                 _whisperLastVoice = now
+            } else {
+                _whisperVoiceChunks = 0
+                if !_whisperHasSpeech {
+                    _whisperNoiseFloor = max(-80, min(-38, _whisperNoiseFloor * 0.96 + db * 0.04))
+                    _whisperVoicedFrames = 0
+                }
             }
 
             let duration = Double(_whisperSamples.count) / whisperSampleRate
@@ -451,7 +475,7 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
                 if _whisperSamples.count > keep {
                     _whisperSamples.removeFirst(_whisperSamples.count - keep)
                 }
-            } else if (duration >= whisperMinimumSpeech && now - _whisperLastVoice >= endOfSentenceSilence)
+            } else if (Double(_whisperVoicedFrames) / whisperSampleRate >= whisperMinimumSpeech && now - _whisperLastVoice >= endOfSentenceSilence)
                         || duration >= whisperMaximumSegment {
                 _whisperFinalizeRequested = true
                 shouldFinalize = true
@@ -554,10 +578,13 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         let samples = _whisperSamples
         _whisperSamples.removeAll(keepingCapacity: true)
         _whisperHasSpeech = false
+        _whisperVoicedFrames = 0
+        _whisperVoiceChunks = 0
         _whisperFinalizeRequested = false
         audioLock.unlock()
 
         let epoch = pipelineEpoch
+        recognitionGeneration += 1
         let segmentId = currentSegmentId
         let partialText = currentOriginalText
         let partial = currentPartialTranslation
@@ -608,9 +635,11 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         let wait = partialTranslationInterval - Date().timeIntervalSince(lastPartialTranslationDate)
         if wait > 0 {
             isPartialTranslationInFlight = true
+            let epoch = pipelineEpoch
             DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
-                self?.isPartialTranslationInFlight = false
-                self?.schedulePartialTranslation()
+                guard let self, self.isPipelineRunning, self.pipelineEpoch == epoch else { return }
+                self.isPartialTranslationInFlight = false
+                self.schedulePartialTranslation()
             }
             return
         }
@@ -707,7 +736,8 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         setMicSuspended(true)
 
         let utterance = MultiAgentVoiceManager.shared.makeUtterance(text: text)
-        utterance.voice = bestVoice(for: language)
+        guard let voice = bestVoice(for: language) else { resumeListening(); return }
+        utterance.voice = voice
         utterance.rate = 0.52
         utterance.pitchMultiplier = 1.05
         utterance.volume = 1.0
@@ -755,7 +785,7 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         if let best = pool.max(by: { $0.quality.rawValue < $1.quality.rawValue }) {
             return best
         }
-        return AVSpeechSynthesisVoice(language: localeCode) ?? AVSpeechSynthesisVoice(language: "fr-FR")
+        return AVSpeechSynthesisVoice(language: localeCode)
     }
 
     public func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
