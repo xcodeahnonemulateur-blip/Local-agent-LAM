@@ -260,6 +260,12 @@ final class SarahPushRelayClient: ObservableObject {
     }
     func register(_ token: Data) {
         deviceToken = token
+        registering = true
+        YoanNotificationAuthorization.status { [weak self] settings in
+            self?.register(token, criticalAllowed: settings.criticalAlertSetting == .enabled)
+        }
+    }
+    private func register(_ token: Data, criticalAllowed: Bool) {
         guard let secret, let url = URL(string: serverURL + "/v1/device"), url.scheme == "https" else {
             registering = false
             return
@@ -271,7 +277,9 @@ final class SarahPushRelayClient: ObservableObject {
         request.setValue("Bearer " + secret, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try? JSONSerialization.data(withJSONObject: [
-            "token": token.map { String(format: "%02x", $0) }.joined(), "israel": enabled
+            "token": token.map { String(format: "%02x", $0) }.joined(), "israel": enabled,
+            "critical": enabled && criticalAllowed,
+            "zone": enabled ? (UserDefaults.standard.string(forKey: "yoanSelectedZone") ?? "") : ""
         ])
         URLSession.shared.dataTask(with: request) { data, response, error in
             DispatchQueue.main.async {
