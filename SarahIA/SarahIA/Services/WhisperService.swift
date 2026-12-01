@@ -36,6 +36,11 @@ public final class WhisperService: ObservableObject {
     private var consecutiveVoiceChunks = 0
     private var generation = UUID()
     private var isFinalizing = false
+    private var tapInstalled = false
+    private var permissionRequest = UUID()
+    private var noiseFloorDB: Float = -65
+    private var voicedFrames = 0
+    private var inferenceEpoch = UUID()
 
     // Whisper can take a moment to initialise on a real iPhone. Never block the
     // main thread: remember the user's intent and start capture as soon as ready.
@@ -86,8 +91,10 @@ public final class WhisperService: ObservableObject {
         guard !isRecording, !isTranscribing else { return }
 
         guard AVAudioSession.sharedInstance().recordPermission == .granted else {
+            let request = UUID()
+            permissionRequest = request
             requestAuthorization { [weak self] granted in
-                guard let self else { return }
+                guard let self, self.permissionRequest == request else { return }
                 if granted {
                     self.startRecording(autoFinalizeOnSilence: autoFinalizeOnSilence)
                 } else {
@@ -158,9 +165,14 @@ public final class WhisperService: ObservableObject {
     private func beginAudioCapture(autoFinalizeOnSilence: Bool) {
         automaticFinalize = autoFinalizeOnSilence
         isFinalizing = false
-        hasDetectedSpeech = false
-        consecutiveVoiceChunks = 0
-        samples.removeAll(keepingCapacity: true)
+        audioQueue.sync {
+            hasDetectedSpeech = false
+            consecutiveVoiceChunks = 0
+            voicedFrames = 0
+            noiseFloorDB = -65
+            lastVoiceActivity = .distantPast
+            samples.removeAll(keepingCapacity: true)
+        }
         currentText = ""
         micEnergyLevel = 0
         generation = UUID()
@@ -172,7 +184,7 @@ public final class WhisperService: ObservableObject {
         if audioEngine.isRunning {
             audioEngine.stop()
         }
-        input.removeTap(onBus: 0)
+        if tapInstalled { input.removeTap(onBus: 0); tapInstalled = false }
 
         if AudioSessionManager.shared.isContinuousVoiceSessionActive {
             do {
@@ -186,7 +198,7 @@ public final class WhisperService: ObservableObject {
 
         // inputFormat is the microphone's native capture format. outputFormat can
         // describe the downstream graph instead and may be invalid after route changes.
-        let sourceFormat = input.inputFormat(forBus: 0)
+        let sourceFormat = input.outputFormat(forBus: 0)
         guard sourceFormat.sampleRate > 0,
               sourceFormat.channelCount > 0,
               let targetFormat = AVAudioFormat(
@@ -205,13 +217,14 @@ public final class WhisperService: ObservableObject {
             self?.consume(buffer: buffer, targetFormat: targetFormat, generation: currentGeneration)
         }
 
+        tapInstalled = true
         audioEngine.prepare()
         do {
             try audioEngine.start()
             isRecording = true
             lastError = nil
         } catch {
-            input.removeTap(onBus: 0)
+            if tapInstalled { input.removeTap(onBus: 0); tapInstalled = false }
             self.converter = nil
             lastError = "Impossible de démarrer le microphone : \(error.localizedDescription)"
             AudioSessionManager.shared.deactivateSession()
@@ -229,6 +242,8 @@ public final class WhisperService: ObservableObject {
     }
 
     public func stopRecordingWithoutTranscription() {
+        permissionRequest = UUID()
+        inferenceEpoch = UUID()
         wantsRecordingAfterModelLoad = false
         _ = stopCaptureAndTakeSamples()
     }
@@ -255,7 +270,6 @@ public final class WhisperService: ObservableObject {
         wantsRecordingAfterModelLoad = false
         stopRecordingWithoutTranscription()
         currentText = ""
-        isTranscribing = false
         lastError = nil
     }
 
@@ -296,27 +310,44 @@ public final class WhisperService: ObservableObject {
             guard let self, self.generation == generation, !self.isFinalizing else { return }
             self.samples.append(contentsOf: chunk)
 
-            if db >= self.activityDBThreshold {
-                self.hasDetectedSpeech = true
+            // A sustained signal above the adaptive noise floor is required.
+            // This is an energy-based gate, not speaker identification.
+            let gate = max(self.activityDBThreshold, min(-32, self.noiseFloorDB + 10))
+            if db >= gate {
                 self.consecutiveVoiceChunks += 1
+                self.voicedFrames += count
+                if self.consecutiveVoiceChunks >= 2 { self.hasDetectedSpeech = true }
                 self.lastVoiceActivity = now
                 if self.consecutiveVoiceChunks >= 2,
                    now.timeIntervalSince(self.lastBargeInNotification) > 0.18 {
                     self.lastBargeInNotification = now
                     DispatchQueue.main.async {
+                        guard self.generation == generation else { return }
                         self.onVoiceActivity?()
                     }
                 }
             } else {
                 self.consecutiveVoiceChunks = 0
+                if !self.hasDetectedSpeech {
+                    self.noiseFloorDB = max(-80, min(-38, self.noiseFloorDB * 0.96 + db * 0.04))
+                    self.voicedFrames = 0
+                }
             }
+            if !self.hasDetectedSpeech && self.automaticFinalize {
+                let keep = Int(self.targetSampleRate * 0.55)
+                if self.samples.count > keep { self.samples.removeFirst(self.samples.count - keep) }
+            }
+            // Bound memory even for manual recording.
+            let maximum = Int(self.targetSampleRate * self.maximumUtteranceSeconds)
+            if self.samples.count > maximum { self.samples.removeFirst(self.samples.count - maximum) }
 
             DispatchQueue.main.async {
+                guard self.generation == generation else { return }
                 self.micEnergyLevel = level
             }
 
             let duration = Double(self.samples.count) / self.targetSampleRate
-            let enoughAudio = duration >= self.minimumUtteranceSeconds
+            let enoughAudio = Double(self.voicedFrames) / self.targetSampleRate >= self.minimumUtteranceSeconds
             let silenceDetected = self.hasDetectedSpeech &&
                 enoughAudio &&
                 now.timeIntervalSince(self.lastVoiceActivity) >= self.silenceThreshold
@@ -354,7 +385,7 @@ public final class WhisperService: ObservableObject {
 
     private func stopAudioEngineOnly() {
         if audioEngine.isRunning { audioEngine.stop() }
-        audioEngine.inputNode.removeTap(onBus: 0)
+        if tapInstalled { audioEngine.inputNode.removeTap(onBus: 0); tapInstalled = false }
         converter = nil
         isRecording = false
         micEnergyLevel = 0
@@ -414,16 +445,20 @@ public final class WhisperService: ObservableObject {
         }
 
         isTranscribing = true
+        let requestEpoch = inferenceEpoch
         inferenceQueue.async { [weak self] in
             guard let self, let context = self.context else {
                 DispatchQueue.main.async {
                     self?.isTranscribing = false
+                    guard self?.inferenceEpoch == requestEpoch else { completion?(nil); return }
                     completion?(nil)
                 }
                 return
             }
 
-            let threadCount = Int32(max(1, min(8, ProcessInfo.processInfo.activeProcessorCount - 2)))
+            let info = ProcessInfo.processInfo
+            let cap = (info.thermalState == .serious || info.thermalState == .critical || info.isLowPowerModeEnabled) ? 2 : 4
+            let threadCount = Int32(max(1, min(cap, info.activeProcessorCount - 2)))
             var params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY)
             params.print_realtime = false
             params.print_progress = false
@@ -447,9 +482,10 @@ public final class WhisperService: ObservableObject {
 
             guard result == 0 else {
                 DispatchQueue.main.async {
-                    self.lastError = "Whisper n'a pas pu transcrire cet extrait."
                     self.isFinalizing = false
                     self.isTranscribing = false
+                    guard self.inferenceEpoch == requestEpoch else { completion?(nil); return }
+                    self.lastError = "Whisper n'a pas pu transcrire cet extrait."
                     completion?(nil)
                 }
                 return
@@ -465,12 +501,14 @@ public final class WhisperService: ObservableObject {
                     }
                 }
             }
-            let text = pieces.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            let candidate = pieces.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            let text = whisperIsLikelySilenceHallucination(candidate) ? "" : candidate
 
             DispatchQueue.main.async {
-                self.currentText = text
                 self.isFinalizing = false
                 self.isTranscribing = false
+                guard self.inferenceEpoch == requestEpoch else { completion?(nil); return }
+                self.currentText = text
                 if final {
                     // Un résultat vide doit lui aussi notifier le contrôleur vocal :
                     // sinon celui-ci ne sait pas qu'il doit réarmer l'écoute.
@@ -493,4 +531,10 @@ func whisperIsNonSpeechAnnotation(_ segment: String) -> Bool {
     let pairs: [Character: Character] = ["*": "*", "[": "]", "(": ")", "♪": "♪", "♫": "♫"]
     if let closing = pairs[first], last == closing { return true }
     return text.allSatisfy { "♪♫ .".contains($0) }
+}
+
+// Filter only common standalone hallucinations, not legitimate longer sentences.
+func whisperIsLikelySilenceHallucination(_ text: String) -> Bool {
+    let normalized = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+    return normalized.isEmpty || ["sous-titres réalisés par", "merci d'avoir regardé", "thank you for watching", "thanks for watching", "תודה שצפיתם"].contains(normalized)
 }
