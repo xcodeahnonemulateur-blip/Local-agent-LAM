@@ -723,6 +723,13 @@ public final class ChatViewModel: ObservableObject {
 
     // MARK: - Envoi de Message & Orchestration Multi-Agents
     
+    // External output is displayed as data only, never executed or fed back to the LLM automatically.
+    public func appendExternalToolResult(_ text: String) {
+        let cleaned = String(text.prefix(24_000)).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return }
+        appendMessage(Message(content: "Résultat externe MCP (non vérifié) :\n\n" + cleaned, isFromUser: false))
+    }
+
     public func sendMessage(_ explicitText: String? = nil) {
         let text = (explicitText ?? inputText).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
