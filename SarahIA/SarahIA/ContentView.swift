@@ -203,7 +203,7 @@ public struct ContentView: View {
         isShowingStartupAnimation = false
         // Wait for dismissal of a competing sheet, not for the watch connection.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-            guard watchBridge.translationPresentationID == id,
+            guard watchBridge.translationPresentationID == id, !isShowingLiveTranslation,
                   UIApplication.shared.applicationState == .active else { return }
             isShowingLiveTranslation = true
         }
