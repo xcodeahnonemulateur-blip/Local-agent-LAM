@@ -14,6 +14,9 @@ public struct ContentView: View {
     @StateObject private var viewModel = ChatViewModel()
     @State private var isShowingSettings = false
     @State private var isShowingConnections = false
+    @State private var isShowingLiveTranslation = false
+    @ObservedObject private var watchBridge = SarahWatchBridge.shared
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var engine = SarahEnginePackInstaller.shared
     @State private var showEngineInstaller = false
     @State private var isShowingStartupAnimation = true
@@ -31,7 +34,8 @@ public struct ContentView: View {
             ZStack(alignment: .leading) {
                 ChatScreenView(
                     viewModel: viewModel,
-                    isShowingSettings: $isShowingSettings
+                    isShowingSettings: $isShowingSettings,
+                    isShowingLiveTranslation: $isShowingLiveTranslation
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .zIndex(0)
@@ -101,8 +105,21 @@ public struct ContentView: View {
         .sheet(isPresented: $showEngineInstaller) {
             SarahEngineInstallerView(engine: engine)
         }
+        .fullScreenCover(isPresented: $isShowingLiveTranslation) {
+            LiveTranslationView()
+        }
+        .onReceive(watchBridge.$translationPresentationID) { id in
+            if let id { presentWatchTranslation(id) }
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active {
+                watchBridge.resumePendingNotification()
+                if let id = watchBridge.translationPresentationID { presentWatchTranslation(id) }
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("SarahEngineInstallRequested"))) { _ in
-            if !engine.isInstalled && !LiveTranslationSession.shared.isActive { showEngineInstaller = true }
+            if !engine.isInstalled && !LiveTranslationSession.shared.isActive &&
+                !isShowingLiveTranslation && watchBridge.translationPresentationID == nil { showEngineInstaller = true }
         }
         .onAppear {
             // Toujours repartir d'un état visuel interactif et déterministe.
@@ -110,6 +127,7 @@ public struct ContentView: View {
             viewModel.drawerProgress = 0
             viewModel.isShowingVoiceOrbModal = false
             isShowingSettings = false
+            if let id = watchBridge.translationPresentationID { presentWatchTranslation(id) }
 
             guard !didScheduleStartupDismissal else { return }
             didScheduleStartupDismissal = true
@@ -127,7 +145,8 @@ public struct ContentView: View {
             // mode vocal ouvre l'interface immédiatement.
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.35) {
                 // Do not keep a second inference context in RAM while the chat loads.
-                if !engine.isInstalled && !LiveTranslationSession.shared.isActive { showEngineInstaller = true }
+                if !engine.isInstalled && !LiveTranslationSession.shared.isActive &&
+                    !isShowingLiveTranslation && watchBridge.translationPresentationID == nil { showEngineInstaller = true }
                 // Packs de traduction Google hébreu ⇄ français (~60 Mo, une seule fois) :
                 // Google ne permet pas de les inclure dans l'app, Sarah les récupère dès le premier lancement.
                 TranslationEngine.shared.prepareOfflinePacks(for: ["he", "fr"])
@@ -169,6 +188,24 @@ public struct ContentView: View {
             default:
                 break
             }
+        }
+    }
+
+    private func presentWatchTranslation(_ id: UUID) {
+        guard scenePhase == .active || UIApplication.shared.applicationState == .active else { return }
+        guard !isShowingLiveTranslation else { return }
+        viewModel.stopVoiceConversation()
+        viewModel.isShowingVoiceOrbModal = false
+        viewModel.closeDrawer()
+        isShowingSettings = false
+        isShowingConnections = false
+        showEngineInstaller = false
+        isShowingStartupAnimation = false
+        // Wait for dismissal of a competing sheet, not for the watch connection.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            guard watchBridge.translationPresentationID == id,
+                  UIApplication.shared.applicationState == .active else { return }
+            isShowingLiveTranslation = true
         }
     }
 
