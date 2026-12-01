@@ -243,6 +243,20 @@ jobs:
           cp "$RUNNER_TEMP/QwenModels/LICENSE" "$APP_PATH/Qwen-Apache-2.0-LICENSE.txt"
           cp "$RUNNER_TEMP/QwenModels/LICENSE-1.5B" "$APP_PATH/Qwen2.5-1.5B-LICENSE.txt"
           cp "$RUNNER_TEMP/WhisperModels/ggml-base.bin" "$APP_PATH/WhisperModels/ggml-base.bin"
+          python3 - "$APP_PATH/YoanAlert.wav" <<'PY'
+          import math, struct, sys, wave
+          rate = 22050
+          with wave.open(sys.argv[1], "wb") as w:
+              w.setparams((1, 2, rate, 0, "NONE", "not compressed"))
+              frames = bytearray()
+              for i in range(rate * 4):
+                  t = i / rate
+                  phase = t % 1
+                  envelope = max(0, min(1, phase / .03, (.65 - phase) / .04))
+                  value = int(11000 * envelope * math.sin(2 * math.pi * (660 if int(t * 2) % 2 == 0 else 880) * t))
+                  frames.extend(struct.pack("<h", value))
+              w.writeframes(frames)
+          PY
           mkdir -p "$APP_PATH/SarahEngine"
           cp "$RUNNER_TEMP/QwenModels/ios-device-packs-v2.json" "$APP_PATH/SarahEngine/"
           printf '%s  %s\n' '422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898' "$APP_PATH/WhisperModels/ggml-base.bin" | shasum -a 256 -c -
