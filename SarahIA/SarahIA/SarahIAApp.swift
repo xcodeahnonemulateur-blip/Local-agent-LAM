@@ -414,10 +414,10 @@ enum YoanNotificationAuthorization {
     static func configure(_ content: UNMutableNotificationContent, urgent: Bool, completion: @escaping () -> Void) {
         UNUserNotificationCenter.current().getNotificationSettings { settings in
             if urgent && settings.criticalAlertSetting == .enabled {
-                content.sound = .criticalSoundNamed(UNNotificationSoundName("YoanAlert.wav"))
+                content.sound = .defaultCritical
                 content.interruptionLevel = .critical
             } else {
-                content.sound = UNNotificationSound(named: UNNotificationSoundName("YoanAlert.wav"))
+                content.sound = .default
                 content.interruptionLevel = .active
             }
             completion()
@@ -463,7 +463,7 @@ final class YoanAlertPresenter: ObservableObject {
             content.categoryIdentifier = YoanNotificationAuthorization.testCategory
             content.title = YoanWords.pick("Local Agent · TEST Yoan", "Local Agent · Yoan TEST", "Local Agent · בדיקת יואן")
             content.body = YoanWords.pick("SIMULATION à Netanya. Aucun danger réel. Touche pour ouvrir le test.", "SIMULATION in Netanya. No real danger. Tap to open the test.", "תרגיל בנתניה בלבד. אין סכנה אמיתית. לחצו לפתיחת הבדיקה.")
-            content.sound = UNNotificationSound(named: UNNotificationSoundName("YoanAlert.wav"))
+            content.sound = .default
             content.interruptionLevel = .active
             content.userInfo = ["yoanSimulation": true, "alertID": UUID().uuidString,
                                 "scheduledAt": start.timeIntervalSince1970, "source": "local-test"]
