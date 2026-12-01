@@ -17,6 +17,9 @@ struct SarahiaWatchApp: App {
             WatchHomeView()
                 .environmentObject(link)
                 .preferredColorScheme(.dark)
+                .sheet(item: $link.yoanAlert) { alert in
+                    WatchYoanSafetyView(alert: alert)
+                }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .background { link.didEnterBackground() }
                     else if phase == .active { link.didBecomeActive() }
@@ -74,6 +77,15 @@ struct WatchHomeView: View {
                     } label: {
                         WatchMenuRow(icon: "ellipsis", title: "Autres agents")
                     }.buttonStyle(.plain)
+
+                    Button {
+                        link.enableYoanNotifications()
+                    } label: {
+                        WatchMenuRow(icon: "bell.badge", title: "Alertes Israël")
+                    }.buttonStyle(.plain)
+                    if !link.yoanPermissionStatus.isEmpty {
+                        Text(link.yoanPermissionStatus).font(.caption2).foregroundStyle(.secondary)
+                    }
 
                     if !link.reachable {
                         Label("Ouvre Sarahia sur l’iPhone", systemImage: "iphone.slash")
@@ -465,7 +477,76 @@ private struct WatchAgentsView: View {
 
 /// WatchConnectivity transporte les blocs PCM mono 16 kHz en temps réel.
 /// La capture est indépendante de l'écran; le transport peut être suspendu par watchOS.
-final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
+final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate, UNUserNotificationCenterDelegate {
+    @Published var yoanAlert: WatchYoanEvent?
+    @Published var yoanPermissionStatus = ""
+    private var lastYoanStamp: Double = 0
+    private var lastRealYoanStamp: Double = 0
+    private var lastRealYoanEnd: Double = 0
+    private var seenYoan = Set<String>()
+
+    func enableYoanNotifications() {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, error in
+            DispatchQueue.main.async {
+                UserDefaults.standard.set(granted, forKey: "sarahWatchYoanLocalNotifications")
+                self.yoanPermissionStatus = granted ? "Alertes complémentaires autorisées" : "Autorisation refusée ou indisponible"
+            }
+        }
+    }
+
+    private func receiveYoan(_ info: [String: Any], opened: Bool = false) {
+        guard info["type"] as? String == "phone.yoan",
+              let id = info["id"] as? String, let stamp = info["stamp"] as? Double,
+              let cities = info["cities"] as? [String], !cities.isEmpty,
+              let kind = info["kind"] as? String, let source = info["source"] as? String else { return }
+        let test = info["test"] as? Bool == true
+        let ended = info["ended"] as? Bool == true
+        let age = Date().timeIntervalSince1970 - stamp
+        guard age >= -15, age <= (test ? 600 : 180),
+              test ? source == "simulation" : ["oref.org.il", "Pikoud HaOref via Siren"].contains(source),
+              !kind.lowercased().hasSuffix("drill") else { return }
+        if !test {
+            if ended {
+                guard kind == "endAlert", source == "Pikoud HaOref via Siren",
+                      stamp >= lastRealYoanStamp, stamp >= lastRealYoanEnd else { return }
+                lastRealYoanEnd = stamp
+            } else {
+                guard stamp >= lastRealYoanStamp, stamp > lastRealYoanEnd else { return }
+                lastRealYoanStamp = stamp
+            }
+        } else if yoanAlert?.test == false { return }
+        let event = WatchYoanEvent(id: id, cities: cities, kind: kind, source: source, stamp: stamp, test: test, ended: ended)
+        if opened { yoanAlert = event; return }
+        guard seenYoan.insert(id).inserted else { return }
+        if seenYoan.count > 200 { seenYoan = [id] }
+        lastYoanStamp = max(lastYoanStamp, stamp)
+        yoanAlert = event
+        // Native notification is a supplementary path; Apple may already mirror
+        // the iPhone notification. It is explicitly enabled on the Watch.
+        if UserDefaults.standard.bool(forKey: "sarahWatchYoanLocalNotifications") {
+            let content = UNMutableNotificationContent()
+            content.title = test ? "Yoan · TEST" : ended ? "Yoan · Mise à jour" : "Yoan · Alerte Israël"
+            content.body = event.message
+            content.sound = .default
+            content.interruptionLevel = !test && !ended && event.urgent ? .timeSensitive : .active
+            content.userInfo = info
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "yoan-watch-" + id, content: content, trigger: nil))
+        }
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound])
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        let info = response.notification.request.content.userInfo.reduce(into: [String: Any]()) { result, pair in
+            if let key = pair.key as? String { result[key] = pair.value }
+        }
+        DispatchQueue.main.async { self.receiveYoan(info, opened: true); completionHandler() }
+    }
+
     @Published private(set) var reachable = false
     @Published private(set) var isRecording = false
     @Published private(set) var inputLevel = 0.0
@@ -518,6 +599,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
 
     override init() {
         super.init()
+        UNUserNotificationCenter.current().delegate = self
         guard WCSession.isSupported() else { return }
         let s = WCSession.default
         s.delegate = self
@@ -854,13 +936,16 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
-        guard userInfo["type"] as? String == "iphone.stop" else { return }
-        DispatchQueue.main.async { self.applyPhoneStop(userInfo) }
+        DispatchQueue.main.async {
+            if userInfo["type"] as? String == "phone.yoan" { self.receiveYoan(userInfo) }
+            else if userInfo["type"] as? String == "iphone.stop" { self.applyPhoneStop(userInfo) }
+        }
     }
 
     func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
         DispatchQueue.main.async {
             switch message["type"] as? String {
+            case "phone.yoan": self.receiveYoan(message)
             case "iphone.start":
                 self.start(mode: "translate")
             case "iphone.stop":
@@ -921,5 +1006,49 @@ private enum SarahWatchPushRelay {
             }
             completion(json["accepted"] as? Bool == true)
         }.resume()
+    }
+}
+
+
+// Supplementary information only. No invented time-to-impact or automatic all-clear.
+struct WatchYoanEvent: Identifiable {
+    let id: String
+    let cities: [String]
+    let kind: String
+    let source: String
+    let stamp: Double
+    let test: Bool
+    let ended: Bool
+    var urgent: Bool { ["missiles", "hostileAircraftIntrusion"].contains(kind) && !test && !ended }
+    var message: String {
+        if test { return ended ? "Simulation terminée. Aucun danger réel." : "Exercice uniquement. Aucun danger réel." }
+        if ended { return "Fin signalée par la source. Vérifie les consignes officielles de ta zone." }
+        if urgent { return "Mets-toi à l’abri selon les consignes du Pikoud HaOref." }
+        return "Information complémentaire. Consulte les consignes officielles de ta zone."
+    }
+}
+
+private struct WatchYoanSafetyView: View {
+    let alert: WatchYoanEvent
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 8) {
+                Image(systemName: alert.ended ? "checkmark.shield.fill" : "exclamationmark.triangle.fill")
+                    .font(.system(size: 35, weight: .bold)).foregroundStyle(.white)
+                Text(alert.test ? "SIMULATION" : alert.ended ? "MISE À JOUR" : alert.urgent ? "ALERTE" : "INFORMATION")
+                    .font(.headline.weight(.heavy))
+                Text(alert.cities.joined(separator: ", ")).font(.caption.bold())
+                Text(alert.message).font(.system(size: 14, weight: .semibold)).multilineTextAlignment(.center)
+                if !alert.test {
+                    Text("Information complémentaire · " + alert.source).font(.caption2)
+                    if !alert.ended {
+                        Text("Fermer ne signifie pas que le danger est terminé.").font(.caption2)
+                    }
+                }
+                Button("Fermer") { dismiss() }
+                    .buttonStyle(.borderedProminent).tint(.green)
+            }.foregroundStyle(.white).padding(6)
+        }.background(alert.ended ? Color.blue.opacity(0.7) : alert.test || alert.urgent ? Color.red.opacity(0.75) : Color.blue.opacity(0.5))
     }
 }
