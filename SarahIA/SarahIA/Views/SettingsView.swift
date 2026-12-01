@@ -1919,6 +1919,15 @@ private struct LegalNoticesView: View {
                         .foregroundColor(.secondary)
                 }
 
+                Section("Vision locale — Google EfficientNet-Lite0") {
+                    Text("Classificateur d’images INT8, 224 × 224, exécuté localement avec MediaPipe. Modèle original publié sous Apache 2.0. Les résultats restent des hypothèses et dépendent des catégories apprises.")
+                    Link("Modèle original et licence", destination: URL(string: "https://www.kaggle.com/models/tensorflow/efficientnet/tfLite/lite0-int8/1")!)
+                    Link("Licence MediaPipe", destination: URL(string: "https://github.com/google-ai-edge/mediapipe/blob/master/LICENSE")!)
+                    if let url = Bundle.main.url(forResource: "Apache-2.0", withExtension: "txt", subdirectory: "VisionModels"),
+                       let license = try? String(contentsOf: url, encoding: .utf8) {
+                        DisclosureGroup("Apache 2.0") { Text(license).font(.caption).textSelection(.enabled) }
+                    }
+                }
                 Section("Whisper Flow — OpenAI Whisper") {
                     Text("Reconnaissance vocale locale : modèle OpenAI Whisper Base multilingue, quantifié Q5_1 au format GGML, exécuté avec whisper.cpp. Inclus dans l’application, sans téléchargement ni API cloud.")
                     Text("OpenAI Whisper : licence MIT, copyright OpenAI. whisper.cpp : licence MIT, copyright Georgi Gerganov et contributeurs.")
