@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import AVFoundation
+import CoreLocation
 
 /// Vue Réglages de Sarah AI Multi-Agents : moteurs locaux, voix et runtime de code agentique optionnel :
 /// - Section Mode : Bouton et sélecteur interactif des Modes (Sarah, Nathan, Esther, Tom, Yohan, Ethel)
@@ -2107,6 +2108,68 @@ private struct AirPodsTranslationSettingsView: View {
 }
 
 
+// Location is requested only after an explicit user action. A city suggestion is
+// never silently equated with an official shelter/alert zone.
+private final class YoanZoneLocation: NSObject, ObservableObject, CLLocationManagerDelegate {
+    private let manager = CLLocationManager()
+    private let geocoder = CLGeocoder()
+    @Published var status = ""
+    @Published var suggestedCity: String?
+    private var requested = false
+
+    override init() {
+        super.init()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyKilometer
+    }
+    func request() {
+        requested = true
+        suggestedCity = nil
+        switch manager.authorizationStatus {
+        case .notDetermined:
+            manager.requestWhenInUseAuthorization()
+        case .authorizedWhenInUse, .authorizedAlways:
+            manager.requestLocation()
+        case .restricted, .denied:
+            requested = false
+            status = "Localisation refusée. Vous pouvez choisir votre zone manuellement."
+        @unknown default:
+            requested = false
+        }
+    }
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        guard requested else { return }
+        switch manager.authorizationStatus {
+        case .authorizedWhenInUse, .authorizedAlways:
+            manager.requestLocation()
+        case .restricted, .denied:
+            requested = false
+            status = "Localisation refusée. Sélection manuelle disponible."
+        default: break
+        }
+    }
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard requested, let location = locations.last else { return }
+        requested = false
+        geocoder.reverseGeocodeLocation(location, preferredLocale: Locale(identifier: "he_IL")) { [weak self] marks, error in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                guard let mark = marks?.first, error == nil, mark.isoCountryCode == "IL",
+                      let city = mark.locality, !city.isEmpty else {
+                    self.status = "Zone israélienne non identifiée. Vérifiez la zone officielle manuellement."
+                    return
+                }
+                self.suggestedCity = city
+                self.status = "Ville suggérée : " + city + ". Vérifiez le nom exact de votre zone Pikud Haoref."
+            }
+        }
+    }
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        requested = false
+        status = "Position indisponible. Vous pouvez choisir votre zone manuellement."
+    }
+}
+
 private struct SarahIsraelAlertSettingsView: View {
     @AppStorage("sarahIsraelAlertsEnabled") private var enabled = false
     @State private var status = ""
@@ -2115,6 +2178,7 @@ private struct SarahIsraelAlertSettingsView: View {
     @State private var relaySecret = ""
     @AppStorage("yoanSelectedZone") private var zone = ""
     @State private var testStatus = ""
+    @StateObject private var zoneLocation = YoanZoneLocation()
     @State private var showAlertConsent = false
     @State private var alertPermissionStatus = ""
     var body: some View {
@@ -2162,9 +2226,14 @@ private struct SarahIsraelAlertSettingsView: View {
                 if !testStatus.isEmpty { Text(testStatus).font(.footnote) }
             }
             Section(YoanWords.pick("Ma zone d’alerte", "My alert zone", "אזור ההתרעה שלי")) {
+                Button("Utiliser ma localisation") { zoneLocation.request() }
+                if !zoneLocation.status.isEmpty { Text(zoneLocation.status).font(.footnote) }
+                if let city = zoneLocation.suggestedCity {
+                    Button("Utiliser cette ville comme point de départ") { zone = city }
+                }
                 TextField("Nom officiel de la zone (ex. נתניה)", text: $zone)
                     .autocorrectionDisabled()
-                Text("Nom exact de la zone du Pikoud HaOref. Toutes les villes restent suivies. La localisation automatique n’est pas encore validée.").font(.footnote)
+                Text("Nom exact de la zone du Pikoud HaOref. Toutes les villes restent suivies. La localisation propose une ville ; vérifiez toujours la zone officielle exacte. Aucun suivi permanent n’est activé.").font(.footnote)
             }
             Section("Notifications push · configuration unique") {
                 TextField("https://ton-relais.example", text: $relayURL)
