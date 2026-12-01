@@ -389,7 +389,7 @@ final class YoanAlertPresenter: ObservableObject {
             let content = UNMutableNotificationContent()
             content.title = YoanWords.pick("Local Agent · TEST Yoan", "Local Agent · Yoan TEST", "Local Agent · בדיקת יואן")
             content.body = YoanWords.pick("SIMULATION à Netanya. Aucun danger réel. Touche pour ouvrir le test.", "SIMULATION in Netanya. No real danger. Tap to open the test.", "תרגיל בנתניה בלבד. אין סכנה אמיתית. לחצו לפתיחת הבדיקה.")
-            content.sound = .default
+            content.sound = UNNotificationSound(named: UNNotificationSoundName("YoanAlert.wav"))
             content.interruptionLevel = .active
             content.userInfo = ["yoanSimulation": true, "alertID": UUID().uuidString,
                                 "scheduledAt": start.timeIntervalSince1970, "source": "local-test"]
@@ -424,7 +424,7 @@ final class YoanAlertPresenter: ObservableObject {
                   abs(Date().timeIntervalSince1970 - stamp) < 600,
                   let id = info["alertID"] as? String else { return true }
             if event?.isTest == false { return true } // real information takes precedence
-            if event?.id == id { presentIfNeeded(); return true }
+            if event?.id == id || !seen.insert(id).inserted { presentIfNeeded(); return true }
             event = YoanDisplayEvent(id: id, cities: [YoanWords.pick("Netanya", "Netanya", "נתניה")],
                 title: "", instructions: "", type: "test", source: "simulation",
                 received: Date(timeIntervalSince1970: stamp), isTest: true, isLocal: true)
@@ -477,6 +477,7 @@ final class YoanAlertPresenter: ObservableObject {
         }
         let controller = UIHostingController(rootView: YoanSafetyScreen(presenter: self))
         controller.modalPresentationStyle = .overFullScreen
+        controller.modalTransitionStyle = .crossDissolve
         controller.isModalInPresentation = true
         host = controller
         top.present(controller, animated: true)
@@ -518,7 +519,7 @@ private struct YoanSafetyScreen: View {
                             } else if event.isTest && !waiting {
                                 ZStack {
                                     Circle().stroke(.white.opacity(0.2), lineWidth: 13)
-                                    Circle().trim(from: 0, to: CGFloat(testRemaining) / 90).stroke(.white, style: StrokeStyle(lineWidth: 13, lineCap: .round)).rotationEffect(.degrees(-90))
+                                    Circle().trim(from: 0, to: CGFloat(testRemaining) / 90).stroke(Color(red: 1, green: 0.43, blue: 0.43), style: StrokeStyle(lineWidth: 13, lineCap: .round)).rotationEffect(.degrees(-90))
                                     Text(String(format: "%02d:%02d", testRemaining/60, testRemaining%60)).font(.system(size: 55, weight: .heavy, design: .monospaced))
                                 }.frame(width: 224, height: 224)
                                 Text(YoanWords.pick("Délai fictif de mise à l’abri", "Simulated shelter time", "זמן הגעה למרחב מוגן בתרגיל")).font(.caption.bold())
