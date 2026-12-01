@@ -1,6 +1,8 @@
 import SwiftUI
 import CryptoKit
 import Foundation
+import UIKit
+import Darwin
 
 /// Vue racine de SarahIA orientée stabilité.
 ///
@@ -294,7 +296,7 @@ private struct SarahStartupAnimationView: View {
 
 
 // Sarah Engine v0.1.1: only model data is downloaded. All native runtime code stays in the signed app.
-final class SarahEnginePackInstaller: ObservableObject {
+final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDownloadDelegate {
     static let shared = SarahEnginePackInstaller()
     struct Asset {
         let name: String
@@ -307,10 +309,37 @@ final class SarahEnginePackInstaller: ObservableObject {
     static let liteSpeech = Asset(name: "ggml-base-q5_1.bin", size: 59707625, sha: "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898")
     static let standardSpeech = Asset(name: "ggml-small-q5_1.bin", size: 190085487, sha: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb")
     static var memory: UInt64 { ProcessInfo.processInfo.physicalMemory }
+    static var deviceIdentifier: String {
+        if let simulated = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] {
+            return simulated
+        }
+        var system = utsname()
+        uname(&system)
+        return withUnsafeBytes(of: &system.machine) { raw in
+            String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
+        }
+    }
     static var tier: String {
         if memory >= 7 * 1024 * 1024 * 1024 { return "Performance" }
-        if memory >= 5 * 1024 * 1024 * 1024 { return "Compact" }
+        let id = deviceIdentifier
+        // iPhone 14/14 Plus are iPhone14,7/8; 14 Pro/Pro Max are iPhone15,2/3.
+        // Do not mistake iPhone14,5 (iPhone 13) for an iPhone 14.
+        if id == "iPhone14,7" || id == "iPhone14,8" { return "Compact" }
+        if id.hasPrefix("iPhone"),
+           let family = Int(id.dropFirst("iPhone".count).split(separator: ",").first ?? ""),
+           family >= 15 { return "Compact" }
+        // Physical memory exposed by iOS may be below marketed RAM.
+        if memory >= 5_200_000_000 { return "Compact" }
         return "Lite"
+    }
+    static var packLabel: String {
+        switch deviceIdentifier {
+        case "iPhone14,7": return "iPhone 14 · Optimisé"
+        case "iPhone14,8": return "iPhone 14 Plus · Optimisé"
+        case "iPhone15,2": return "iPhone 14 Pro · Optimisé"
+        case "iPhone15,3": return "iPhone 14 Pro Max · Optimisé"
+        default: return tier == "Lite" ? "Léger" : (tier == "Performance" ? "Performance" : "Optimisé")
+        }
     }
     static var recommended: [Asset] {
         [tier == "Lite" ? liteChat : standardChat, tier == "Lite" ? liteSpeech : standardSpeech]
@@ -337,77 +366,265 @@ final class SarahEnginePackInstaller: ObservableObject {
     @Published private(set) var progress: Double = 0
     @Published private(set) var status = ""
     @Published private(set) var error: String?
-    private var task: Task<Void, Never>?
-    private init() {}
-    @MainActor func install() {
-        guard !isInstalling else { return }
-        isInstalling = true
-        error = nil
-        progress = 0
-        status = "Préparation…"
-        task = Task {
-            defer { isInstalling = false; task = nil }
-            do {
-                try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
-                var root = Self.directory
-                var values = URLResourceValues()
-                values.isExcludedFromBackup = true
-                try? root.setResourceValues(values)
-                let free = try root.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
-                if let free, free < Self.downloadBytes + 350_000_000 {
-                    throw NSError(domain: "SarahEngine", code: 507, userInfo: [NSLocalizedDescriptionKey: "Espace libre insuffisant. Libérez du stockage puis réessayez."])
+    static let backgroundIdentifier = "com.sarahia.engine.pack.download.v1"
+    private let intentKey = "SarahEngine.background.installRequested.v1"
+    private let verificationQueue = DispatchQueue(label: "com.sarahia.engine.verify", qos: .utility)
+    private var active: [Int: URLSessionDownloadTask] = [:]
+    private var received: [String: Int64] = [:]
+    private var verifying = Set<String>()
+    private var completedIDs = Set<Int>()
+    private var restoring = true
+    private var cancelled = false
+    private var backgroundCompletion: (() -> Void)?
+    private var backgroundEventsFinished = false
+
+    private lazy var network: URLSession = {
+        let config = URLSessionConfiguration.background(withIdentifier: Self.backgroundIdentifier)
+        config.allowsCellularAccess = false
+        config.isDiscretionary = false
+        config.sessionSendsLaunchEvents = true
+        config.timeoutIntervalForResource = 7 * 24 * 3600
+        return URLSession(configuration: config, delegate: self, delegateQueue: .main)
+    }()
+
+    private override init() {
+        super.init()
+        // Reattach to system-owned downloads after a process relaunch.
+        DispatchQueue.main.async { [weak self] in self?.restore() }
+    }
+
+    private static func asset(for task: URLSessionTask) -> Asset? {
+        let name = task.taskDescription ?? task.originalRequest?.url?.lastPathComponent
+        return [liteChat, standardChat, liteSpeech, standardSpeech].first { $0.name == name }
+    }
+
+    private static func prepareDirectory() throws {
+        var root = directory
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: root.path)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? root.setResourceValues(values)
+    }
+
+    private static func staging(_ asset: Asset) -> URL {
+        directory.appendingPathComponent(asset.name + ".partial")
+    }
+
+    private func restore() {
+        if UserDefaults.standard.bool(forKey: intentKey) {
+            isInstalling = true
+            status = "Reprise du téléchargement…"
+        }
+        network.getAllTasks { [weak self] tasks in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                for case let task as URLSessionDownloadTask in tasks {
+                    guard !self.completedIDs.contains(task.taskIdentifier),
+                          let asset = Self.asset(for: task) else { continue }
+                    self.active[task.taskIdentifier] = task
+                    self.received[asset.name] = max(0, task.countOfBytesReceived)
                 }
-                let assets = Self.recommended
-                let total = Double(assets.reduce(Int64(0)) { $0 + $1.size })
-                var finished: Int64 = 0
-                let configuration = URLSessionConfiguration.default
-                configuration.allowsCellularAccess = false
-                configuration.timeoutIntervalForResource = 3600
-                let network = URLSession(configuration: configuration)
-                defer { network.finishTasksAndInvalidate() }
-                for (index, asset) in assets.enumerated() {
-                    try Task.checkCancellation()
-                    if Self.installed(asset) == nil {
-                        status = "Téléchargement du composant \(index + 1)/\(assets.count) sur Wi-Fi"
-                        guard let url = URL(string: Self.release + asset.name) else { throw URLError(.badURL) }
-                        let base = finished
-                        let observer = SarahEngineDownloadProgress { [weak self] bytes in
-                            Task { @MainActor in
-                                guard let self, self.isInstalling else { return }
-                                self.progress = max(self.progress, min(0.99, Double(base + bytes) / total))
-                            }
-                        }
-                        let (temporary, response) = try await network.download(from: url, delegate: observer)
-                        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else { throw URLError(.badServerResponse) }
-                        let staging = Self.directory.appendingPathComponent(asset.name + ".partial")
-                        try? FileManager.default.removeItem(at: staging)
-                        try FileManager.default.moveItem(at: temporary, to: staging)
-                        defer { try? FileManager.default.removeItem(at: staging) }
-                        status = "Vérification du composant \(index + 1)/\(assets.count)"
-                        try await Task.detached(priority: .utility) { try Self.verify(staging, asset: asset) }.value
-                        try Task.checkCancellation()
-                        let destination = Self.directory.appendingPathComponent(asset.name)
-                        let marker = Self.directory.appendingPathComponent(asset.name + ".verified")
-                        try? FileManager.default.removeItem(at: marker)
-                        if FileManager.default.fileExists(atPath: destination.path) { try FileManager.default.removeItem(at: destination) }
-                        try FileManager.default.moveItem(at: staging, to: destination)
-                        try asset.sha.write(to: marker, atomically: true, encoding: .utf8)
+                // A download can have finished before a system suspension during hashing.
+                for asset in Self.recommended where Self.installed(asset) == nil {
+                    if FileManager.default.fileExists(atPath: Self.staging(asset).path),
+                       !self.active.values.contains(where: { Self.asset(for: $0)?.name == asset.name }) {
+                        self.verifyStaged(asset)
                     }
-                    finished += asset.size
-                    progress = Double(finished) / total
                 }
-                isInstalled = Self.ready
-                status = isInstalled ? "Sarah Engine installé" : "Installation incomplète"
-                if isInstalled {
-                    TranslationEngine.shared.prepareOfflinePacks(for: ["he", "fr"])
+                self.restoring = false
+                if UserDefaults.standard.bool(forKey: self.intentKey), self.error == nil {
+                    self.startMissing()
                 }
-            } catch {
-                self.error = error is CancellationError ? "Téléchargement annulé. Les composants vérifiés sont conservés." : error.localizedDescription
-                status = "Installation interrompue"
+                self.refresh()
+                self.finishBackgroundEventsIfPossible()
             }
         }
     }
-    @MainActor func cancel() { task?.cancel() }
+
+    @MainActor func install() {
+        guard !isInstalling || restoring else { return }
+        cancelled = false
+        error = nil
+        UserDefaults.standard.set(true, forKey: intentKey)
+        isInstalling = true
+        status = "Préparation…"
+        if !restoring { startMissing(); refresh() }
+    }
+
+    private func startMissing() {
+        do {
+            try Self.prepareDirectory()
+            let missing = Self.recommended.filter { asset in
+                Self.installed(asset) == nil && !verifying.contains(asset.name) &&
+                !active.values.contains { Self.asset(for: $0)?.name == asset.name }
+            }
+            if !missing.isEmpty {
+                let free = try Self.directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
+                let needed = missing.reduce(Int64(0)) { $0 + $1.size }
+                if let free, free < needed + 350_000_000 {
+                    throw NSError(domain: "SarahEngine", code: 507, userInfo: [NSLocalizedDescriptionKey: "Espace libre insuffisant. Libérez du stockage puis réessayez."])
+                }
+            }
+            for asset in missing {
+                guard let url = URL(string: Self.release + asset.name) else { throw URLError(.badURL) }
+                let key = "SarahEngine.resume." + asset.name
+                let task: URLSessionDownloadTask
+                if let data = UserDefaults.standard.data(forKey: key) {
+                    UserDefaults.standard.removeObject(forKey: key)
+                    task = network.downloadTask(withResumeData: data)
+                } else {
+                    task = network.downloadTask(with: url)
+                }
+                task.taskDescription = asset.name
+                active[task.taskIdentifier] = task
+                received[asset.name] = 0
+                task.resume()
+            }
+        } catch { self.error = error.localizedDescription }
+    }
+
+    @MainActor func cancel() {
+        cancelled = true
+        UserDefaults.standard.set(false, forKey: intentKey)
+        for task in active.values {
+            if let asset = Self.asset(for: task) {
+                UserDefaults.standard.removeObject(forKey: "SarahEngine.resume." + asset.name)
+            }
+            task.cancel()
+        }
+        status = "Annulation…"
+        refresh()
+    }
+
+    private func refresh() {
+        let assets = Self.recommended
+        let total = assets.reduce(Int64(0)) { $0 + $1.size }
+        let done = assets.reduce(Int64(0)) { sum, asset in
+            sum + (Self.installed(asset) != nil || verifying.contains(asset.name)
+                ? asset.size : min(asset.size, received[asset.name] ?? 0))
+        }
+        let wasInstalled = isInstalled
+        isInstalled = Self.ready
+        progress = isInstalled ? 1 : min(0.99, Double(done) / Double(max(1, total)))
+        if restoring || !active.isEmpty || !verifying.isEmpty {
+            isInstalling = true
+            if !cancelled {
+                status = active.isEmpty ? "Vérification des modèles…" : "Téléchargement Wi-Fi · arrière-plan autorisé"
+            }
+            return
+        }
+        isInstalling = false
+        UserDefaults.standard.set(false, forKey: intentKey)
+        if isInstalled {
+            status = "Sarah Engine installé"
+            error = nil
+            if !wasInstalled {
+                NotificationCenter.default.post(name: Notification.Name("SarahModelDownloadCompleted"), object: nil)
+                if UIApplication.shared.applicationState == .active {
+                    TranslationEngine.shared.prepareOfflinePacks(for: ["he", "fr"])
+                }
+            }
+        } else if cancelled {
+            status = "Installation annulée"
+            error = "Les composants déjà vérifiés sont conservés."
+        } else if error != nil {
+            status = "Installation interrompue · Réessayez"
+        } else {
+            status = ""
+        }
+    }
+
+    func handleBackgroundEvents(completion: @escaping () -> Void) {
+        backgroundCompletion = completion
+        _ = network
+        finishBackgroundEventsIfPossible()
+    }
+
+    private func finishBackgroundEventsIfPossible() {
+        guard backgroundEventsFinished, !restoring, verifying.isEmpty,
+              let completion = backgroundCompletion else { return }
+        backgroundCompletion = nil
+        backgroundEventsFinished = false
+        completion()
+    }
+
+    func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+        backgroundEventsFinished = true
+        finishBackgroundEventsIfPossible()
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
+                    totalBytesExpectedToWrite: Int64) {
+        guard let asset = Self.asset(for: downloadTask), !cancelled else { return }
+        received[asset.name] = max(0, totalBytesWritten)
+        refresh()
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didFinishDownloadingTo location: URL) {
+        guard let asset = Self.asset(for: downloadTask), !cancelled else { return }
+        do {
+            guard let response = downloadTask.response as? HTTPURLResponse,
+                  (200...299).contains(response.statusCode) else { throw URLError(.badServerResponse) }
+            try Self.prepareDirectory()
+            let staging = Self.staging(asset)
+            try? FileManager.default.removeItem(at: staging)
+            // The temporary URL ceases to exist when this delegate callback returns.
+            try FileManager.default.moveItem(at: location, to: staging)
+            try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: staging.path)
+            UserDefaults.standard.removeObject(forKey: "SarahEngine.resume." + asset.name)
+            verifyStaged(asset)
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError failure: Error?) {
+        completedIDs.insert(task.taskIdentifier)
+        active.removeValue(forKey: task.taskIdentifier)
+        if let asset = Self.asset(for: task) {
+            received.removeValue(forKey: asset.name)
+            if let failure, !cancelled {
+                if let data = (failure as NSError).userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
+                    UserDefaults.standard.set(data, forKey: "SarahEngine.resume." + asset.name)
+                }
+                error = failure.localizedDescription
+            }
+        }
+        refresh()
+    }
+
+    private func verifyStaged(_ asset: Asset) {
+        guard verifying.insert(asset.name).inserted else { return }
+        refresh()
+        verificationQueue.async { [weak self] in
+            let staging = Self.staging(asset)
+            var failure: String?
+            do {
+                try Self.verify(staging, asset: asset)
+                let destination = Self.directory.appendingPathComponent(asset.name)
+                let marker = Self.directory.appendingPathComponent(asset.name + ".verified")
+                try? FileManager.default.removeItem(at: marker)
+                if FileManager.default.fileExists(atPath: destination.path) {
+                    try FileManager.default.removeItem(at: destination)
+                }
+                try FileManager.default.moveItem(at: staging, to: destination)
+                try asset.sha.write(to: marker, atomically: true, encoding: .utf8)
+                try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: marker.path)
+            } catch {
+                failure = error.localizedDescription
+                try? FileManager.default.removeItem(at: staging)
+            }
+            let result = failure
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.verifying.remove(asset.name)
+                if let result { self.error = result }
+                self.refresh()
+                self.finishBackgroundEventsIfPossible()
+            }
+        }
+    }
     private static func verify(_ url: URL, asset: Asset) throws {
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
@@ -423,12 +640,6 @@ final class SarahEnginePackInstaller: ObservableObject {
         }
     }
 }
-private final class SarahEngineDownloadProgress: NSObject, URLSessionDownloadDelegate {
-    let update: (Int64) -> Void
-    init(_ update: @escaping (Int64) -> Void) { self.update = update }
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) { update(totalBytesWritten) }
-}
 struct SarahEngineInstallerView: View {
     @ObservedObject var engine: SarahEnginePackInstaller
     @Environment(\.dismiss) private var dismiss
@@ -443,12 +654,13 @@ struct SarahEngineInstallerView: View {
                 }.frame(width: 142, height: 142).shadow(color: .blue.opacity(0.6), radius: 18)
                 Text("Sarah Engine").font(.largeTitle.bold())
                 Text("Le cerveau et le moteur de votre application.").foregroundStyle(.secondary).multilineTextAlignment(.center)
-                Label("Pack \(SarahEnginePackInstaller.tier) recommandé pour cet iPhone", systemImage: "checkmark.seal")
+                Label("Pack \(SarahEnginePackInstaller.packLabel)", systemImage: "checkmark.seal")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(.cyan)
                 Text(engine.isInstalled ? "Votre moteur est installé." : "Installez les composants IA sur votre appareil.").multilineTextAlignment(.center)
                 if engine.isInstalling {
                     ProgressView(value: engine.progress).tint(.cyan)
                     Text("\(Int(engine.progress * 100)) % · \(engine.status)").font(.subheadline)
+                    Button("Continuer en arrière-plan") { dismiss() }.foregroundStyle(.cyan)
                     Button("Annuler") { engine.cancel() }.foregroundStyle(.secondary)
                 } else {
                     Button {
@@ -466,10 +678,10 @@ struct SarahEngineInstallerView: View {
                 if let error = engine.error { Text(error).font(.footnote).foregroundStyle(.orange).multilineTextAlignment(.center) }
                 Button(more ? "Voir moins" : "Voir plus") { withAnimation { more.toggle() } }.foregroundStyle(.cyan)
                 if more {
-                    Text("Sarah Engine permet de comprendre votre voix et de répondre à vos questions directement sur l’appareil. Les composants sont choisis selon la mémoire de votre iPhone, téléchargés séparément et vérifiés avant installation. Les packs de traduction hors ligne sont préparés séparément.").font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                    Text("Sarah Engine permet de comprendre votre voix et de répondre à vos questions directement sur l’appareil. Les composants sont choisis selon le modèle de votre iPhone et sa mémoire, téléchargés en arrière-plan sur Wi-Fi et vérifiés avant installation. Les packs de traduction hors ligne sont préparés séparément.").font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading)
                 }
             }.padding(24).frame(maxWidth: 480).frame(maxWidth: .infinity)
         }.background(Color(red: 0.025, green: 0.055, blue: 0.14).ignoresSafeArea()).preferredColorScheme(.dark)
-            .interactiveDismissDisabled(engine.isInstalling)
+            .interactiveDismissDisabled(false)
     }
 }

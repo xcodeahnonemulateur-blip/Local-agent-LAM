@@ -137,6 +137,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
         handleEventsForBackgroundURLSession identifier: String,
         completionHandler: @escaping () -> Void
     ) {
+        if identifier == SarahEnginePackInstaller.backgroundIdentifier {
+            SarahEnginePackInstaller.shared.handleBackgroundEvents(completion: completionHandler)
+            return
+        }
         AppDelegate.backgroundSessionCompletionHandler = completionHandler
         print("⚡ [AppDelegate] URLSession Background réveillée pour l'identifiant : \(identifier)")
     }
