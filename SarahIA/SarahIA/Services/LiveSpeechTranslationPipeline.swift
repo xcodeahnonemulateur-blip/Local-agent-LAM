@@ -150,7 +150,7 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
     public func updateLanguagePair(_ newPair: LiveLanguagePair) {
         runOnMain { [weak self] in
             guard let self = self else { return }
-            let needsRestart = newPair.sourceLanguage != self.currentLanguagePair.sourceLanguage
+            let needsRestart = newPair.sourceLanguage != self.currentLanguagePair.sourceLanguage || newPair.targetLanguage != self.currentLanguagePair.targetLanguage
             self.currentLanguagePair = newPair
             if needsRestart && self.isPipelineRunning {
                 self.startPipeline(with: newPair)
@@ -931,7 +931,8 @@ final class LiveWhisperTranscriber {
     func transcribe(_ samples: [Float], language: String?, skipIfBusy: Bool = false) async -> String? {
         guard !samples.isEmpty else { return nil }
         lock.lock()
-        if (skipIfBusy && pendingInferenceCount > 0) || pendingInferenceCount >= 3 {
+        // Only skip speculative partial work; never discard a final utterance.
+        if skipIfBusy && pendingInferenceCount > 0 {
             lock.unlock()
             return nil
         }
