@@ -353,6 +353,51 @@ private struct YoanDisplayEvent: Identifiable {
     let isLocal: Bool
     var isEnded: Bool { type == "endAlert" && source == "Pikoud HaOref via Siren" && !isTest }
 }
+// Critical Alerts are optional and require Apple's signed entitlement.
+enum YoanNotificationAuthorization {
+    static func status(_ completion: @escaping (UNNotificationSettings) -> Void) {
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            DispatchQueue.main.async { completion(settings) }
+        }
+    }
+
+    static func request(_ completion: @escaping (String) -> Void) {
+        let center = UNUserNotificationCenter.current()
+        center.getNotificationSettings { settings in
+            var options: UNAuthorizationOptions = [.alert, .sound, .badge]
+            if settings.criticalAlertSetting != .notSupported {
+                options.insert(.criticalAlert)
+            }
+            center.requestAuthorization(options: options) { _, _ in
+                status { updated in
+                    if updated.criticalAlertSetting == .enabled {
+                        completion("Alertes critiques autorisées par iOS.")
+                    } else if updated.alertSetting == .enabled {
+                        completion("Notifications standard autorisées. Les alertes critiques nécessitent l’autorisation Apple et votre accord.")
+                    } else {
+                        completion("Notifications non autorisées. Vous pouvez modifier ce choix dans Réglages iOS.")
+                    }
+                }
+            }
+        }
+    }
+
+    // Only eligible genuine urgent local events may use critical interruption.
+    // Tests, general news and end-of-alert messages remain standard notifications.
+    static func configure(_ content: UNMutableNotificationContent, urgent: Bool, completion: @escaping () -> Void) {
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            if urgent && settings.criticalAlertSetting == .enabled {
+                content.sound = .criticalSoundNamed(UNNotificationSoundName("YoanAlert.wav"))
+                content.interruptionLevel = .critical
+            } else {
+                content.sound = UNNotificationSound(named: UNNotificationSoundName("YoanAlert.wav"))
+                content.interruptionLevel = .active
+            }
+            completion()
+        }
+    }
+}
+
 final class YoanAlertPresenter: ObservableObject {
     static let shared = YoanAlertPresenter()
     @Published fileprivate var event: YoanDisplayEvent?
@@ -386,6 +431,7 @@ final class YoanAlertPresenter: ObservableObject {
             }
             let start = Date().addingTimeInterval(60)
             let id = "yoan-local-test"
+            let endID = "yoan-local-test-end"
             let content = UNMutableNotificationContent()
             content.title = YoanWords.pick("Local Agent · TEST Yoan", "Local Agent · Yoan TEST", "Local Agent · בדיקת יואן")
             content.body = YoanWords.pick("SIMULATION à Netanya. Aucun danger réel. Touche pour ouvrir le test.", "SIMULATION in Netanya. No real danger. Tap to open the test.", "תרגיל בנתניה בלבד. אין סכנה אמיתית. לחצו לפתיחת הבדיקה.")
@@ -393,12 +439,24 @@ final class YoanAlertPresenter: ObservableObject {
             content.interruptionLevel = .active
             content.userInfo = ["yoanSimulation": true, "alertID": UUID().uuidString,
                                 "scheduledAt": start.timeIntervalSince1970, "source": "local-test"]
-            center.removePendingNotificationRequests(withIdentifiers: [id])
-            center.removeDeliveredNotifications(withIdentifiers: [id])
+            center.removePendingNotificationRequests(withIdentifiers: [id, endID])
+            center.removeDeliveredNotifications(withIdentifiers: [id, endID])
             let request = UNNotificationRequest(identifier: id, content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 60, repeats: false))
             center.add(request) { error in
                 DispatchQueue.main.async {
                     if error == nil {
+                        // A second standard notification allows the end screen to be opened
+                        // even if the app was locked during the exercise.
+                        let finish = UNMutableNotificationContent()
+                        finish.title = YoanWords.pick("Yoan · FIN DU TEST", "Yoan · TEST ENDED", "יואן · סיום הבדיקה")
+                        finish.body = YoanWords.pick("Simulation terminée. Touchez pour afficher la fin du test.", "Simulation ended. Tap to view the result.", "התרגיל הסתיים. לחצו לצפייה בסיום הבדיקה.")
+                        finish.sound = .default
+                        finish.interruptionLevel = .active
+                        finish.userInfo = content.userInfo
+                        finish.userInfo["yoanSimulationEnd"] = true
+                        center.add(UNNotificationRequest(identifier: endID, content: finish, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 160, repeats: false))) { error in
+                            if let error { print("[Yoan] End test notification: \(error.localizedDescription)") }
+                        }
                         UserDefaults.standard.set(content.userInfo.reduce(into: [String: Any]()) { result, pair in
                             if let key = pair.key as? String { result[key] = pair.value }
                         }, forKey: Self.testStateKey)
@@ -414,8 +472,8 @@ final class YoanAlertPresenter: ObservableObject {
     static func cancelLocalTest() {
         UserDefaults.standard.removeObject(forKey: Self.testStateKey)
         YoanAlertPresenter.shared.testSpeech.stopSpeaking(at: .immediate)
-        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["yoan-local-test"])
-        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["yoan-local-test"])
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["yoan-local-test", "yoan-local-test-end"])
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["yoan-local-test", "yoan-local-test-end"])
     }
     @discardableResult func receive(_ info: [AnyHashable: Any], opened: Bool) -> Bool {
         if info["yoanSimulation"] as? Bool == true {
@@ -424,10 +482,13 @@ final class YoanAlertPresenter: ObservableObject {
                   abs(Date().timeIntervalSince1970 - stamp) < 600,
                   let id = info["alertID"] as? String else { return true }
             if event?.isTest == false { return true } // real information takes precedence
-            if event?.id == id || !seen.insert(id).inserted { presentIfNeeded(); return true }
-            event = YoanDisplayEvent(id: id, cities: [YoanWords.pick("Netanya", "Netanya", "נתניה")],
+            let isEnd = info["yoanSimulationEnd"] as? Bool == true
+            let displayID = isEnd ? id + "-end" : id
+            if event?.id == displayID || !seen.insert(displayID).inserted { presentIfNeeded(); return true }
+            if !isEnd && Date().timeIntervalSince1970 - stamp >= 100 && seen.contains(id + "-end") { return true }
+            event = YoanDisplayEvent(id: displayID, cities: [YoanWords.pick("Netanya", "Netanya", "נתניה")],
                 title: "", instructions: "", type: "test", source: "simulation",
-                received: Date(timeIntervalSince1970: stamp), isTest: true, isLocal: true)
+                received: isEnd ? Date().addingTimeInterval(-100) : Date(timeIntervalSince1970: stamp), isTest: true, isLocal: true)
             presentIfNeeded()
             return true
         }
