@@ -2307,6 +2307,17 @@ private final class SarahMCPNoRedirect: NSObject, URLSessionTaskDelegate {
     }
     @Published private(set) var tools: [Tool] = []
     @Published private(set) var result = ""
+    struct MailItem: Identifiable {
+        let id: String
+        let subject: String
+        let sender: String
+        let date: String
+        let preview: String
+        let body: String
+    }
+    @Published private(set) var mailItems: [MailItem] = []
+    @Published private(set) var openedMail: MailItem?
+    @Published private(set) var nextMailPage: String?
     @Published private(set) var links: [URL] = []
     @Published private(set) var busy = false
     @Published private(set) var connected = false
@@ -2328,6 +2339,9 @@ private final class SarahMCPNoRedirect: NSObject, URLSessionTaskDelegate {
         tools = []
         result = ""
         links = []
+        mailItems = []
+        openedMail = nil
+        nextMailPage = nil
         connected = false
         busy = false
         status = "Non connecté"
@@ -2421,6 +2435,65 @@ private final class SarahMCPNoRedirect: NSObject, URLSessionTaskDelegate {
             status = error.localizedDescription
         }
     }
+    var isGmail: Bool {
+        endpoint?.host?.lowercased() == "gmailmcp.googleapis.com" && endpoint?.path == "/mcp/v1"
+    }
+    private func mailPayload(_ output: [String: Any]) throws -> [String: Any] {
+        guard output["isError"] as? Bool != true else { throw failure("Gmail a signalé une erreur. Vérifiez vos autorisations.") }
+        if let structured = output["structuredContent"] as? [String: Any] {
+            return structured["result"] as? [String: Any] ?? structured
+        }
+        for item in output["content"] as? [[String: Any]] ?? [] {
+            if item["type"] as? String == "text", let text = item["text"] as? String,
+               let data = text.data(using: .utf8), let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                return object["result"] as? [String: Any] ?? object
+            }
+        }
+        throw failure("Format Gmail non reconnu. Utilisez l’affichage générique des outils.")
+    }
+    private func mailItem(_ object: [String: Any]) -> MailItem? {
+        guard let id = object["id"] as? String, !id.isEmpty else { return nil }
+        return MailItem(id: id, subject: object["subject"] as? String ?? "(Sans objet)",
+                        sender: object["sender"] as? String ?? "Expéditeur inconnu",
+                        date: object["date"] as? String ?? "",
+                        preview: object["snippet"] as? String ?? "",
+                        body: object["plaintextBody"] as? String ?? "")
+    }
+    func searchMail(_ query: String, next: Bool = false) async {
+        guard connected, isGmail, !busy, tools.contains(where: { $0.id == "search_threads" }) else { return }
+        busy = true
+        let current = epoch
+        defer { if current == epoch { busy = false } }
+        if !next { mailItems = []; nextMailPage = nil; openedMail = nil }
+        var arguments: [String: Any] = ["query": query, "pageSize": 20, "view": "THREAD_VIEW_SUMMARY"]
+        if next, let page = nextMailPage { arguments["pageToken"] = page }
+        do {
+            let output = try await rpc("tools/call", params: ["name": "search_threads", "arguments": arguments])
+            guard current == epoch else { return }
+            let payload = try mailPayload(output)
+            let threads = payload["threads"] as? [[String: Any]] ?? []
+            let messages = threads.flatMap { $0["messages"] as? [[String: Any]] ?? [] }.compactMap { mailItem($0) }
+            for message in messages where !mailItems.contains(where: { $0.id == message.id }) { mailItems.append(message) }
+            nextMailPage = payload["nextPageToken"] as? String
+            status = "\(mailItems.count) email(s) affiché(s)" + (payload["omittedContent"] != nil ? " · certains résultats sont masqués par Google" : "")
+        } catch { if current == epoch { status = error.localizedDescription } }
+    }
+    func readMail(_ id: String) async {
+        guard connected, isGmail, !busy, tools.contains(where: { $0.id == "get_message" }) else { return }
+        busy = true
+        let current = epoch
+        defer { if current == epoch { busy = false } }
+        do {
+            let output = try await rpc("tools/call", params: ["name": "get_message", "arguments": ["messageId": id, "messageFormat": "PLAIN_TEXT"]])
+            guard current == epoch else { return }
+            let payload = try mailPayload(output)
+            guard let item = mailItem(payload["message"] as? [String: Any] ?? payload) else { throw failure("Email absent de la réponse.") }
+            openedMail = item
+            status = "Email reçu"
+        } catch { if current == epoch { status = error.localizedDescription } }
+    }
+    func closeMail() { openedMail = nil }
+
     func run(tool: String, arguments: String) async {
         guard connected, !busy, tools.contains(where: { $0.id == tool }) else { return }
         guard let bytes = arguments.data(using: .utf8), bytes.count <= 64_000,
@@ -2456,10 +2529,53 @@ private final class SarahMCPNoRedirect: NSObject, URLSessionTaskDelegate {
     }
 }
 
+private struct SarahConnectorEntry: Identifiable {
+    let name: String
+    let group: String
+    let icon: String
+    let endpoint: String
+    let auth: String
+    var id: String { name }
+    static let all: [Self] = [
+        .init(name: "Gmail", group: "Messagerie", icon: "envelope.fill", endpoint: "https://gmailmcp.googleapis.com/mcp/v1", auth: "OAuth Google"),
+        .init(name: "Google Drive", group: "Documents", icon: "externaldrive.fill", endpoint: "https://drivemcp.googleapis.com/mcp/v1", auth: "OAuth Google"),
+        .init(name: "Google Docs", group: "Documents", icon: "doc.text.fill", endpoint: "https://docsmcp.googleapis.com/mcp/v1", auth: "OAuth Google"),
+        .init(name: "Google Sheets", group: "Documents", icon: "tablecells.fill", endpoint: "https://sheetsmcp.googleapis.com/mcp/v1", auth: "OAuth Google"),
+        .init(name: "Google Slides", group: "Documents", icon: "rectangle.on.rectangle", endpoint: "https://slidesmcp.googleapis.com/mcp/v1", auth: "OAuth Google"),
+        .init(name: "Google Agenda", group: "Organisation", icon: "calendar", endpoint: "https://calendarmcp.googleapis.com/mcp/v1", auth: "OAuth Google"),
+        .init(name: "Google Chat", group: "Messagerie", icon: "bubble.left.and.bubble.right.fill", endpoint: "https://chatmcp.googleapis.com/mcp/v1", auth: "OAuth Google"),
+        .init(name: "Google Tasks", group: "Organisation", icon: "checklist", endpoint: "https://tasksmcp.googleapis.com/mcp/v1", auth: "OAuth Google"),
+        .init(name: "Google Contacts", group: "Organisation", icon: "person.crop.rectangle", endpoint: "https://people.googleapis.com/mcp/v1", auth: "OAuth Google"),
+        .init(name: "GitHub", group: "Développement", icon: "chevron.left.forwardslash.chevron.right", endpoint: "https://api.githubcopilot.com/mcp/readonly", auth: "Jeton GitHub, lecture seule"),
+        .init(name: "Linear", group: "Organisation", icon: "checkmark.circle", endpoint: "https://mcp.linear.app/mcp", auth: "OAuth ou jeton"),
+        .init(name: "Slack", group: "Messagerie", icon: "number", endpoint: "https://mcp.slack.com/mcp", auth: "OAuth / application autorisée"),
+        .init(name: "Figma", group: "Création", icon: "square.on.square", endpoint: "https://mcp.figma.com/mcp", auth: "Client approuvé requis"),
+        .init(name: "Notion", group: "Documents", icon: "note.text", endpoint: "https://mcp.notion.com/mcp", auth: "OAuth requis"),
+        .init(name: "Canva", group: "Création", icon: "paintbrush.pointed", endpoint: "https://mcp.canva.com/mcp", auth: "Application approuvée requise"),
+        .init(name: "Jira / Confluence", group: "Organisation", icon: "list.bullet.rectangle", endpoint: "https://mcp.atlassian.com/v2/mcp", auth: "OAuth requis"),
+        .init(name: "Outlook / Microsoft 365", group: "Messagerie", icon: "envelope.badge", endpoint: "", auth: "Serveur Microsoft autorisé à configurer"),
+        .init(name: "WhatsApp", group: "Messagerie", icon: "message.fill", endpoint: "", auth: "API professionnelle autorisée à configurer"),
+        .init(name: "Discord", group: "Messagerie", icon: "bubble.left.fill", endpoint: "", auth: "Serveur / bot autorisé à configurer"),
+        .init(name: "Telegram", group: "Messagerie", icon: "paperplane.fill", endpoint: "", auth: "Serveur / bot autorisé à configurer"),
+        .init(name: "Suno", group: "Création", icon: "music.mic", endpoint: "", auth: "API musicale autorisée à configurer"),
+        .init(name: "Spotify", group: "Création", icon: "music.note", endpoint: "", auth: "Serveur Spotify autorisé à configurer"),
+        .init(name: "YouTube", group: "Création", icon: "play.rectangle.fill", endpoint: "", auth: "Serveur YouTube autorisé à configurer"),
+        .init(name: "Dropbox", group: "Documents", icon: "folder.fill", endpoint: "", auth: "Serveur Dropbox autorisé à configurer"),
+        .init(name: "OneDrive", group: "Documents", icon: "cloud.fill", endpoint: "", auth: "Serveur Microsoft autorisé à configurer"),
+        .init(name: "Trello", group: "Organisation", icon: "rectangle.split.3x1", endpoint: "", auth: "Serveur autorisé à configurer"),
+        .init(name: "Home Assistant", group: "Maison", icon: "house.fill", endpoint: "", auth: "Serveur personnel à configurer"),
+        .init(name: "Serveur local personnalisé", group: "Développement", icon: "server.rack", endpoint: "", auth: "Adresse HTTPS à renseigner")
+    ]
+}
+
 @MainActor struct SarahConnectionsView: View {
     @StateObject private var client = SarahMCPClient()
     @AppStorage("sarah.mcp.endpoint") private var address = ""
     @State private var token = ""
+    @State private var catalogSearch = ""
+    @State private var selectedService = ""
+    @State private var mailQuery = "in:inbox"
+    @State private var lastMailQuery = "in:inbox"
     @State private var tool = ""
     @State private var arguments = "{}"
     @State private var approval = false
@@ -2495,6 +2611,41 @@ private final class SarahMCPNoRedirect: NSObject, URLSessionTaskDelegate {
                     }
                 }.padding(.vertical, 8)
             }
+            Section("Catalogue des connexions") {
+                TextField("Rechercher un service", text: $catalogSearch)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                let entries = SarahConnectorEntry.all.filter {
+                    catalogSearch.isEmpty || ($0.name + " " + $0.group).localizedCaseInsensitiveContains(catalogSearch)
+                }
+                ForEach(entries) { item in
+                    Button {
+                        client.disconnect()
+                        token = ""; tool = ""; arguments = "{}"
+                        selectedService = item.name
+                        address = item.endpoint
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: item.icon)
+                                .font(.system(size: 19, weight: .semibold)).foregroundStyle(.cyan)
+                                .frame(width: 38, height: 38)
+                                .background(.cyan.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(item.name).foregroundStyle(.primary).font(.body.weight(.medium))
+                                Text(item.group + " · " + item.auth).font(.caption).foregroundStyle(.secondary)
+                                Text(item.endpoint.isEmpty ? "Adresse à configurer" : client.connected && selectedService == item.name ? "Connecté" : "Adresse préconfigurée · non connecté")
+                                    .font(.caption2).foregroundStyle(client.connected && selectedService == item.name ? Color.green : Color.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: selectedService == item.name ? "checkmark.circle.fill" : "chevron.right")
+                                .font(.caption).foregroundStyle(.cyan)
+                        }.padding(.vertical, 3)
+                    }.buttonStyle(.plain)
+                }
+                Link(destination: URL(string: "https://registry.modelcontextprotocol.io/")!) {
+                    Label("Découvrir tous les serveurs du registre MCP", systemImage: "globe")
+                }
+                Text("Le registre évolue constamment. Choisissez un fournisseur de confiance et copiez son adresse HTTPS dans le champ serveur. Une adresse préconfigurée n’est pas une autorisation de compte.").font(.footnote).foregroundStyle(.secondary)
+            }
             Section("Outils du téléphone") {
                 TextField("Destinataire (email ou numéro)", text: $recipient)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -2507,10 +2658,16 @@ private final class SarahMCPNoRedirect: NSObject, URLSessionTaskDelegate {
                 ForEach(Array(songs.enumerated()), id: \.offset) { _, song in Text(song).font(.subheadline) }
                 Text("Mail et Messages s’ouvrent avec le texte préparé. L’envoi est validé par vous. Aucun accès à votre boîte de réception ni à l’historique des SMS.").font(.footnote).foregroundStyle(.secondary)
             }
-            Section("Serveur MCP · Streamable HTTP") {
+            Section(selectedService.isEmpty ? "Serveur MCP · Streamable HTTP" : "Configurer " + selectedService) {
                 TextField("https://serveur.example/mcp", text: $address)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                     .disabled(client.connected || client.busy)
+                if selectedService == "Gmail" || selectedService.hasPrefix("Google") {
+                    Link(destination: URL(string: "https://developers.google.com/workspace/guides/configure-mcp-servers")!) {
+                        Label("Configuration OAuth officielle Google", systemImage: "lock.shield")
+                    }
+                    Text("Le projet Google Cloud doit autoriser le serveur et l’accès à votre compte. Cette version accepte un jeton OAuth valide, mais ne réalise pas encore la connexion Google interactive.").font(.footnote)
+                }
                 SecureField("Jeton d’accès (facultatif, session uniquement)", text: $token)
                     .textInputAutocapitalization(.never).disabled(client.connected || client.busy)
                 if client.connected {
@@ -2527,6 +2684,43 @@ private final class SarahMCPNoRedirect: NSObject, URLSessionTaskDelegate {
                     Text(client.status).font(.footnote)
                 }
                 Text("Utilisez un serveur HTTPS de confiance, par exemple sur votre ordinateur avec un certificat reconnu. Rien n’est envoyé automatiquement depuis une conversation.").font(.footnote).foregroundStyle(.secondary)
+            }
+            if client.connected && client.isGmail {
+                Section("Gmail · Boîte de réception") {
+                    TextField("Rechercher (ex. in:inbox is:unread)", text: $mailQuery)
+                        .autocorrectionDisabled()
+                    Button {
+                        lastMailQuery = mailQuery
+                        Task { await client.searchMail(lastMailQuery) }
+                    } label: { Label("Consulter mes emails", systemImage: "tray.and.arrow.down") }
+                    .disabled(client.busy)
+                    ForEach(client.mailItems) { item in
+                        Button {
+                            Task { await client.readMail(item.id) }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(item.subject).font(.headline).foregroundStyle(.primary)
+                                Text(item.sender).font(.subheadline).foregroundStyle(.secondary)
+                                Text(item.preview).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                Text(item.date).font(.caption2).foregroundStyle(.secondary)
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                        }.buttonStyle(.plain).disabled(client.busy)
+                    }
+                    if client.nextMailPage != nil {
+                        Button("Afficher plus") { Task { await client.searchMail(lastMailQuery, next: true) } }.disabled(client.busy)
+                    }
+                    if let item = client.openedMail {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text(item.subject).font(.title3.bold())
+                            Text(item.sender).font(.subheadline)
+                            Text(item.date).font(.caption)
+                            Divider()
+                            Text(verbatim: item.body.isEmpty ? item.preview : item.body).textSelection(.enabled)
+                            Button("Fermer cet email") { client.closeMail() }
+                        }
+                    }
+                    Text("Lecture à la demande uniquement. Les messages ne sont pas envoyés automatiquement au modèle IA.").font(.footnote).foregroundStyle(.secondary)
+                }
             }
             if client.connected {
                 Section("Outils disponibles") {
