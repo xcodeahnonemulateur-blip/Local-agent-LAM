@@ -14,3 +14,10 @@ Réglages → Connexions MCP, menu du chat → Connexions MCP, ou commande expli
 
 ## Vérification requise
 Compiler le projet sur macOS/Xcode, tester les permissions iOS sur appareil, connecter un serveur de test et vérifier les erreurs HTTP, le consentement, les résultats multi-pistes et les refus. Ne pas publier avant validation. Les alertes Yoan utilisent le son natif, pas des fichiers Higgsfield ni le WAV fabriqué au build.
+
+## Catalogue et Gmail
+Le bouton @ Connexions est maintenant dans le tiroir des discussions. Catalogue initial de 28 entrées, comprenant les neuf serveurs Google Workspace documentés par Google, des serveurs distants publics et des fiches de services nécessitant une configuration. Le registre officiel est accessible depuis le catalogue : https://registry.modelcontextprotocol.io/. Aucune installation automatique, aucun compte connecté par défaut.
+
+Gmail : l'adresse officielle est https://gmailmcp.googleapis.com/mcp/v1. Le client découvre les outils puis utilise search_threads (query, pageSize, view THREAD_VIEW_SUMMARY) et get_message (messageId, messageFormat PLAIN_TEXT) pour consulter les messages dans l'application. L'authentification nécessite un jeton OAuth valide avec les permissions nécessaires, un projet Google Cloud et un client marqué comme agent IA. Le parcours OAuth interactif reste à implémenter et les réponses réelles à tester. Les résultats privés restent en mémoire de session, sauf import manuel explicite. Les résultats masqués par Google ne sont pas contournés.
+
+Références : https://developers.google.com/workspace/guides/configure-mcp-servers ; https://developers.google.com/workspace/gmail/api/reference/mcp ; https://docs.github.com/en/copilot/how-tos/copilot-in-your-ide/customize-copilot/extend-copilot-with-tools-and-context/set-up-the-github-mcp-server ; https://linear.app/docs/mcp ; https://docs.slack.dev/ai/slack-mcp-server/ ; https://developers.figma.com/docs/figma-mcp-server/. Figma/Canva peuvent limiter les clients tiers ; les entrées ne garantissent pas l'accès.
