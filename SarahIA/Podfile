@@ -8,6 +8,7 @@ target 'SarahIA' do
 
   # Pack hors ligne de Google Traduction (hébreu ⇄ français sans Internet)
   pod 'GoogleMLKit/Translate', '8.0.0'
+  pod 'MediaPipeTasksVision', '0.10.21'
 end
 
 # Xcode 15+ bloque par défaut les scripts de CocoaPods (copie des frameworks Google
