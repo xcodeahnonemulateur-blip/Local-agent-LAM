@@ -51,7 +51,7 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
     private let whisperSampleRate: Double = 16_000
     private let whisperVoiceThresholdDB: Float = -45
     private let whisperPartialInterval: TimeInterval = 2.5
-    private let whisperMinimumSpeech: Double = 0.5
+    private let whisperMinimumSpeech: Double = 0.25
     private let whisperMaximumSegment: Double = 25
     private let whisperPreRoll: Double = 0.4
 
@@ -475,6 +475,11 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
                 if _whisperSamples.count > keep {
                     _whisperSamples.removeFirst(_whisperSamples.count - keep)
                 }
+            } else if Double(_whisperVoicedFrames) / whisperSampleRate < whisperMinimumSpeech && now - _whisperLastVoice >= endOfSentenceSilence {
+                _whisperSamples.removeAll(keepingCapacity: true)
+                _whisperHasSpeech = false
+                _whisperVoicedFrames = 0
+                _whisperVoiceChunks = 0
             } else if (Double(_whisperVoicedFrames) / whisperSampleRate >= whisperMinimumSpeech && now - _whisperLastVoice >= endOfSentenceSilence)
                         || duration >= whisperMaximumSegment {
                 _whisperFinalizeRequested = true
