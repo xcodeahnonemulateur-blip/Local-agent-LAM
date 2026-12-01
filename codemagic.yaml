@@ -1,6 +1,6 @@
 # Compilation Codemagic (Mac M2 gratuit) : iPhone + Apple Watch -> TestFlight.
 # Reprend les étapes de .github/workflows/ios-build.yml et testflight-upload.yml.
-# Les secrets sont dans le groupe Codemagic « apple_signing » (mêmes noms que sur GitHub).
+# Les secrets Apple sont transmis par .github/workflows/codemagic-ios.yml (secrets GitHub).
 workflows:
   ios-testflight:
     name: iPhone et Apple Watch vers TestFlight
@@ -9,8 +9,6 @@ workflows:
     environment:
       xcode: latest
       cocoapods: default
-      groups:
-        - apple_signing
     triggering:
       events: []
     scripts:
@@ -21,7 +19,7 @@ workflows:
           for NAME in APPLE_TEAM_ID APPLE_DISTRIBUTION_CERTIFICATE_P12_BASE64 APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD \
                       APPLE_PROVISIONING_PROFILE_BASE64 APPLE_WATCH_PROVISIONING_PROFILE_BASE64 \
                       APP_STORE_CONNECT_KEY_ID APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_PRIVATE_KEY; do
-            if [ -z "${!NAME:-}" ]; then echo "Secret manquant dans le groupe apple_signing : $NAME"; MISSING=1; fi
+            if [ -z "${!NAME:-}" ]; then echo "Secret manquant (lancer depuis GitHub Actions) : $NAME"; MISSING=1; fi
           done
           [ "$MISSING" -eq 0 ]
           xcodebuild -version
