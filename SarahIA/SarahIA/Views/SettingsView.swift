@@ -2456,7 +2456,7 @@ private final class SarahMCPNoRedirect: NSObject, URLSessionTaskDelegate {
     }
 }
 
-struct SarahConnectionsView: View {
+@MainActor struct SarahConnectionsView: View {
     @StateObject private var client = SarahMCPClient()
     @AppStorage("sarah.mcp.endpoint") private var address = ""
     @State private var token = ""
@@ -2474,6 +2474,11 @@ struct SarahConnectionsView: View {
     @State private var playingURL: URL?
     var initialDraft: String = ""
     var onResult: ((String) -> Void)? = nil
+
+    init(initialDraft: String = "", onResult: ((String) -> Void)? = nil) {
+        self.initialDraft = initialDraft
+        self.onResult = onResult
+    }
 
     var body: some View {
         Form {
