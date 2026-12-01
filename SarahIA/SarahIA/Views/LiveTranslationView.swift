@@ -12,6 +12,7 @@ public struct LiveTranslationView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var choosingDevice = true
     @State private var waitingForWatch = false
+    @State private var openedFromWatch = false
     @State private var watchRequestTime: Date?
     @State private var choiceError: String?
     private let devicePoll = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
@@ -52,6 +53,21 @@ public struct LiveTranslationView: View {
                           direction: .rightToLeft)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 16))
+                if openedFromWatch && !session.isActive {
+                    HStack(spacing: 8) {
+                        if waitingForWatch { ProgressView().tint(.cyan) }
+                        Text(waitingForWatch ? "Connexion à l’Apple Watch…" : (choiceError ?? "Relance Translate Live sur la montre."))
+                            .font(.caption).foregroundStyle(.white)
+                        if !waitingForWatch {
+                            Button("Réessayer") {
+                                choiceError = nil
+                                waitingForWatch = true
+                                watchRequestTime = Date()
+                                _ = watch.requestStart()
+                            }.font(.caption.bold()).foregroundStyle(.cyan)
+                        }
+                    }.frame(maxWidth: .infinity).padding(.vertical, 5)
+                }
                 footer.frame(height: landscape ? 54 : 74)
                 }
             }
@@ -61,11 +77,17 @@ public struct LiveTranslationView: View {
         .preferredColorScheme(.dark)
         .onAppear {
             SarahTranslationOrientation.setLive(true)
-            if session.isActive && session.microphoneSource == .watch {
+            if let id = watch.translationPresentationID {
+                openWatchRoute(id)
+            } else if session.isActive && session.microphoneSource == .watch {
+                openedFromWatch = true
                 choosingDevice = false
             } else {
                 resetForNewSession()
             }
+        }
+        .onChange(of: watch.translationPresentationID) { id in
+            if let id { openWatchRoute(id) }
         }
         .onDisappear {
             if waitingForWatch { SarahWatchBridge.shared.requestStop() }
@@ -75,7 +97,7 @@ public struct LiveTranslationView: View {
         .onChange(of: scenePhase) { phase in
             // A phone session is deliberately fresh after leaving the app.
             // A separately started Watch session survives screen sleep until STOP.
-            if phase == .background && session.microphoneSource != .watch {
+            if phase == .background && session.microphoneSource != .watch && !openedFromWatch {
                 resetForNewSession()
             }
         }
@@ -85,11 +107,11 @@ public struct LiveTranslationView: View {
                 waitingForWatch = false
                 watchRequestTime = nil
                 choosingDevice = false
-            } else if let start = watchRequestTime, Date().timeIntervalSince(start) >= 15 {
+            } else if let start = watchRequestTime, Date().timeIntervalSince(start) >= (openedFromWatch ? 60 : 15) {
                 waitingForWatch = false
                 watchRequestTime = nil
-                SarahWatchBridge.shared.requestStop()
-                choiceError = "La montre ne répond pas. Ouvrez Local Agent sur la montre puis réessayez."
+                if !openedFromWatch { SarahWatchBridge.shared.requestStop() }
+                choiceError = "La montre ne répond pas. Relance Translate Live sur la montre."
             }
         }
         .sheet(isPresented: $showSettings) {
@@ -116,8 +138,28 @@ public struct LiveTranslationView: View {
  
     }
 
+    private func openWatchRoute(_ id: UUID) {
+        guard watch.translationPresentationID == id else { return }
+        openedFromWatch = true
+        choosingDevice = false
+        choiceError = nil
+        if session.isActive && session.microphoneSource == .watch {
+            waitingForWatch = false
+            watchRequestTime = nil
+        } else if watch.presentationMayReconnect {
+            waitingForWatch = true
+            watchRequestTime = Date()
+        } else {
+            waitingForWatch = false
+            watchRequestTime = nil
+            choiceError = "Demande expirée. Relance Translate Live sur la montre."
+        }
+        watch.consumeTranslationPresentation(id)
+    }
+
     private func resetForNewSession() {
         if waitingForWatch { SarahWatchBridge.shared.requestStop() }
+        openedFromWatch = false
         waitingForWatch = false
         watchRequestTime = nil
         choiceError = nil
@@ -281,14 +323,14 @@ public struct LiveTranslationView: View {
                         LinearGradient(colors: [.blue, .purple],
                                        startPoint: .leading, endPoint: .trailing), lineWidth: 3))
                     .shadow(color: .blue.opacity(0.7), radius: 8)
-            }
+            }.disabled(!session.isActive)
             Spacer()
             Button { session.toggleVoice() } label: {
                 Image(systemName: session.languagePair.isVoiceEnabled
                       ? "speaker.wave.2.fill" : "speaker.slash.fill")
                     .frame(width: 38, height: 38)
                     .background(Circle().fill(.white.opacity(0.12)))
-            }
+            }.disabled(!session.isActive)
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 10)
