@@ -104,7 +104,7 @@ public struct SettingsView: View {
                                 destination: SarahIsraelAlertSettingsView(),
                                 icon: "bell.badge",
                                 tint: .orange,
-                                title: "Informations Israël",
+                                title: "Sécurité intérieure · Israël",
                                 detail: "Flux Pikoud HaOref, notifications complémentaires"
                             )
 
@@ -2164,6 +2164,6 @@ private struct SarahIsraelAlertSettingsView: View {
                 Link("Site officiel du Pikoud HaOref", destination: URL(string: "https://www.oref.org.il/")!)
             }
         }
-        .navigationTitle("Informations Israël")
+        .navigationTitle("Sécurité intérieure Israël")
     }
 }
