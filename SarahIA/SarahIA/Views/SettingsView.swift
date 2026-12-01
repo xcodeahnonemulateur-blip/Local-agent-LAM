@@ -2069,6 +2069,14 @@ private struct AirPodsTranslationSettingsView: View {
         ZStack {
             Color.black.ignoresSafeArea()
             Form {
+                Section(header: Text("Apple Watch · Translate Live")) {
+                    Label("Notification urgente", systemImage: "bell.badge")
+                    Text("Quand la montre demande Translate Live et que l’iPhone n’est pas actif, Sarah demande une notification urgente. Autorisez les notifications urgentes pour Local Agent LLM dans les réglages iOS et dans vos modes de concentration. iOS garde le contrôle de la réception.")
+                        .font(.footnote).foregroundColor(.secondary)
+                    Button("Ouvrir les réglages iOS") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    }
+                }
                 Section(header: Text("AirPods · Sarah")) {
                     HStack {
                         Label("Sortie audio", systemImage: "airpodspro")
