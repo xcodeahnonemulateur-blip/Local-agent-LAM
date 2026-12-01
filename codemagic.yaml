@@ -121,6 +121,10 @@ workflows:
           cp "$WORK/QwenModels/LICENSE" "$APP/Qwen-Apache-2.0-LICENSE.txt"
           cp "$WORK/QwenModels/LICENSE-1.5B" "$APP/Qwen2.5-1.5B-LICENSE.txt"
           cp "$WORK/WhisperModels/ggml-base.bin" "$APP/WhisperModels/ggml-base.bin"
+          mkdir -p "$APP/VisionModels"
+          curl -fL --retry 3 'https://huggingface.co/litert-community/MediaPipe-ImageClassifier-EfficientNet-Lite0/resolve/main/efficientnet_lite0_int8.tflite' -o "$APP/VisionModels/efficientnet_lite0_int8.tflite"
+          curl -fL --retry 3 'https://www.apache.org/licenses/LICENSE-2.0.txt' -o "$APP/VisionModels/Apache-2.0.txt"
+          python3 -c 'import sys; p=open(sys.argv[1],"rb"); assert p.read(8)[4:] == b"TFL3"' "$APP/VisionModels/efficientnet_lite0_int8.tflite"
           python3 - "$APP/YoanAlert.wav" <<'PY'
           import math, struct, sys, wave
           rate = 22050
