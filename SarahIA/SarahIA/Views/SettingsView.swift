@@ -2200,6 +2200,7 @@ private struct SarahIsraelAlertSettingsView: View {
                 if !alertPermissionStatus.isEmpty {
                     Text(alertPermissionStatus).font(.footnote)
                 }
+                Text("Pour garder l’alerte visible plus longtemps, choisissez le style de bannière Persistant dans Réglages iOS > Notifications > Local Agent. Maintenez la notification pour afficher ses actions, puis touchez Afficher l’alerte.").font(.footnote)
                 Button("Ouvrir les réglages iOS") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                 }
@@ -2227,6 +2228,9 @@ private struct SarahIsraelAlertSettingsView: View {
             }
             Section(YoanWords.pick("Ma zone d’alerte", "My alert zone", "אזור ההתרעה שלי")) {
                 Button("Utiliser ma localisation") { zoneLocation.request() }
+                Button("Modifier l’autorisation de localisation iOS") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                }
                 if !zoneLocation.status.isEmpty { Text(zoneLocation.status).font(.footnote) }
                 if let city = zoneLocation.suggestedCity {
                     Button("Utiliser cette ville comme point de départ") { zone = city }
