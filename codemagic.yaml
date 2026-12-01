@@ -56,7 +56,7 @@ workflows:
           curl -fL --retry 3 'https://raw.githubusercontent.com/openai/whisper/main/LICENSE' -o "$WORK/WhisperModels/OpenAI-Whisper-MIT.txt"
           curl -fL --retry 3 'https://huggingface.co/ggerganov/whisper.cpp/resolve/f281eb45af861ab5e5297d23694b7d46e090c02c/ggml-base-q5_1.bin' -o "$WORK/WhisperModels/ggml-base.bin"
           printf '%s  %s\n' '422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898' "$WORK/WhisperModels/ggml-base.bin" | shasum -a 256 -c -
-          curl -fL --retry 3 'https://raw.githubusercontent.com/200012Yoel/Sarah-Engine-pack/8b3ced27e20f5f793cadb8ad3db3357c87d8f860/catalog/ios-device-packs-v2.json' -o "$WORK/QwenModels/ios-device-packs-v2.json"
+          curl -fL --retry 3 'https://raw.githubusercontent.com/200012Yoel/Sarah-Engine-pack/72f8c569b13651dd4f07797464f9a022884c06d9/catalog/ios-device-packs-v2.json' -o "$WORK/QwenModels/ios-device-packs-v2.json"
           python3 -m json.tool "$WORK/QwenModels/ios-device-packs-v2.json" >/dev/null
           curl -fL --retry 3 'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/LICENSE' -o "$WORK/QwenModels/LICENSE-1.5B"
           cp "$WORK/whisper.cpp/LICENSE" "$WORK/WhisperModels/whisper.cpp-MIT.txt"
