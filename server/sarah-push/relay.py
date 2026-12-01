@@ -89,6 +89,11 @@ def eligible_critical(alert):
         prefs = c.execute("SELECT zone, critical FROM notification_prefs WHERE singleton=1").fetchone()
     return bool(prefs and prefs[1] and prefs[0] and prefs[0] in alert.get("areas", []))
 
+def matches_registered_zone(alert):
+    with db() as c:
+        prefs = c.execute("SELECT zone FROM notification_prefs WHERE singleton=1").fetchone()
+    return bool(prefs and prefs[0] and prefs[0] in alert.get("areas", []))
+
 def payload_for_alert(alert):
     source = alert.get("source", "oref.org.il")
     kind = alert.get("type", "information")
@@ -96,11 +101,13 @@ def payload_for_alert(alert):
     title = alert["title"] or ""
     body = (", ".join(cities) + " : " + title)[:400]
     critical = eligible_critical(alert)
+    local = matches_registered_zone(alert)
+    urgent = local and source == "Pikoud HaOref via Siren" and kind in {"missiles", "hostileAircraftIntrusion"}
     return {"aps": {"alert": {"title": "Local Agent · Yoan", "body": body},
         "sound": {"critical": 1, "name": "default", "volume": 1.0} if critical else "default",
-        "interruption-level": "critical" if critical else "active",
+        "interruption-level": "critical" if critical else ("time-sensitive" if urgent else "active"),
         "category": "YOAN_SECURITY_END" if kind == "endAlert" else "YOAN_SECURITY_ALERT"},
-        "sarahIsraelInfo": True, "source": source, "alertID": alert["id"],
+        "sarahIsraelInfo": True, "yoanLocalZoneMatched": local, "source": source, "alertID": alert["id"],
         "areas": cities, "alertTitle": title, "instructions": alert.get("description", "")[:600],
         "receivedAt": alert.get("receivedAt", time.time()), "alertType": kind}
 
