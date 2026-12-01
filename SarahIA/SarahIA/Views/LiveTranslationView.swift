@@ -143,6 +143,9 @@ public struct LiveTranslationView: View {
         openedFromWatch = true
         choosingDevice = false
         choiceError = nil
+        if session.isActive && session.microphoneSource != .watch {
+            session.stop(notifyWatch: false)
+        }
         if session.isActive && session.microphoneSource == .watch {
             waitingForWatch = false
             watchRequestTime = nil
@@ -259,8 +262,9 @@ public struct LiveTranslationView: View {
             Text("Sarahia").font(.headline).lineLimit(1)
             Spacer(minLength: 4)
             HStack(spacing: 5) {
-                Circle().fill(.red).frame(width: 8, height: 8)
-                Text("LIVE").font(.system(size: 14, weight: .bold))
+                Circle().fill(session.isActive ? Color.red : Color.orange).frame(width: 8, height: 8)
+                Text(session.isActive ? "LIVE" : waitingForWatch ? "CONNEXION" : "EN ATTENTE")
+                    .font(.system(size: 12, weight: .bold))
             }
             .padding(.horizontal, 10).padding(.vertical, 5)
             .background(Capsule().fill(Color.red.opacity(0.13)))
