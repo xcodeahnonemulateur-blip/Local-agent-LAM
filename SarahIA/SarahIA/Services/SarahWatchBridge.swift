@@ -64,11 +64,17 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
         }
     }
 
+    func sendLanguage(_ source: String) {
+        guard WCSession.isSupported(), WCSession.default.isReachable else { return }
+        WCSession.default.sendMessage(["type": "phone.language", "source": source], replyHandler: nil, errorHandler: nil)
+    }
+
     func sendTranscript(hebrew: String, french: String) {
         guard WCSession.isSupported(), WCSession.default.isReachable else { return }
         WCSession.default.sendMessage(["type": "phone.transcript",
                                        "he": hebrew,
-                                       "fr": french],
+                                       "fr": french,
+                                       "source": LiveTranslationSession.shared.languagePair.sourceLanguage],
                                       replyHandler: nil, errorHandler: nil)
     }
 
@@ -120,7 +126,18 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
                     replyHandler(["ready": false, "text": "Demande expirée. Relance Translate Live."])
                     return
                 }
-                replyHandler(self.prepareTranslation(voice: message["voice"] as? Bool ?? true))
+                replyHandler(self.prepareTranslation(voice: message["voice"] as? Bool ?? true, source: message["source"] as? String ?? "he"))
+            }
+            return
+        }
+        if message["type"] as? String == "watch.language", let source = message["source"] as? String {
+            DispatchQueue.main.async {
+                let live = LiveTranslationSession.shared
+                guard ["he", "fr"].contains(source), live.isActive, live.microphoneSource == .watch else {
+                    replyHandler(["accepted": false]); return
+                }
+                live.setLanguages(LiveLanguagePair(sourceLanguage: source, targetLanguage: source == "he" ? "fr" : "he", isVoiceEnabled: live.languagePair.isVoiceEnabled))
+                replyHandler(["accepted": true, "source": live.languagePair.sourceLanguage])
             }
             return
         }
@@ -130,7 +147,7 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
                 if live.isActive && live.microphoneSource == .watch && live.languagePair.isVoiceEnabled != enabled {
                     live.toggleVoice()
                 }
-                replyHandler(["enabled": enabled])
+                replyHandler(["enabled": live.languagePair.isVoiceEnabled])
             }
             return
         }
@@ -148,7 +165,7 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
                 guard (message["mode"] as? String) == "translate" else { return }
                 if let sent = message["requestedAt"] as? Double,
                    (abs(Date().timeIntervalSince1970 - sent) >= 120 || sent <= self.lastStoppedAt) { return }
-                _ = self.prepareTranslation(voice: message["voice"] as? Bool ?? true)
+                _ = self.prepareTranslation(voice: message["voice"] as? Bool ?? true, source: message["source"] as? String ?? "he")
             case "watch.stop":
                 let live = LiveTranslationSession.shared
                 if let stoppedAt = message["stoppedAt"] as? Double,
@@ -247,9 +264,9 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
         _ = requestStart()
     }
 
-    private func prepareTranslation(voice: Bool) -> [String: Any] {
+    private func prepareTranslation(voice: Bool, source: String = "he") -> [String: Any] {
         let live = LiveTranslationSession.shared
-        if live.isActive && live.microphoneSource == .watch { return ["ready": true] }
+        if live.isActive && live.microphoneSource == .watch { return ["ready": true, "source": live.languagePair.sourceLanguage] }
         // iOS may wake the receiver in the background without permitting
         // a long-running transcription session. Request foreground if needed.
         guard UIApplication.shared.applicationState == .active else {
@@ -272,7 +289,9 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
         if live.isActive && live.microphoneSource != .watch {
             live.stop(notifyWatch: false)
         }
-        live.setLanguages(LiveLanguagePair(sourceLanguage: "he", targetLanguage: "fr", isVoiceEnabled: voice))
+        let selected = source == "fr" ? "fr" : "he"
+        live.resetForNewSession()
+        live.setLanguages(LiveLanguagePair(sourceLanguage: selected, targetLanguage: selected == "fr" ? "he" : "fr", isVoiceEnabled: voice))
         live.startFromWatch()
         guard live.isActive && live.microphoneSource == .watch else {
             return ["ready": false, "text": "Moteur indisponible. Réessaie."]
@@ -280,6 +299,6 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
         lastLaunchNotice = nil
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["watch-translation-start"])
         requestTranslationPresentation()
-        return ["ready": true]
+        return ["ready": true, "source": live.languagePair.sourceLanguage]
     }
 }
