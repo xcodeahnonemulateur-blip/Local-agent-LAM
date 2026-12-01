@@ -19,6 +19,7 @@ public final class LiveTranslationSession: ObservableObject {
     @Published public private(set) var lastError: String?
 
     private let audioEngine = AVAudioEngine()
+    private var tapInstalled = false
     private(set) var headphonesOnly = false
     static var headphonesConnected: Bool {
         AVAudioSession.sharedInstance().currentRoute.outputs.contains {
@@ -110,7 +111,10 @@ public final class LiveTranslationSession: ObservableObject {
                 self.languagePair.isVoiceEnabled = false
                 self.lastError = "Écouteurs déconnectés : traduction en texte uniquement."
             }
-            guard self.startAudioEngine() else { return }
+            guard self.startAudioEngine() else {
+                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+                return
+            }
             self.pipeline.startPipeline(with: self.languagePair)
             self.isActive = true
             #if canImport(UIKit)
@@ -349,7 +353,7 @@ public final class LiveTranslationSession: ObservableObject {
             return false
         }
 
-        inputNode.removeTap(onBus: 0)
+        if tapInstalled { inputNode.removeTap(onBus: 0); tapInstalled = false }
         inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
             guard let self = self else { return }
             self.muteLock.lock()
@@ -359,12 +363,13 @@ public final class LiveTranslationSession: ObservableObject {
             self.pipeline.processMicrophoneBuffer(buffer)
         }
 
+        tapInstalled = true
         do {
             audioEngine.prepare()
             try audioEngine.start()
             return true
         } catch {
-            inputNode.removeTap(onBus: 0)
+            if tapInstalled { inputNode.removeTap(onBus: 0); tapInstalled = false }
             lastError = "Impossible de démarrer le micro : \(error.localizedDescription)"
             return false
         }
@@ -374,6 +379,6 @@ public final class LiveTranslationSession: ObservableObject {
         if audioEngine.isRunning {
             audioEngine.stop()
         }
-        audioEngine.inputNode.removeTap(onBus: 0)
+        if tapInstalled { audioEngine.inputNode.removeTap(onBus: 0); tapInstalled = false }
     }
 }
