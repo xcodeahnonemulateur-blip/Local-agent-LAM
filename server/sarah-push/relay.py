@@ -137,7 +137,7 @@ def parse_siren_event(row, now):
 def payload_for_watch(now):
     return {"aps": {"alert": {"title": "Sarah • Translate Live",
         "body": "Ta montre attend l’iPhone. Touche pour reprendre la traduction."},
-        "sound": "default", "interruption-level": "active"},
+        "sound": "default", "interruption-level": "time-sensitive"},
         "watchTranslation": True, "requestedAt": now}
 
 async def push(token, payload, collapse, ttl=30):
