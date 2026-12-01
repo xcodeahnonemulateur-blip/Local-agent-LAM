@@ -24,6 +24,9 @@ workflows:
           [ "$MISSING" -eq 0 ]
           xcodebuild -version
 
+      - name: Générer le logo Apple Watch haute visibilité
+        script: python3 scripts/generate_watch_icon.py
+
       - name: Restaurer le pont vocal du site
         script: |
           set -euo pipefail
