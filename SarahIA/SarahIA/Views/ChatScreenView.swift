@@ -13,6 +13,7 @@ import AVFoundation
 public struct ChatScreenView: View {
     @ObservedObject var viewModel: ChatViewModel
     @ObservedObject private var keyboard = KeyboardObserver.shared
+    @ObservedObject private var gmail = SarahMCPClient.shared
     @Binding var isShowingSettings: Bool
 
     @State private var isShowingActionSheet = false
@@ -172,11 +173,26 @@ public struct ChatScreenView: View {
                     },
                     onOpenStudio: {
                         viewModel.isShowingVAICodingStudio = true
+                    },
+                    privateMailContent: { message in
+                        guard viewModel.gmailCardsConnectionID == gmail.connectionID,
+                              let cards = viewModel.gmailCards[message.id] else { return nil }
+                        return AnyView(VStack(alignment: .leading, spacing: 12) {
+                            Label("Gmail · Résultats de ta recherche", systemImage: "envelope.fill")
+                                .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                            ForEach(cards.filter { !gmail.trashedIDs.contains($0.id) }) { item in
+                                SarahMailChatCard(item: item, connectionID: gmail.connectionID, onTrash: {
+                                    viewModel.removeGmailCard(item.id)
+                                })
+                            }
+                            if cards.isEmpty { Text("Aucun email restant dans ce résultat.").font(.footnote).foregroundStyle(.secondary) }
+                        }.frame(maxWidth: .infinity, alignment: .leading))
                     }
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .onChange(of: gmail.connectionID) { _ in viewModel.clearGmailCards() }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             composerDock
         }
@@ -1790,5 +1806,141 @@ private struct SarahCameraPicker: UIViewControllerRepresentable {
             onImage(nil)
             picker.dismiss(animated: true)
         }
+    }
+}
+
+
+// Native rounded mail card; no message body is persisted or interpreted as instructions.
+@MainActor private struct SarahMailChatCard: View {
+    let item: SarahMCPClient.MailItem
+    let connectionID: UUID
+    let onTrash: () -> Void
+    @ObservedObject private var client = SarahMCPClient.shared
+    @State private var detail: SarahMCPClient.MailItem?
+    @State private var showingDetail = false
+    @State private var showingSummary = false
+    @State private var showingReply = false
+    @State private var confirmTrash = false
+    @State private var confirmSend = false
+    @State private var reply = ""
+    @State private var error = ""
+    @State private var sent = false
+    private var valid: Bool { client.connectionID == connectionID && client.connected && !client.trashedIDs.contains(item.id) }
+    private var locked: Bool { !valid || client.busy }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                Image(systemName: "envelope.fill").font(.system(size: 21, weight: .semibold))
+                    .foregroundStyle(.red)
+                    .frame(width: 44, height: 44)
+                    .background(Color.red.opacity(0.13), in: RoundedRectangle(cornerRadius: 14))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: item.sender).font(.headline).foregroundStyle(.white).lineLimit(2)
+                    Text(verbatim: item.date).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Text("Gmail").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            }
+            Divider().overlay(Color.white.opacity(0.06))
+            Text(verbatim: item.subject).font(.headline).foregroundStyle(.white)
+            Text(verbatim: item.preview).font(.subheadline).foregroundStyle(Color.white.opacity(0.70)).lineLimit(4)
+            Button {
+                Task { await loadDetail(summary: false) }
+            } label: {
+                Label("Consulter le mail", systemImage: "envelope.open")
+                    .font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).padding(.vertical, 12)
+                    .background(Color.blue.opacity(0.20), in: RoundedRectangle(cornerRadius: 15))
+            }.buttonStyle(.plain).foregroundStyle(Color(red: 0.63, green: 0.80, blue: 1))
+            .disabled(locked || !client.supports("get_message"))
+            HStack(spacing: 4) {
+                action("Répondre", "arrowshape.turn.up.left", .cyan) {
+                    reply = ""; showingReply = true
+                }.disabled(locked || !client.supports("reply"))
+                action("Résumer", "doc.text", .cyan) {
+                    Task { await loadDetail(summary: true) }
+                }.disabled(locked || !client.supports("get_message"))
+                action("Effacer", "trash", .red) { confirmTrash = true }
+                    .disabled(locked || !client.supports("trash_message"))
+            }
+            if sent { Label("Réponse envoyée", systemImage: "checkmark.circle.fill").font(.footnote).foregroundStyle(.green) }
+            if !error.isEmpty { Text(error).font(.footnote).foregroundStyle(.orange) }
+        }
+        .padding(16)
+        .background(Color(red: 0.10, green: 0.13, blue: 0.19), in: RoundedRectangle(cornerRadius: 24))
+        .overlay(RoundedRectangle(cornerRadius: 24).stroke(Color.white.opacity(0.11), lineWidth: 1))
+        .alert("Effacer cet email ?", isPresented: $confirmTrash) {
+            Button("Mettre à la corbeille", role: .destructive) {
+                guard valid else { return }
+                Task {
+                    if await client.trashMail(item.id) { onTrash() }
+                    else { error = client.status }
+                }
+            }
+            Button("Annuler", role: .cancel) {}
+        } message: { Text("« \(item.subject) » sera retiré de cette conversation et déplacé dans la corbeille de votre boîte Gmail. Voulez-vous confirmer ?") }
+        .sheet(isPresented: $showingDetail, onDismiss: { detail = nil }) {
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text(verbatim: detail?.subject ?? item.subject).font(.title2.bold())
+                        Text(verbatim: detail?.sender ?? item.sender).font(.subheadline).foregroundStyle(.secondary)
+                        Divider()
+                        Text(verbatim: displayText).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                    }.padding()
+                }
+                .navigationTitle(showingSummary ? "Résumé · extrait" : "Email")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fermer") { showingDetail = false } } }
+            }
+        }
+        .sheet(isPresented: $showingReply) {
+            NavigationStack {
+                Form {
+                    Section("Destinataire") { Text(verbatim: item.sender); Text(verbatim: item.subject).font(.caption) }
+                    Section("Votre réponse") { TextEditor(text: $reply).frame(minHeight: 160) }
+                    Section {
+                        Button("Vérifier et envoyer") { confirmSend = true }
+                            .disabled(locked || reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                    if !error.isEmpty { Text(error).foregroundStyle(.orange) }
+                }
+                .navigationTitle("Répondre")
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Annuler") { showingReply = false; reply = "" } } }
+                .alert("Envoyer cette réponse ?", isPresented: $confirmSend) {
+                    Button("Envoyer") {
+                        guard valid else { return }
+                        let body = reply
+                        Task {
+                            if await client.replyMail(item.id, body: body) {
+                                sent = true; showingReply = false; reply = ""; error = ""
+                            } else { error = client.status }
+                        }
+                    }
+                    Button("Annuler", role: .cancel) {}
+                } message: { Text("Votre réponse sera envoyée par votre compte Gmail à l’expéditeur du message.") }
+            }
+        }
+    }
+    private var displayText: String {
+        guard let detail else { return "Contenu indisponible." }
+        let body = detail.body.isEmpty ? detail.preview : detail.body
+        if !showingSummary { return body }
+        let clean = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        return String(clean.prefix(500)) + (clean.count > 500 ? "…" : "")
+    }
+    private func loadDetail(summary: Bool) async {
+        guard valid else { return }
+        error = ""
+        if let loaded = await client.readMail(item.id), valid {
+            detail = loaded; showingSummary = summary; showingDetail = true
+        } else { error = client.status }
+    }
+    private func action(_ title: String, _ symbol: String, _ color: Color, perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            VStack(spacing: 5) {
+                Image(systemName: symbol).font(.system(size: 15, weight: .semibold))
+                Text(title).font(.caption2.weight(.semibold))
+            }.frame(maxWidth: .infinity).frame(minHeight: 44)
+        }.buttonStyle(.plain).foregroundStyle(color)
     }
 }
