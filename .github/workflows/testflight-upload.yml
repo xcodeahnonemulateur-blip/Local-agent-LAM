@@ -76,6 +76,10 @@ jobs:
           fi
           cd "$RUNNER_TEMP/sarahia"
           unzip -qq SarahIA.ipa
+          test -s Payload/SarahIA.app/WhisperModels/ggml-base.bin
+          test -s Payload/SarahIA.app/WhisperModels/OpenAI-Whisper-MIT.txt
+          test -s Payload/SarahIA.app/SarahEngine/ios-device-packs-v2.json
+          echo '422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898  Payload/SarahIA.app/WhisperModels/ggml-base.bin' | shasum -a 256 -c -
           APP="$RUNNER_TEMP/sarahia/Payload/SarahIA.app"
           WATCH="$APP/Watch/SarahiaWatch.app"
           test -d "$WATCH"
