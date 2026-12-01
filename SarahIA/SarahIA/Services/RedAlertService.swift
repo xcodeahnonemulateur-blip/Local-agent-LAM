@@ -121,7 +121,7 @@ public final class RedAlertService: NSObject {
                     let content = UNMutableNotificationContent()
                     content.title = "Local Agent · Yoan"
                     content.body = alert.formattedCities + " : " + alert.title + ". Consulte les consignes officielles du Pikoud HaOref."
-                    content.sound = .default
+                    content.sound = UNNotificationSound(named: UNNotificationSoundName("YoanAlert.wav"))
                     content.interruptionLevel = .active
                     content.userInfo = ["sarahIsraelInfo": true, "source": "oref.org.il", "alertID": alert.id,
                                         "areas": alert.cities, "alertTitle": alert.title, "instructions": alert.description,
