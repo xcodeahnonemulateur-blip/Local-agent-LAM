@@ -179,7 +179,7 @@ public struct LiveTranslationView: View {
                 if waitingForWatch { watch.requestStop() }
                 waitingForWatch = false
                 watchRequestTime = nil
-                session.startPhone(voiceEnabled: false)
+                session.startPhone(voiceEnabled: true)
                 choosingDevice = false
             }.font(.subheadline.bold()).padding(.vertical, 6)
         }.foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity)
