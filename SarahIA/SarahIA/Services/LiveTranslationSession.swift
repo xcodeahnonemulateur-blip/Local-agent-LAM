@@ -253,9 +253,12 @@ public final class LiveTranslationSession: ObservableObject {
     }
 
     public func setLanguages(_ pair: LiveLanguagePair) {
+        let changed = languagePair.sourceLanguage != pair.sourceLanguage || languagePair.targetLanguage != pair.targetLanguage
         languagePair = pair
         if isActive {
-            pipeline.startPipeline(with: pair)
+            if changed { items.removeAll { !$0.isFinal } }
+            pipeline.updateLanguagePair(pair)
+            if microphoneSource == .watch && changed { SarahWatchBridge.shared.sendLanguage(pair.sourceLanguage) }
         }
     }
 
