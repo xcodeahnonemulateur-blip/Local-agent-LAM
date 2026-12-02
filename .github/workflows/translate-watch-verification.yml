@@ -23,6 +23,14 @@ jobs:
           if [ -n "$latest" ]; then sudo xcode-select -s "$latest/Contents/Developer"; fi
           xcodebuild -version
 
+      - name: Parse modified iPhone and Watch Swift sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          for source in SarahIA/SarahIA/Services/LiveSpeechTranslationPipeline.swift SarahIA/SarahIA/Services/LiveTranslationSession.swift SarahIA/SarahIA/Services/SarahWatchBridge.swift SarahIA/SarahIA/Views/LiveTranslationView.swift SarahIA/SarahiaWatch/SarahiaWatchApp.swift; do
+            xcrun swiftc -frontend -parse "$source"
+          done
+
       - name: Restore missing website voice bridge before compiling
         run: |
           set -euo pipefail
