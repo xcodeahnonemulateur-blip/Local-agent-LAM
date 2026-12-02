@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import AVFoundation
+import SarayaDesktopBridge
 
 /// Vue Réglages de Sarah AI Multi-Agents : moteurs locaux, voix et runtime de code agentique optionnel :
 /// - Section Mode : Bouton et sélecteur interactif des Modes (Sarah, Nathan, Esther, Tom, Yohan, Ethel)
@@ -51,6 +52,16 @@ public struct SettingsView: View {
                                 tint: .sarahIndigo,
                                 title: "Agents",
                                 detail: "Les assistants et leurs rôles"
+                            )
+
+                            settingsDivider
+
+                            settingsLink(
+                                destination: LAMDesktopPairingScreen(),
+                                icon: "desktopcomputer",
+                                tint: .blue,
+                                title: "Connexion ordinateur",
+                                detail: "Scanner Orbit et jumelage local"
                             )
 
                             settingsDivider
@@ -2143,5 +2154,25 @@ private struct SarahIsraelAlertSettingsView: View {
             }
         }
         .navigationTitle("Informations Israël")
+    }
+}
+
+
+// Pairing is enabled; native conversation transfer fails closed until its
+// transactional storage adapter has been implemented and verified.
+private struct LAMPendingSyncAdapter: SarayaSyncAdapter {
+    func exportPayload() async throws -> SyncPayload { throw SarayaBridgeError.server("Synchronisation des conversations indisponible dans cette version de test.") }
+    func createBackup() async throws { throw SarayaBridgeError.server("Synchronisation non activée.") }
+    func mergePayload(_ payload: SyncPayload) async throws -> MergeReport { throw SarayaBridgeError.server("Synchronisation non activée.") }
+}
+
+@available(iOS 16.0, *)
+@MainActor
+private struct LAMDesktopPairingScreen: View {
+    @StateObject private var model = SarayaConnectionModel(adapter: LAMPendingSyncAdapter())
+    var body: some View {
+        SarayaConnectionSettingsView(model: model)
+            .tint(.blue)
+            .onDisappear { model.stop() }
     }
 }
