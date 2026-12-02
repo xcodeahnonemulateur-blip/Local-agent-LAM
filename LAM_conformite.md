@@ -2,7 +2,7 @@
 Date : 2 décembre 2026. Périmètre : iPhone, Apple Watch, Sarah Engine, Piano Live. Distribution gratuite, possibilité de vente ultérieure.
 Référence audit : aa864e120cabaeec303ec327c82b2ec5dd762245.
 
-**Publication non autorisée à ce stade : audit incomplet, aucune certification juridique.**
+**Bêta interne TestFlight autorisée par le propriétaire pour ses essais.** La soumission publique App Store reste bloquée : audit incomplet, aucune certification juridique.
 
 | Contrôle | État | Preuve nécessaire |
 |---|---|---|
@@ -24,8 +24,9 @@ Référence audit : aa864e120cabaeec303ec327c82b2ec5dd762245.
 Local Agent LLM est le seul nom du produit ; Sarah Engine désigne uniquement son moteur. Aucun serveur propriétaire d'inférence, aucun compte obligatoire, aucune télémétrie publicitaire. Les conversations, traductions, fichiers, notes MIDI et traitements de vision doivent rester sur les appareils. Désactiver tout endpoint d'inférence distant et faire échouer localement les fonctions indisponibles, sans envoi silencieux. Ces exigences sont des objectifs à vérifier, non des affirmations sur le binaire actuel.
 
 ## Règles de publication
-Bloquer les composants sans preuve de licence ; privilégier MIT, BSD, Apache-2.0 et conserver les notices. Vérifier séparément les poids. Ne pas télécharger de code modifiant les fonctions hors exceptions Apple. Déclarer taille et fonctionnalités des ressources. Aucun catalogue musical protégé sans droits ; les accords ne suffisent pas à reconstruire la mélodie. Inventorier l'IPA et son extension Watch et rattacher les preuves au commit/build. Ne pas soumettre tant que les preuves et essais ne sont pas réunis.
+Bloquer les composants sans preuve de licence ; privilégier MIT, BSD, Apache-2.0 et conserver les notices. Vérifier séparément les poids. Ne pas télécharger de code modifiant les fonctions hors exceptions Apple. Déclarer taille et fonctionnalités des ressources. Aucun catalogue musical protégé sans droits ; les accords ne suffisent pas à reconstruire la mélodie. Inventorier l'IPA et son extension Watch et rattacher les preuves au commit/build. La bêta TestFlight interne sert aux essais du propriétaire et ne vaut pas validation de conformité. Ne pas soumettre en App Store public tant que les preuves et essais ne sont pas réunis.
 
 Voir PRIVACY.md pour le projet de politique et les exigences RGPD. Le README historique mentionne des endpoints distants optionnels et des services de cartes et traduction : leur suppression ou leur comportement réel doit être contrôlé avant toute déclaration définitive.
 Sources : https://developer.apple.com/app-store/review/guidelines/ ; https://www.cnil.fr/fr/applications-mobiles-les-recommandations-de-la-cnil
 Limites : aucun inventaire exhaustif, test physique ou examen IPA réalisé.
+

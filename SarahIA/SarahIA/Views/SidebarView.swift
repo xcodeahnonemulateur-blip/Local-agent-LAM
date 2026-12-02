@@ -73,6 +73,7 @@ public struct SidebarView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .accessibilityIdentifier("sarah.sidebar")
         .confirmationDialog(
             "Supprimer cette discussion ?",
             isPresented: $isShowingDeleteConfirmation,
@@ -527,3 +528,4 @@ private extension View {
             .foregroundColor(Color.white.opacity(0.88))
     }
 }
+

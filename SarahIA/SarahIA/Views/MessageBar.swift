@@ -21,6 +21,7 @@ public struct MessageBar: View {
     var onToggleMic: () -> Void
     var onOpenVoiceOrb: () -> Void
     var onOpenVAICoding: () -> Void
+    var onOpenTools: () -> Void
 
     @State private var isDictating = false
     @State private var textBeforeDictation = ""
@@ -39,7 +40,8 @@ public struct MessageBar: View {
         onCancel: @escaping () -> Void = {},
         onToggleMic: @escaping () -> Void,
         onOpenVoiceOrb: @escaping () -> Void,
-        onOpenVAICoding: @escaping () -> Void
+        onOpenVAICoding: @escaping () -> Void,
+        onOpenTools: @escaping () -> Void = {}
     ) {
         self._text = text
         self._activeAgent = activeAgent
@@ -53,6 +55,7 @@ public struct MessageBar: View {
         self.onToggleMic = onToggleMic
         self.onOpenVoiceOrb = onOpenVoiceOrb
         self.onOpenVAICoding = onOpenVAICoding
+        self.onOpenTools = onOpenTools
     }
 
     public var body: some View {
@@ -166,6 +169,26 @@ public struct MessageBar: View {
 
     private var attachmentMenu: some View {
         Menu {
+            Menu {
+                ForEach(AgentType.allCases) { agent in
+                    Button(agent.displayName) {
+                        HapticService.shared.buttonTap()
+                        activeAgent = agent
+                    }
+                }
+            } label: {
+                Label("Choisir l’agent", systemImage: "person.3")
+            }
+
+            Button {
+                HapticService.shared.buttonTap()
+                onOpenTools()
+            } label: {
+                Label("Outils et fonctionnalités", systemImage: "square.grid.2x2")
+            }
+
+            Divider()
+
             Button {
                 HapticService.shared.buttonTap()
                 dismissKeyboard()
@@ -201,7 +224,7 @@ public struct MessageBar: View {
             .contentShape(Circle())
         }
         .buttonStyle(PlainButtonStyle())
-        .accessibilityLabel("Ajouter une photo, prendre une photo ou joindre un fichier")
+        .accessibilityLabel("Ajouter un fichier, choisir un agent ou ouvrir les outils")
         .accessibilityIdentifier("sarah.attachment.menu")
     }
 
@@ -477,3 +500,4 @@ private struct LiveMicrophoneWaveform: View {
         }
     }
 }
+

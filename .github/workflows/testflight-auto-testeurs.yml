@@ -3,12 +3,13 @@ name: TestFlight - activer les testeurs automatiquement
 # Apres chaque envoi TestFlight reussi :
 #  1. attend qu'Apple ait fini de traiter le build,
 #  2. repond "pas de chiffrement special" (conformite export),
-#  3. ajoute le build a TOUS les groupes de testeurs (internes et externes),
-#  4. soumet le build a la verification beta d'Apple pour les groupes externes.
+#  3. ajoute le build aux groupes de testeurs internes uniquement.
+# Les groupes externes et la soumission a leur beta review restent manuels.
 on:
   workflow_run:
     workflows: ["Local Agent LLM iPhone and Watch to TestFlight"]
     types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       build_number:
@@ -98,31 +99,25 @@ jobs:
           else:
               print("Chiffrement deja renseigne.")
 
-          # 3. Ajouter a tous les groupes
+          # 3. Distribuer uniquement aux testeurs internes.
           r = call("GET", f"/apps/{APP}/betaGroups", params={"limit": 50})
           r.raise_for_status()
-          externe = False
+          internes = 0
           for g in r.json()["data"]:
               nom = g["attributes"]["name"]
               interne = g["attributes"].get("isInternalGroup")
-              externe = externe or not interne
+              if not interne:
+                  print(f"Groupe externe {nom} : ignoré (distribution manuelle).")
+                  continue
+              internes += 1
               r2 = call("POST", f"/betaGroups/{g['id']}/relationships/builds",
                         json={"data": [{"type": "builds", "id": bid}]})
               if r2.status_code in (200, 201, 204):
                   print(f"Groupe {nom} : build {num} ajoute.")
               else:
-                  # Les groupes internes en distribution automatique recoivent deja le build.
                   print(f"Groupe {nom} : deja present ou automatique ({r2.status_code}) {r2.text[:200]}")
 
-          # 4. Verification beta Apple pour les testeurs externes
-          if externe:
-              r = call("POST", "/betaAppReviewSubmissions", json={"data": {"type": "betaAppReviewSubmissions",
-                       "relationships": {"build": {"data": {"type": "builds", "id": bid}}}}})
-              if r.status_code in (200, 201):
-                  print("Build soumis a la verification beta d'Apple.")
-              elif r.status_code == 409:
-                  print("Deja soumis ou deja approuve :", r.text[:300])
-              else:
-                  print("::warning::Soumission beta refusee :", r.status_code, r.text[:500])
+          if internes == 0:
+              print("::warning::Aucun groupe interne configuré; le build reste disponible dans App Store Connect.")
+          print(f"Termine : build {num} distribue aux groupes internes uniquement.")
 
-          print(f"Termine : build {num} distribue aux testeurs.")
