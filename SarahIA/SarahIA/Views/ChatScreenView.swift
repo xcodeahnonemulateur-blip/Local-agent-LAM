@@ -15,6 +15,7 @@ public struct ChatScreenView: View {
     @ObservedObject private var keyboard = KeyboardObserver.shared
     @Binding var isShowingSettings: Bool
 
+    @State private var showsVisionA = false
     @State private var isShowingActionSheet = false
     @State private var isShowingLiveTranslation = false
     @State private var isShowingPhotoPicker = false
@@ -107,36 +108,41 @@ public struct ChatScreenView: View {
                     .padding(.horizontal, 12)
                     .padding(.bottom, 8)
 
-                MessageList(
-                    messages: viewModel.messages,
-                    isTyping: viewModel.isTyping,
-                    isKeyboardVisible: keyboard.isVisible,
-                    onToggleSpeech: { message in
-                        viewModel.toggleSpeechForMessage(message.content)
-                    },
-                    onSelectSuggestion: { suggestion in
-                        viewModel.sendMessage(suggestion)
-                    },
-                    onIntroduceSarah: {
-                        viewModel.introduceSarah()
-                    },
-                    onDismissKeyboard: {
-                        keyboard.dismiss()
-                    },
-                    onRegenerate: { message in
-                        let prompt = message.content.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !prompt.isEmpty else { return }
-                        keyboard.dismiss()
-                        viewModel.cancelCurrentGeneration()
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-                            viewModel.sendMessage(prompt)
+                if showsVisionA {
+                    VisionAOfficeView(viewModel: viewModel)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    MessageList(
+                        messages: viewModel.messages,
+                        isTyping: viewModel.isTyping,
+                        isKeyboardVisible: keyboard.isVisible,
+                        onToggleSpeech: { message in
+                            viewModel.toggleSpeechForMessage(message.content)
+                        },
+                        onSelectSuggestion: { suggestion in
+                            viewModel.sendMessage(suggestion)
+                        },
+                        onIntroduceSarah: {
+                            viewModel.introduceSarah()
+                        },
+                        onDismissKeyboard: {
+                            keyboard.dismiss()
+                        },
+                        onRegenerate: { message in
+                            let prompt = message.content.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard !prompt.isEmpty else { return }
+                            keyboard.dismiss()
+                            viewModel.cancelCurrentGeneration()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                                viewModel.sendMessage(prompt)
+                            }
+                        },
+                        onOpenStudio: {
+                            viewModel.isShowingVAICodingStudio = true
                         }
-                    },
-                    onOpenStudio: {
-                        viewModel.isShowingVAICodingStudio = true
-                    }
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -382,45 +388,37 @@ public struct ChatScreenView: View {
 
             Spacer(minLength: 4)
 
-            Menu {
-                Button("Sarah") { viewModel.activeAgent = .sarah }
-                Button("Raphaël") { viewModel.activeAgent = .esther }
-                Button("Yohan") { viewModel.activeAgent = .yohan }
-                Button("Ethel") { viewModel.activeAgent = .ethel }
-                Button("Nathan") { viewModel.activeAgent = .nathan }
-                Divider()
-                Button("Outils") { isShowingActionSheet = true }
-            } label: {
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(viewModel.activeAgent.themeColor)
-                        .frame(width: 8, height: 8)
-                        .shadow(color: viewModel.activeAgent.themeColor.opacity(0.8), radius: 5)
-                    Text(viewModel.activeAgent.displayName)
-                        .font(.system(size: 16, weight: .semibold, design: .rounded))
-                        .foregroundColor(.white)
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(.white.opacity(0.55))
-                }
-                .padding(.horizontal, 16)
-                .frame(height: 44)
-                .sarahLiquidGlass(
-                    cornerRadius: 22,
-                    tint: viewModel.activeAgent.themeColor,
-                    intensity: 0.12
-                )
-            }
-            .buttonStyle(PlainButtonStyle())
+            viewButton("Chat", showsOffice: false)
+            viewButton("Vision A", showsOffice: true)
 
             Spacer(minLength: 4)
 
-            // L'accès aux réglages reste dans le menu latéral.
-            // Espace invisible pour garder le sélecteur d'agents centré.
-            Color.clear
-                .frame(width: 44, height: 44)
-                .accessibilityHidden(true)
+            glassCircleButton(systemName: "ellipsis") {
+                keyboard.dismiss()
+                isShowingActionSheet = true
+            }
+            .accessibilityLabel("Outils")
         }
+    }
+
+    private func viewButton(_ title: String, showsOffice: Bool) -> some View {
+        let isSelected = showsVisionA == showsOffice
+        return Button {
+            showsVisionA = showsOffice
+        } label: {
+            Text(title)
+                .font(.system(size: 16, weight: .semibold, design: .rounded))
+                .foregroundColor(.white.opacity(isSelected ? 1 : 0.7))
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .sarahLiquidGlass(
+                    cornerRadius: 22,
+                    tint: viewModel.activeAgent.themeColor,
+                    intensity: isSelected ? 0.22 : 0.06
+                )
+        }
+        .buttonStyle(PlainButtonStyle())
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private func glassCircleButton(

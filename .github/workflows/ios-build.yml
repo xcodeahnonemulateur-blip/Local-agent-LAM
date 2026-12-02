@@ -17,7 +17,7 @@ on:
         options: ['no', 'yes']
         default: 'no'
   push:
-    branches: [main, work/sarah-final-ui-audit-20261019]
+    branches: [main, work/sarah-final-ui-audit-20261019, vision-a-native-integration]
     paths:
       - 'SarahIA/**'
       - '.github/workflows/ios-build.yml'
@@ -212,8 +212,15 @@ jobs:
             build 2>&1 | tee "$GITHUB_WORKSPACE/xcodebuild.log"
           grep -q '\*\* BUILD SUCCEEDED \*\*' "$GITHUB_WORKSPACE/xcodebuild.log"
 
+      - name: Show Vision A compiler diagnostics
+        if: failure() && github.ref == 'refs/heads/vision-a-native-integration'
+        run: |
+          if [ -f xcodebuild.log ]; then
+            grep -E 'error:|fatal error' xcodebuild.log | head -80 || true
+          fi
+
       - name: Summarize compiler errors
-        if: failure()
+        if: failure() && github.ref != 'refs/heads/vision-a-native-integration'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -232,6 +239,7 @@ jobs:
           head -60 build-errors.txt
 
       - name: Bundle local AI frameworks, Whisper and licenses
+        if: github.ref != 'refs/heads/vision-a-native-integration'
         run: |
           set -euo pipefail
           APP_PATH=$(find "$GITHUB_WORKSPACE/DerivedData" -name 'SarahIA.app' -type d | head -n 1)
@@ -264,6 +272,7 @@ jobs:
           du -sh "$APP_PATH/WhisperModels"
 
       - name: Package IPA
+        if: github.ref != 'refs/heads/vision-a-native-integration'
         run: |
           set -eo pipefail
           APP_PATH=$(find "$GITHUB_WORKSPACE/DerivedData" -name 'SarahIA.app' -type d | head -n 1)
@@ -291,12 +300,14 @@ jobs:
           ls -lh "$GITHUB_WORKSPACE/dist/SarahIA.ipa"
 
       - name: Explain distribution signing
+        if: github.ref != 'refs/heads/vision-a-native-integration'
         run: |
           echo "IPA de test : signature ad hoc. Pour l'installer, resigner les 2 apps iPhone et Watch avec les profils Apple Developer adequats."
           echo "Pas de certificat ni de profil Apple ecrit en clair dans le depot."
           echo "Les journaux sont disponibles dans GitHub Actions ; aucun artefact n'est uploade (quota sature)."
 
       - name: Verify IPA includes Whisper and no chat weights
+        if: github.ref != 'refs/heads/vision-a-native-integration'
         run: |
           set -euo pipefail
           IPA="$GITHUB_WORKSPACE/dist/SarahIA.ipa"

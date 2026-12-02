@@ -297,6 +297,9 @@ public final class ChatViewModel: ObservableObject {
         voiceManager.stop()
         AIProgressiveScheduler.shared.cancelAllTasks()
         let newSessionId = UUID()
+        textRequestID = nil
+        visionARoute = nil
+        isTyping = false
         currentConversationId = newSessionId
         messages = []
         inputText = ""
@@ -316,6 +319,9 @@ public final class ChatViewModel: ObservableObject {
         haptics.buttonTap()
         voiceManager.stop()
         AIProgressiveScheduler.shared.cancelAllTasks()
+        textRequestID = nil
+        visionARoute = nil
+        isTyping = false
         currentConversationId = conv.id
         messages = conv.messages
         appMode = .text
@@ -711,10 +717,17 @@ public final class ChatViewModel: ObservableObject {
         }
     }
     
+    struct VisionARoute {
+        let conversationID: UUID?
+        let agent: AgentType
+    }
+
+    @Published private(set) var visionARoute: VisionARoute?
     private var textRequestID: UUID?
 
     public func cancelCurrentGeneration() {
         textRequestID = nil
+        visionARoute = nil
         haptics.buttonTap()
         isTyping = false
         voiceStatus = .idle
@@ -772,7 +785,7 @@ public final class ChatViewModel: ObservableObject {
             let guidance = isRefinement
                 ? "💻 **Raphaël** — On reprend ta maquette. Je vais te poser quelques questions pour préparer une version améliorée."
                 : "💻 **Raphaël** — Parfait. Je vais te poser quelques questions rapides, puis je génère le site à partir de tes réponses. Aucun site par défaut ne sera utilisé."
-            appendMessage(Message(content: guidance, isFromUser: false))
+            appendMessage(Message(content: guidance, isFromUser: false, agentID: AgentType.esther.rawValue))
             voiceStatus = .idle
             isTyping = false
             isShowingWebsiteBuilder = true
@@ -787,14 +800,24 @@ public final class ChatViewModel: ObservableObject {
         let responseConversationID = currentConversationId
         let requestID = UUID()
         textRequestID = requestID
+        visionARoute = nil
         DispatchQueue.main.asyncAfter(deadline: .now() + 120) { [weak self] in
             guard let self, self.textRequestID == requestID, self.currentConversationId == responseConversationID else { return }
             self.textRequestID = nil
+            self.visionARoute = nil
             self.isTyping = false
             self.voiceStatus = .idle
             self.appendMessage(Message(content: "La réponse a pris trop de temps. Vérifie que Sarah Engine est installé et réessaie.", isFromUser: false))
         }
-        multiAgentCoordinator.routeAndProcess(query: text, currentAgent: currentSelectedAgent) { [weak self] response in
+        multiAgentCoordinator.routeAndProcess(
+            query: text,
+            currentAgent: currentSelectedAgent,
+            onRouted: { [weak self] agent in
+                guard let self, self.textRequestID == requestID,
+                      self.currentConversationId == responseConversationID else { return }
+                self.visionARoute = VisionARoute(conversationID: responseConversationID, agent: agent)
+            }
+        ) { [weak self] response in
             guard let self = self else { return }
             
             DispatchQueue.main.async {
@@ -802,6 +825,7 @@ public final class ChatViewModel: ObservableObject {
                 // dans un nouveau chat après un redémarrage, un archivage ou un changement de fil.
                 guard self.currentConversationId == responseConversationID, self.textRequestID == requestID else { return }
                 self.textRequestID = nil
+                self.visionARoute = nil
                 // Basculer l'agent actif selon la décision de routage / passation de main
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
                     self.activeAgent = response.agent
@@ -819,7 +843,7 @@ public final class ChatViewModel: ObservableObject {
                 if response.openStudio, response.generatedCode != nil {
                     responseContent += "\n\n🧩 La prévisualisation est prête. Ouvrir le Studio"
                 }
-                let aiMessage = Message(content: responseContent, isFromUser: false, placeCard: response.placeCard)
+                let aiMessage = Message(content: responseContent, isFromUser: false, placeCard: response.placeCard, agentID: response.agent.rawValue)
                 self.appendMessage(aiMessage)
                 // En conversation vocale, l'utilisateur doit VOIR la petite
                 // carte MapKit sans chercher derrière le grand écran vocal.

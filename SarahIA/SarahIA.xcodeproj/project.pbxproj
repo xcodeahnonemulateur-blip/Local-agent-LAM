@@ -30,6 +30,8 @@
 		A1B2C3D40001000100000020 /* ModelDownloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000020 /* ModelDownloader.swift */; };
 		A1B2C3D40001000100000021 /* NetworkMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000021 /* NetworkMonitor.swift */; };
 		A1B2C3D40001000100000022 /* LocalVisionEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000022 /* LocalVisionEngine.swift */; };
+		FA01A1000000000000000003 /* VisionAOfficeScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA01A1000000000000000103 /* VisionAOfficeScene.swift */; };
+		FA01A1000000000000000002 /* VisionAOfficeLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA01A1000000000000000102 /* VisionAOfficeLayout.swift */; };
 		A1B2C3D40001000100000023 /* SemanticMemoryIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000023 /* SemanticMemoryIndex.swift */; };
 		A1B2C3D40001000100000024 /* DeviceController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000024 /* DeviceController.swift */; };
 		A1B2C3D40001000100000026 /* LocalScriptSandbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000026 /* LocalScriptSandbox.swift */; };
@@ -38,6 +40,7 @@
 		A1B2C3D40001000100000029 /* BackTapGestureDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000029 /* BackTapGestureDetector.swift */; };
 		A1B2C3D40001000100000030 /* SidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000030 /* SidebarView.swift */; };
 		A1B2C3D40001000100000031 /* ChatScreenView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000031 /* ChatScreenView.swift */; };
+		FA01A1000000000000000001 /* VisionAOfficeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA01A1000000000000000101 /* VisionAOfficeView.swift */; };
 		A1B2C3D40001000100000032 /* Conversation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000032 /* Conversation.swift */; };
 		A1B2C3D40001000100000034 /* AppleSpeechRecognizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000034 /* AppleSpeechRecognizer.swift */; };
 		A1B2C3D40001000100000035 /* AudioSessionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000035 /* AudioSessionManager.swift */; };
@@ -141,6 +144,8 @@ D1000000000000000000000D /* PBXContainerItemProxy */ = {isa = PBXContainerItemPr
 		A1B2C3D40002000100000020 /* ModelDownloader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelDownloader.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000021 /* NetworkMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkMonitor.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000022 /* LocalVisionEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalVisionEngine.swift; sourceTree = "<group>"; };
+		FA01A1000000000000000103 /* VisionAOfficeScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisionAOfficeScene.swift; sourceTree = "<group>"; };
+		FA01A1000000000000000102 /* VisionAOfficeLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisionAOfficeLayout.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000023 /* SemanticMemoryIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SemanticMemoryIndex.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000024 /* DeviceController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceController.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000026 /* LocalScriptSandbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalScriptSandbox.swift; sourceTree = "<group>"; };
@@ -149,6 +154,7 @@ D1000000000000000000000D /* PBXContainerItemProxy */ = {isa = PBXContainerItemPr
 		A1B2C3D40002000100000029 /* BackTapGestureDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackTapGestureDetector.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000030 /* SidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarView.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000031 /* ChatScreenView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatScreenView.swift; sourceTree = "<group>"; };
+		FA01A1000000000000000101 /* VisionAOfficeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisionAOfficeView.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000032 /* Conversation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Conversation.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000034 /* AppleSpeechRecognizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleSpeechRecognizer.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000035 /* AudioSessionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSessionManager.swift; sourceTree = "<group>"; };
@@ -293,6 +299,8 @@ D10000000000000000000007 /* SarahiaWatch */,
 				A1B2C3D40002000100000020 /* ModelDownloader.swift */,
 				A1B2C3D40002000100000021 /* NetworkMonitor.swift */,
 				A1B2C3D40002000100000022 /* LocalVisionEngine.swift */,
+				FA01A1000000000000000103 /* VisionAOfficeScene.swift */,
+				FA01A1000000000000000102 /* VisionAOfficeLayout.swift */,
 				A1B2C3D40002000100000023 /* SemanticMemoryIndex.swift */,
 				A1B2C3D40002000100000024 /* DeviceController.swift */,
 				A1B2C3D40002000100000026 /* LocalScriptSandbox.swift */,
@@ -353,6 +361,7 @@ D10000000000000000000006 /* SarahWatchBridge.swift */,
 				A1B2C3D40002000100000019 /* SettingsView.swift */,
 				A1B2C3D40002000100000030 /* SidebarView.swift */,
 				A1B2C3D40002000100000031 /* ChatScreenView.swift */,
+				FA01A1000000000000000101 /* VisionAOfficeView.swift */,
 				A1B2C3D40002000100000037 /* MessageList.swift */,
 				A1B2C3D40002000100000038 /* MessageBar.swift */,
 				A1B2C3D40002000100000060 /* YouTubePlayerViewController.swift */,
@@ -497,6 +506,8 @@ D1000000000000000000000A /* Sources Watch */ = {isa = PBXSourcesBuildPhase; buil
 				A1B2C3D40001000100000020 /* ModelDownloader.swift in Sources */,
 				A1B2C3D40001000100000021 /* NetworkMonitor.swift in Sources */,
 				A1B2C3D40001000100000022 /* LocalVisionEngine.swift in Sources */,
+				FA01A1000000000000000003 /* VisionAOfficeScene.swift in Sources */,
+				FA01A1000000000000000002 /* VisionAOfficeLayout.swift in Sources */,
 				A1B2C3D40001000100000023 /* SemanticMemoryIndex.swift in Sources */,
 				A1B2C3D40001000100000024 /* DeviceController.swift in Sources */,
 				A1B2C3D40001000100000026 /* LocalScriptSandbox.swift in Sources */,
@@ -505,6 +516,7 @@ D1000000000000000000000A /* Sources Watch */ = {isa = PBXSourcesBuildPhase; buil
 				A1B2C3D40001000100000029 /* BackTapGestureDetector.swift in Sources */,
 				A1B2C3D40001000100000030 /* SidebarView.swift in Sources */,
 				A1B2C3D40001000100000031 /* ChatScreenView.swift in Sources */,
+				FA01A1000000000000000001 /* VisionAOfficeView.swift in Sources */,
 				A1B2C3D40001000100000032 /* Conversation.swift in Sources */,
 				A1B2C3D40001000100000034 /* AppleSpeechRecognizer.swift in Sources */,
 				A1B2C3D40001000100000035 /* AudioSessionManager.swift in Sources */,
