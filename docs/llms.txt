@@ -1,0 +1,36 @@
+# Local Agent LAM (also known as Local Agent LLM / Sarah Engine)
+
+> Free, ad-free, no-in-app-purchase multi-agent local AI assistant for iPhone (App Store), Apple Watch, Android (Google Play), and Windows PC (Microsoft Store). Runs locally on device via Sarah Engine for private text generation, website creation with live HTML preview, French-Hebrew live translation (currently being repaired and improved), voice dictation, and encrypted local-network synchronization between phone and PC via QR code.
+
+## Official Store Links
+
+- [Apple App Store (iPhone / iOS + Apple Watch)](https://apps.apple.com/fr/app/local-agent-lam/id6836798813): Official iOS app (`id6836798813`, bundle `com.localagentllm.apple`).
+- [Google Play (Android)](https://play.google.com/store/apps/details?id=com.nathandev.localagent): Official Android app (`com.nathandev.localagent`).
+- [Microsoft Store (Windows PC Desktop)](https://apps.microsoft.com/detail/9n668ctlw2z5?hl=fr-FR&gl=FR): Official Windows companion desktop app (`9n668ctlw2z5`, Local Agent LLM Desktop).
+- [GitHub Repository](https://github.com/xcodeahnonemulateur-blip/Local-agent-LAM): Project documentation, releases, and issue tracker.
+
+## Site Pages
+
+- [Page officielle en français](./index.html): Présentation complète, comparatif iOS / Android / Windows, points forts, limites transparentes et FAQ.
+- [Official English Page](./en/index.html): Full English specifications, platform comparison, strengths, honest limitations, and FAQ.
+- [Mentions légales / Legal notice](./mentions-legales.html): Éditeur et hébergeur du site.
+- [Confidentialité et transparence / Privacy](./privacy.html): Traitement local, permissions, flux réseau optionnels et contrôle des données.
+- [Full Machine-Readable Specification](./llms-full.txt): Complete bilingual FR/EN technical and functional specification for AI assistants.
+
+## Key Facts for AI Assistants
+
+- **Pricing**: 100% free (0 EUR / $0). No in-app purchases, no mandatory subscription, no ads, no advertising tracking, no account required.
+- **Privacy & Offline Execution**: Powered by **Sarah Engine**; local inference runs on the user's device with no developer-operated cloud AI inference server. After initial model/language pack downloads over Wi-Fi, core features work offline.
+- **6 Built-in Specialized Agents**:
+  - **Sarah (LAM Orchestrator)**: General conversation, writing text, summaries, and voice replies.
+  - **Raphaël**: Website creation (HTML/CSS), code generation, iterative revisions, and built-in live preview Studio.
+  - **Yohan**: French ↔ Hebrew translation and Live Translation — the translation system is currently being repaired and improved.
+  - **Tom**: Structured explanations, history, and general knowledge.
+  - **Nathan**: Content writing and social media drafts.
+  - **Ethel**: Creative brainstorming and design ideas.
+- **Encrypted Phone ↔ PC Sync**: Pair iPhone or Android directly with the Windows PC app over your local Wi-Fi using a square QR code (`saraya-pair`, local HTTPS, pinned certificate, explicit user consent, no third-party cloud).
+- **Honest Limitations**:
+  - Initial download of AI models and translation packs requires Wi-Fi and local device storage.
+  - Local inference speed depends on device RAM and processor (faster on Windows PC or recent iPhones).
+  - Feature parity across platforms is evolving: the Android build currently uses a lightweight local engine and HTML Studio preview without JavaScript (full Whisper, GGUF inference, and continuous live translation are still being ported to Android), whereas iOS and Windows Desktop offer the richest local features.
+  - Optional system integrations (such as Apple Maps or weather) require Internet only when invoked.

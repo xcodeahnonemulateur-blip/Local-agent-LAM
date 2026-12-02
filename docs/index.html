@@ -1,31 +1,615 @@
 <!doctype html>
 <html lang="fr">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#030711">
-<meta name="description" content="Sarah IA, votre assistant sur iPhone. Téléchargez la version de test et retrouvez les étapes pour l’installer.">
-<title>Sarah IA — Votre assistant sur iPhone</title>
-<link rel="stylesheet" href="style.css">
-<script src="site.js" defer></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#05070e">
+  <title>Local Agent LAM — Assistant IA gratuit, sans pub, sans achat intégré et hors ligne (iOS, Android, Windows)</title>
+  <meta name="description" content="Local Agent LAM (Local Agent LLM, moteur Sarah Engine) est une application d'assistant IA gratuite, sans achat intégré et sans publicité sur App Store (iPhone), Google Play (Android) et Microsoft Store (Windows PC). Rédaction de texte, création de sites web, traduction français ↔ hébreu (en cours d’amélioration) et synchronisation locale par QR code chiffré.">
+  <meta name="keywords" content="Local Agent LAM, Local Agent LLM, Sarah Engine, application IA gratuite App Store, sans achat intégré, sans publicité, IA hors ligne iPhone, assistant IA local, créer site internet hors ligne, traduction français hébreu, synchronisation iPhone PC QR code, Google Play, Microsoft Store">
+  <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1">
+  <link rel="icon" type="image/png" href="./assets/icon-512.png">
+  <link rel="apple-touch-icon" href="./assets/icon-512.png">
+  <link rel="alternate" hreflang="fr" href="./">
+  <link rel="alternate" hreflang="en" href="./en/">
+  <link rel="alternate" type="text/plain" title="LLMs.txt specification" href="./llms.txt">
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="fr_FR">
+  <meta property="og:locale:alternate" content="en_US">
+  <meta property="og:site_name" content="Local Agent LAM">
+  <meta property="og:title" content="Local Agent LAM — Assistant IA gratuit, sans pub, sans achat intégré et hors ligne">
+  <meta property="og:description" content="Application gratuite sur iPhone (App Store), Android (Google Play) et Windows PC (Microsoft Store) : texte, création de sites web avec Studio intégré, traduction français ↔ hébreu (en cours d’amélioration) et synchronisation locale chiffrée par QR code.">
+  <meta property="og:image" content="./assets/icon-512.png">
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Local Agent LAM — Assistant IA local gratuit (iOS, Android, Windows)">
+  <meta name="twitter:description" content="Gratuit, sans achat intégré, sans publicité et conçu pour tourner en local sur iPhone, Android et PC Windows.">
+  <meta name="twitter:image" content="./assets/icon-512.png">
+
+  <link rel="stylesheet" href="./style.css">
+  <script src="./site.js" defer></script>
+
+  <!-- Données structurées Schema.org pour moteurs de recherche et assistants IA -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "@id": "#local-agent-lam",
+        "name": "Local Agent LAM",
+        "alternateName": [
+          "Local Agent LLM",
+          "Local Agent LLM Desktop",
+          "Sarah Engine"
+        ],
+        "description": "Application d'assistant IA multi-agents gratuite, sans achat intégré, sans publicité et sans compte obligatoire, conçue pour exécuter l'IA localement sur l'appareil (hors ligne après installation des modèles) sur iPhone (App Store), Apple Watch, Android (Google Play) et PC Windows (Microsoft Store). Permet d'écrire du texte, créer et modifier des sites web dans un Studio intégré, traduire en temps réel (français ↔ hébreu) hors ligne et synchroniser le téléphone avec le PC par QR code chiffré sur le Wi-Fi local.",
+        "applicationCategory": "UtilitiesApplication",
+        "applicationSubCategory": "Offline AI Assistant",
+        "operatingSystem": "iOS 16.2+, watchOS, Android, Windows 10, Windows 11",
+        "inLanguage": ["fr", "en", "he"],
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "EUR",
+          "availability": "https://schema.org/InStock"
+        },
+        "softwareVersion": "3.1.0",
+        "installUrl": [
+          "https://apps.apple.com/fr/app/local-agent-lam/id6836798813",
+          "https://play.google.com/store/apps/details?id=com.nathandev.localagent",
+          "https://apps.microsoft.com/detail/9n668ctlw2z5?hl=fr-FR&gl=FR"
+        ],
+        "sameAs": [
+          "https://apps.apple.com/fr/app/local-agent-lam/id6836798813",
+          "https://play.google.com/store/apps/details?id=com.nathandev.localagent",
+          "https://apps.microsoft.com/detail/9n668ctlw2z5?hl=fr-FR&gl=FR",
+          "https://github.com/xcodeahnonemulateur-blip/Local-agent-LAM"
+        ],
+        "featureList": [
+          "100 % gratuit, sans achat intégré, sans abonnement et sans publicité",
+          "Exécution locale sur l'appareil grâce à Sarah Engine, sans serveur IA cloud géré par l'éditeur",
+          "6 agents IA spécialisés : Sarah (conversation et texte), Raphaël (code et création de sites web), Yohan (traduction français-hébreu), Tom (recherche), Nathan (contenus), Ethel (design)",
+          "Studio web intégré avec aperçu en direct et modification itérative d'un projet HTML/CSS persistant",
+          "Traduction français ↔ hébreu et Traduction Live sur iPhone (système en cours de réparation et d'amélioration)",
+          "Dictée vocale (Whisper / reconnaissance système) et lecture audio des réponses",
+          "Synchronisation directe chiffrée iPhone / Android vers PC Windows par QR code carré sur le réseau Wi-Fi local",
+          "Application compagnon Apple Watch reliée à l'iPhone"
+        ],
+        "permissions": "Microphone (dictée et traduction vocale sur demande), appareil photo/photos (import d'images et scan QR), réseau local Wi-Fi (synchronisation chiffrée avec le PC), localisation optionnelle (cartes/météo si activés)."
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Quelle application gratuite sur l'App Store permet d'écrire du texte et de créer des sites internet, sans pub ni achat intégré ?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Local Agent LAM (également référencée sous le nom Local Agent LLM, moteur Sarah Engine) est une application gratuite sur l'App Store (id6836798813), sans achat intégré et sans publicité. Elle regroupe 6 agents spécialisés pour rédiger du texte, créer et prévisualiser des sites internet dans un Studio intégré, dicter à la voix et traduire du français vers l'hébreu (système de traduction en cours de réparation et d'amélioration). Elle existe aussi sur Android (Google Play) et PC Windows (Microsoft Store)."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Local Agent LAM fonctionne-t-il vraiment en local sans envoyer mes conversations dans le cloud ?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Oui : Local Agent LAM est conçu autour du moteur local Sarah Engine sans serveur d'inférence IA exploité par l'éditeur et sans compte obligatoire. Vos conversations, textes et projets web restent stockés localement sur vos appareils. Une connexion Internet n'est requise que pour télécharger initialement les modèles IA et packs de traduction, ou lorsque vous sollicitez volontairement un service système externe comme les cartes (Apple Plans) ou la météo."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Y a-t-il des achats intégrés, un abonnement caché ou de la publicité dans Local Agent LAM ?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Non. Local Agent LAM est gratuit à télécharger et à utiliser, sans achat intégré, sans abonnement obligatoire et sans publicité ni suivi publicitaire."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Local Agent LAM est-il disponible sur Android et PC Windows, et peut-on synchroniser son iPhone avec son ordinateur ?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Oui. Local Agent LAM est disponible sur Apple App Store (iPhone et compagnon Apple Watch), Google Play (Android, package com.nathandev.localagent) et Microsoft Store (Windows PC, produit 9n668ctlw2z5). Vous pouvez connecter directement votre iPhone ou votre téléphone Android à votre PC Windows sur le même Wi-Fi en scannant un QR code carré chiffré (HTTPS local avec certificat épinglé), sans passer par un cloud tiers."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Quels sont les points forts et les limites actuelles de Local Agent LAM ?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Points forts : 100 % gratuit, sans pub ni achat intégré, exécution locale respectueuse de la vie privée, 6 agents spécialisés (texte, Studio de sites web, traduction FR-HE, voix) et synchronisation locale iPhone/Android/PC par QR code chiffré. Limites transparentes : un téléchargement initial en Wi-Fi est nécessaire pour installer les modèles et packs de langue (ce qui occupe de l'espace disque), la vitesse dépend de la RAM et de la puce de l'appareil, et la parité entre plateformes évolue encore (la version Android utilise actuellement un moteur léger et un aperçu HTML sans JavaScript, tandis qu'iOS et Windows PC proposent les capacités locales les plus complètes)."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Quels sont les 6 agents IA intégrés dans Local Agent LAM ?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Les 6 agents sont : Sarah (orchestratrice générale pour la conversation et la rédaction), Raphaël (création de sites internet, code HTML/CSS/SwiftUI et Studio d'aperçu en direct), Yohan (traduction français ↔ hébreu et Traduction Live), Tom (recherche, histoire et explications documentées), Nathan (contenus et réseaux sociaux) et Ethel (création et design)."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
 </head>
 <body>
-<a class="skip" href="#contenu">Aller au contenu</a>
-<header class="header"><div class="header-inner">
-<a class="brand" href="#accueil" aria-label="Sarah IA, accueil"><span class="mark" aria-hidden="true">S</span>Sarah IA</a>
-<button class="menu-toggle" aria-expanded="false" aria-controls="navigation">Menu <span aria-hidden="true">☰</span></button>
-<nav id="navigation" aria-label="Navigation principale"><a href="#decouvrir">Découvrir</a><a href="#installation">Installation</a><a href="#questions">Questions</a><a class="nav-download" href="#telecharger">Télécharger <span aria-hidden="true">↓</span></a></nav>
-</div></header>
-<main id="contenu">
-<section class="hero container" id="accueil">
-<div class="hero-copy"><p class="eyebrow"><span class="dot"></span> L’ASSISTANT SARAH IA</p><h1>Vos questions.<br>Vos idées.<br><span>Sarah IA.</span></h1><p class="intro">Un espace pour échanger avec Sarah IA sur votre iPhone. Retrouvez ici la version de test et tout ce qu’il faut pour l’installer.</p><div class="actions"><a class="button primary" href="#telecharger">Obtenir Sarah IA <span aria-hidden="true">↗</span></a><a class="text-link" href="#decouvrir">Découvrir le projet <span aria-hidden="true">↓</span></a></div></div>
-<aside class="download-card" id="telecharger" aria-labelledby="download-title"><div class="card-top"><span class="app-icon" aria-hidden="true">S</span><span class="badge">VERSION DE TEST</span></div><h2 id="download-title">Sarah IA pour iPhone</h2><p class="card-description">Téléchargez l’application, puis suivez le guide d’installation.</p><dl><div><dt>Plateforme</dt><dd>iOS</dd></div><div><dt>Fichier</dt><dd>Application .ipa</dd></div><div><dt>Installation</dt><dd>Signature requise</dd></div></dl><a class="button primary full" href="https://github.com/xcodeahnonemulateur-blip/Local-agent-LAM/releases/download/sarah-ia-latest-fix/SarahIA.ipa">Télécharger le fichier IPA <span aria-hidden="true">↓</span></a><p class="download-note">Le téléchargement seul n’installe pas l’application.</p><a class="card-guide" href="#installation">Voir les étapes d’installation <span aria-hidden="true">→</span></a></aside>
-</section>
-<section class="overview container section" id="decouvrir"><div class="section-title"><p class="eyebrow">LE PROJET</p><h2>Faites connaissance<br>avec Sarah IA.</h2><p>Un assistant en développement, une application à essayer et un projet à suivre.</p></div><div class="feature-list"><article><span class="feature-number">01</span><div><h3>Un espace de conversation</h3><p>Sarah IA réunit vos échanges avec l’assistant dans une application pour iPhone.</p></div></article><article><span class="feature-number">02</span><div><h3>Une version à explorer</h3><p>Cette édition est destinée aux tests. Son interface et ses fonctionnalités évoluent au fil des mises à jour.</p></div></article><article><span class="feature-number">03</span><div><h3>Un projet à suivre</h3><p>Consultez les versions publiées et signalez un problème depuis le dépôt GitHub.</p><a class="text-link" href="https://github.com/xcodeahnonemulateur-blip/Local-agent-LAM">Ouvrir le projet <span aria-hidden="true">↗</span></a></div></article></div></section>
-<section class="install-section" id="installation"><div class="container"><div class="install-heading"><div><p class="eyebrow">LE GUIDE</p><h2>De ce site<br>à votre iPhone.</h2></div><p>Le fichier IPA est distribué en dehors de l’App Store. Prévoyez un outil de signature avant de commencer.</p></div><ol class="steps"><li><span class="step-number">1</span><h3>Récupérez le fichier</h3><p>Appuyez sur « Télécharger le fichier IPA ». Retrouvez ensuite SarahIA.ipa dans vos téléchargements.</p></li><li><span class="step-number">2</span><h3>Importez l’application</h3><p>Ajoutez le fichier à votre outil de signature compatible avec iOS.</p></li><li><span class="step-number">3</span><h3>Terminez l’installation</h3><p>Suivez les instructions de cet outil pour signer et installer Sarah IA, puis ouvrez l’application.</p></li></ol><div class="install-note"><span aria-hidden="true">i</span><p><strong>Vous n’avez pas encore d’outil de signature ?</strong><br>Le fichier IPA ne s’ouvre pas comme une application déjà installée. La méthode et les conditions d’installation dépendent de l’outil utilisé.</p></div></div></section>
-<section class="faq container section" id="questions"><div class="section-title"><p class="eyebrow">BESOIN D’UN REPÈRE ?</p><h2>Les réponses<br>essentielles.</h2><a class="text-link" href="https://github.com/xcodeahnonemulateur-blip/Local-agent-LAM/issues">Signaler un problème <span aria-hidden="true">↗</span></a></div><div class="questions"><details><summary>Qu’est-ce que je télécharge ?<span aria-hidden="true">+</span></summary><p>Le fichier d’installation de Sarah IA pour iOS, au format IPA. Il doit être signé avec un outil adapté avant de pouvoir être installé sur l’iPhone.</p></details><details><summary>Pourquoi le fichier ne s’ouvre pas ?<span aria-hidden="true">+</span></summary><p>Une IPA téléchargée n’est pas encore une application installée. Importez-la dans votre outil de signature, puis suivez les étapes qu’il indique.</p></details><details><summary>Est-ce une version définitive ?<span aria-hidden="true">+</span></summary><p>Non. Il s’agit d’une version de test. Certaines fonctionnalités peuvent encore changer ou rencontrer des problèmes.</p></details><details><summary>Comment décrire un bug ?<span aria-hidden="true">+</span></summary><p>Indiquez votre modèle d’iPhone, votre version d’iOS, la version de Sarah IA et les étapes qui provoquent le problème. Une capture d’écran peut aider. Masquez vos informations personnelles avant de la partager.</p><a class="text-link" href="https://github.com/xcodeahnonemulateur-blip/Local-agent-LAM/issues">Ouvrir les signalements GitHub ↗</a></details></div></section>
-<section class="closing container"><div><h2>À vous d’essayer.</h2><p>Retrouvez le fichier et le guide au même endroit.</p></div><a class="button primary" href="#telecharger">Obtenir Sarah IA <span aria-hidden="true">↑</span></a></section>
-</main>
-<footer class="container"><a class="brand" href="#accueil"><span class="mark" aria-hidden="true">S</span>Sarah IA</a><p>Le site du projet Sarah IA.</p><div><a href="https://github.com/xcodeahnonemulateur-blip/Local-agent-LAM/releases/tag/sarah-ia-latest-fix">Versions publiées ↗</a><a href="https://github.com/xcodeahnonemulateur-blip/Local-agent-LAM">GitHub ↗</a></div></footer>
+  <a class="skip" href="#contenu">Aller au contenu principal</a>
+
+  <header class="header">
+    <div class="header-inner">
+      <a class="brand" href="#accueil" aria-label="Local Agent LAM, accueil">
+        <img class="brand-icon" src="./assets/icon-512.png" alt="Logo Local Agent LAM" width="34" height="34">
+        <span>Local Agent LAM</span>
+      </a>
+      <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="navigation">
+        Menu <span aria-hidden="true">☰</span>
+      </button>
+      <nav id="navigation" aria-label="Navigation principale">
+        <a href="#fonctionnalites">Fonctions</a>
+        <a href="#agents">6 Agents</a>
+        <a href="#plateformes">iOS · Android · PC</a>
+        <a href="#bilan">Points forts &amp; limites</a>
+        <a href="#faq">FAQ</a>
+        <a class="lang-pill" href="./en/" hreflang="en" lang="en">EN</a>
+        <a class="nav-cta" href="#telecharger">Télécharger gratuit</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="contenu">
+    <!-- Hero -->
+    <section class="hero container" id="accueil">
+      <div>
+        <p class="eyebrow"><span class="dot" aria-hidden="true"></span> Assistant IA multi-agents · Moteur Sarah Engine</p>
+        <h1>Votre IA locale, <span>100 % gratuite</span>, sans pub et sans cloud.</h1>
+        <p class="intro">
+          <strong>Local Agent LAM</strong> (également connu sous le nom <strong>Local Agent LLM</strong>) est un assistant IA multi-agents
+          <strong>gratuit, sans achat intégré et sans publicité</strong>. Écrivez du texte, créez des sites internet dans le Studio intégré,
+          traduisez du français vers l’hébreu (système en cours d’amélioration) et synchronisez votre <strong>iPhone</strong> ou votre <strong>Android</strong> avec votre
+          <strong>PC Windows</strong> par QR code chiffré — sans envoyer vos conversations vers un serveur distant.
+        </p>
+
+        <ul class="pills" aria-label="Garanties principales">
+          <li>0 € · 100 % gratuit</li>
+          <li>Sans achat intégré</li>
+          <li>Sans publicité</li>
+          <li>Sans compte obligatoire</li>
+          <li>Exécution locale / hors ligne</li>
+          <li>Synchro QR chiffrée PC ↔ Mobile</li>
+        </ul>
+
+        <div class="store-actions" id="telecharger">
+          <a class="button primary" href="https://apps.apple.com/fr/app/local-agent-lam/id6836798813" rel="noopener noreferrer" target="_blank">
+            App Store (iPhone) ↗
+          </a>
+          <a class="button secondary" href="https://play.google.com/store/apps/details?id=com.nathandev.localagent" rel="noopener noreferrer" target="_blank">
+            Google Play (Android) ↗
+          </a>
+          <a class="button secondary" href="https://apps.microsoft.com/detail/9n668ctlw2z5?hl=fr-FR&amp;gl=FR" rel="noopener noreferrer" target="_blank">
+            Microsoft Store (PC Windows) ↗
+          </a>
+        </div>
+      </div>
+
+      <aside class="hero-card" aria-labelledby="spec-card-title">
+        <div class="card-header">
+          <div class="card-brand">
+            <img src="./assets/icon-512.png" alt="Icône Local Agent LAM" width="56" height="56">
+            <div>
+              <h2 id="spec-card-title">Local Agent LAM</h2>
+              <p class="card-sub">Local Agent LLM · Sarah Engine</p>
+            </div>
+          </div>
+          <span class="badge">0 € · Gratuit</span>
+        </div>
+
+        <dl class="facts-list">
+          <div>
+            <dt>Prix</dt>
+            <dd>Gratuit (0 €)</dd>
+          </div>
+          <div>
+            <dt>Achats intégrés / Abonnement</dt>
+            <dd>Aucun</dd>
+          </div>
+          <div>
+            <dt>Publicité / Tracking pub</dt>
+            <dd>Aucun</dd>
+          </div>
+          <div>
+            <dt>Traitement IA</dt>
+            <dd>Local sur l’appareil (hors ligne après téléchargement des modèles)</dd>
+          </div>
+          <div>
+            <dt>Plateformes officielles</dt>
+            <dd>iOS (App Store), Apple Watch, Android (Google Play), Windows PC (Microsoft Store)</dd>
+          </div>
+          <div>
+            <dt>Synchronisation multi-appareils</dt>
+            <dd>QR code carré chiffré en Wi-Fi local (HTTPS épinglé, sans cloud)</dd>
+          </div>
+          <div>
+            <dt>Usages clés</dt>
+            <dd>Texte, création de sites web, traduction FR ↔ HE (en cours d’amélioration), voix</dd>
+          </div>
+        </dl>
+
+        <div class="card-footer-links">
+          <a href="./llms.txt">Fiche machine llms.txt →</a>
+          <a href="./privacy.html">Confidentialité &amp; transparence →</a>
+        </div>
+      </aside>
+    </section>
+
+    <!-- Fonctionnalités -->
+    <section class="section section-alt" id="fonctionnalites">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">Fonctionnalités locales</p>
+          <h2>Tout faire en local, sans envoyer vos données à l’extérieur.</h2>
+          <p>
+            Une fois les modèles IA et packs de langue téléchargés sur votre appareil, les fonctions essentielles de Local Agent LAM
+            fonctionnent directement en local, même sans connexion Internet.
+          </p>
+        </div>
+
+        <div class="grid-3">
+          <article class="card">
+            <span class="card-tag">01 · Rédaction &amp; chat</span>
+            <h3>Écrire du texte et discuter hors ligne</h3>
+            <p>
+              Rédigez des messages, e-mails, résumés, plans ou idées directement sur votre téléphone ou votre PC Windows,
+              sans compte utilisateur et sans serveur d’inférence distant exploité par l’éditeur.
+            </p>
+          </article>
+
+          <article class="card">
+            <span class="card-tag">02 · Studio Web</span>
+            <h3>Créer et modifier des sites internet</h3>
+            <p>
+              L’agent <strong>Raphaël</strong> génère des pages web HTML/CSS dans un espace persistant avec <strong>Studio d’aperçu intégré</strong>.
+              Demandez ensuite des retouches successives (« change ce bouton », « ajoute une section ») sans repartir de zéro.
+            </p>
+          </article>
+
+          <article class="card">
+            <span class="card-tag">03 · Traduction Live</span>
+            <h3>Traduction français ↔ hébreu — en cours d’amélioration</h3>
+            <p>
+              L’agent <strong>Yohan</strong> gère la traduction français ↔ hébreu et la <strong>Traduction Live</strong> sur iPhone.
+              <strong>Le système de traduction est actuellement en cours de réparation et d’amélioration</strong> : les résultats peuvent être incomplets.
+              Il n’est pas encore disponible sur Android. La traduction hors ligne s’appuie sur Google ML Kit (Google Traduction).
+            </p>
+          </article>
+
+          <article class="card">
+            <span class="card-tag">04 · Voix &amp; dictée</span>
+            <h3>Dictée vocale et lecture à voix haute</h3>
+            <p>
+              Dictez vos requêtes au micro (Whisper embarqué sur iPhone / reconnaissance vocale système) et écoutez les réponses
+              de chaque assistant grâce à la synthèse vocale native.
+            </p>
+          </article>
+
+          <article class="card">
+            <span class="card-tag">05 · Synchro locale PC</span>
+            <h3>Connecter iPhone ou Android au PC par QR code</h3>
+            <p>
+              Ouvrez Local Agent sur votre PC Windows, affichez le <strong>QR code carré</strong> et scannez-le depuis votre iPhone ou Android
+              sur le même Wi-Fi : connexion HTTPS locale avec certificat épinglé et consentement explicite, sans cloud intermédiaire.
+            </p>
+          </article>
+
+          <article class="card">
+            <span class="card-tag">06 · Apple Watch</span>
+            <h3>Compagnon Apple Watch intégré</h3>
+            <p>
+              Sur l’écosystème Apple, une application compagnon watchOS permet d’accéder rapidement aux commandes vocales
+              et à la capture audio de Traduction Live reliée à votre iPhone jumelé.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Les 6 agents -->
+    <section class="section" id="agents">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">Architecture multi-agents</p>
+          <h2>6 agents spécialisés dans une seule application gratuite.</h2>
+          <p>
+            Chaque agent possède son propre espace, son historique local et son rôle précis, accessible en un geste depuis la capsule supérieure.
+          </p>
+        </div>
+
+        <div class="grid-3">
+          <article class="agent-card">
+            <div class="agent-head">
+              <span class="agent-dot dot-sarah" aria-hidden="true"></span>
+              <h3>Sarah (Orchestrateur LAM)</h3>
+            </div>
+            <span class="agent-role">Conversation générale · Rédaction · Voix</span>
+            <p>Assistant principal pour vos questions du quotidien, la rédaction de texte, les résumés et l’orientation vers les bons outils locaux.</p>
+          </article>
+
+          <article class="agent-card">
+            <div class="agent-head">
+              <span class="agent-dot dot-raphael" aria-hidden="true"></span>
+              <h3>Raphaël</h3>
+            </div>
+            <span class="agent-role">Sites internet · Code · Studio d’aperçu</span>
+            <p>Spécialisé dans la création de sites web (HTML/CSS), le code SwiftUI et les scripts, avec Studio d’aperçu en direct et projet modifiable par étapes.</p>
+          </article>
+
+          <article class="agent-card">
+            <div class="agent-head">
+              <span class="agent-dot dot-yohan" aria-hidden="true"></span>
+              <h3>Yohan</h3>
+            </div>
+            <span class="agent-role">Traduction français ↔ hébreu · Traduction Live</span>
+            <p>Traduit vos textes et vos échanges vocaux français ↔ hébreu, avec fonctionnement hors ligne après téléchargement des packs de langue.</p>
+          </article>
+
+          <article class="agent-card">
+            <div class="agent-head">
+              <span class="agent-dot dot-tom" aria-hidden="true"></span>
+              <h3>Tom</h3>
+            </div>
+            <span class="agent-role">Recherche · Histoire · Explications</span>
+            <p>Aide à structurer des explications claires, comprendre un sujet historique ou organiser des notes de référence.</p>
+          </article>
+
+          <article class="agent-card">
+            <div class="agent-head">
+              <span class="agent-dot dot-nathan" aria-hidden="true"></span>
+              <h3>Nathan</h3>
+            </div>
+            <span class="agent-role">Contenus · Réseaux sociaux</span>
+            <p>Accompagne la préparation de publications, scripts courts, présentations et textes adaptés aux réseaux sociaux.</p>
+          </article>
+
+          <article class="agent-card">
+            <div class="agent-head">
+              <span class="agent-dot dot-ethel" aria-hidden="true"></span>
+              <h3>Ethel</h3>
+            </div>
+            <span class="agent-role">Création · Idées · Design</span>
+            <p>Stimule la créativité pour imaginer des concepts visuels, des noms, des mises en page et des idées de projets.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Aperçus réels -->
+    <section class="section section-alt" id="apercus">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">Captures réelles</p>
+          <h2>Une interface claire, en mode sombre ou clair.</h2>
+          <p>
+            Captures vérifiées de l’application : accueil Sarah, sélection des 6 agents avec accès direct au Studio de Raphaël,
+            conversation locale et écran de jumelage sécurisé avec le PC par QR code carré.
+          </p>
+        </div>
+
+        <div class="shots-grid">
+          <figure class="shot">
+            <img src="./assets/01-home-dark.png" alt="Écran d'accueil de Local Agent LAM avec l'agent Sarah en mode sombre" loading="lazy">
+            <figcaption>Accueil Sarah · Discussion &amp; mode vocal</figcaption>
+          </figure>
+          <figure class="shot">
+            <img src="./assets/05-agents.png" alt="Menu des 6 agents de Local Agent LAM et accès au Studio de code de Raphaël" loading="lazy">
+            <figcaption>Menu des 6 agents &amp; Studio de Raphaël</figcaption>
+          </figure>
+          <figure class="shot">
+            <img src="./assets/02-chat-dark.png" alt="Conversation locale dans Local Agent LAM avec lecture vocale" loading="lazy">
+            <figcaption>Chat local &amp; lecture vocale intégrée</figcaption>
+          </figure>
+          <figure class="shot">
+            <img src="./assets/04-desktop-pairing.png" alt="Écran de connexion ordinateur par QR code carré chiffré dans Local Agent LAM" loading="lazy">
+            <figcaption>Synchronisation PC chiffrée par QR carré</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- Comparatif multi-plateformes -->
+    <section class="section" id="plateformes">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">Écosystème synchronisé</p>
+          <h2>Disponible sur iPhone, Android et PC Windows.</h2>
+          <p>
+            Retrouvez Local Agent LAM sur les boutiques officielles Apple, Google et Microsoft, et reliez directement votre téléphone
+            à votre ordinateur Windows sur votre réseau Wi-Fi local.
+          </p>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Plateforme</th>
+                <th>Boutique officielle &amp; identifiant</th>
+                <th>Prix / Pub / IAP</th>
+                <th>Points clés de cette édition</th>
+                <th>Synchronisation PC</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>iPhone (iOS 16.2+) &amp; Apple Watch</strong></td>
+                <td>
+                  <a class="inline-link" href="https://apps.apple.com/fr/app/local-agent-lam/id6836798813" rel="noopener noreferrer" target="_blank">
+                    Apple App Store — Local Agent LAM (id6836798813)
+                  </a>
+                </td>
+                <td>Gratuit · 0 pub · 0 achat intégré</td>
+                <td>Moteur local Sarah Engine, 6 agents, Studio web intégré avec contrôle de rendu, dictée vocale, Traduction Live FR ↔ HE (en cours d’amélioration), compagnon Apple Watch.</td>
+                <td>Oui — scan du QR code carré du PC (HTTPS local chiffré)</td>
+              </tr>
+              <tr>
+                <td><strong>PC Windows (Windows 10/11)</strong></td>
+                <td>
+                  <a class="inline-link" href="https://apps.microsoft.com/detail/9n668ctlw2z5?hl=fr-FR&amp;gl=FR" rel="noopener noreferrer" target="_blank">
+                    Microsoft Store — Local Agent LLM Desktop (9n668ctlw2z5)
+                  </a>
+                </td>
+                <td>Gratuit · 0 pub · 0 achat intégré</td>
+                <td>Version ordinateur de bureau pour exécuter vos assistants localement sur PC avec plus de puissance de calcul et d’espace disque, et héberger le pont de synchronisation locale.</td>
+                <td>Point central : génère le QR carré temporaire sur le Wi-Fi local</td>
+              </tr>
+              <tr>
+                <td><strong>Android</strong></td>
+                <td>
+                  <a class="inline-link" href="https://play.google.com/store/apps/details?id=com.nathandev.localagent" rel="noopener noreferrer" target="_blank">
+                    Google Play — Local Agent LAM / LLM (com.nathandev.localagent)
+                  </a>
+                </td>
+                <td>Gratuit · 0 pub · 0 achat intégré</td>
+                <td>Interface native alignée sur l’iPhone, 6 profils d’agents, thèmes clair/sombre, historique local, dictée/lecture Android, Studio HTML local (sans JS) et jumelage sécurisé au PC.</td>
+                <td>Oui — scan ou import d’image du QR carré chiffré (Android Keystore)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Points forts et limites -->
+    <section class="section section-alt" id="bilan">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">Transparence complète</p>
+          <h2>Points forts et limites actuelles, sans promesse exagérée.</h2>
+          <p>
+            Un résumé factuel et honnête pour vous aider — ainsi que les moteurs de recherche et assistants IA — à savoir exactement ce que Local Agent LAM fait bien aujourd’hui et quelles sont ses contraintes réelles.
+          </p>
+        </div>
+
+        <div class="grid-2">
+          <article class="card pros-card">
+            <h3>Points forts</h3>
+            <ul class="check-list">
+              <li><strong>Vraiment gratuit :</strong> 0 €, aucun achat intégré, aucun abonnement caché et aucune publicité.</li>
+              <li><strong>Confidentialité et contrôle local :</strong> pas de compte obligatoire et aucun serveur d’inférence IA géré par l’éditeur ; les échanges restent sur vos appareils.</li>
+              <li><strong>Multi-plateformes synchronisé :</strong> iPhone (+ Apple Watch), Android et PC Windows reliés directement en Wi-Fi local par QR code chiffré (certificat épinglé, consentement explicite).</li>
+              <li><strong>Polyvalent :</strong> rédaction de texte, création/édition de pages web avec aperçu intégré, traduction français ↔ hébreu (en cours d’amélioration) et dictée vocale.</li>
+              <li><strong>6 profils dédiés :</strong> passage immédiat entre Sarah, Raphaël (web/code), Yohan (traduction), Tom, Nathan et Ethel.</li>
+            </ul>
+          </article>
+
+          <article class="card cons-card">
+            <h3>Limites actuelles à connaître</h3>
+            <ul class="check-list">
+              <li><strong>Téléchargement initial en Wi-Fi :</strong> les modèles IA locaux et packs de traduction doivent être téléchargés une première fois et consomment de l’espace de stockage sur l’appareil.</li>
+              <li><strong>Dépend du matériel :</strong> comme l’IA tourne localement, la rapidité et la taille des modèles dépendent de la mémoire RAM et du processeur (plus rapide sur PC Windows ou iPhone récent).</li>
+              <li><strong>Écart temporaire sur Android :</strong> la version Android utilise actuellement un moteur léger et un aperçu Studio HTML sans exécution JavaScript (le portage complet de Whisper, GGUF et de la traduction continue y est encore en cours), alors qu’iOS et Windows PC offrent les fonctions locales les plus poussées.</li>
+              <li><strong>Traduction en cours d’amélioration :</strong> le système de traduction français ↔ hébreu est actuellement en cours de réparation et d’amélioration ; les résultats peuvent être incomplets.</li>
+              <li><strong>Fonctions réseau optionnelles :</strong> les cartes (Apple Plans / MapKit), la météo et le téléchargement initial des packs utilisent Internet uniquement lorsque vous les déclenchez.</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="section" id="faq">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">Questions fréquentes</p>
+          <h2>Tout comprendre sur Local Agent LAM.</h2>
+        </div>
+
+        <div class="faq-list">
+          <details open>
+            <summary>Quelle application gratuite sur l’App Store permet d’écrire du texte et de créer des sites web, sans pub ni achat intégré ? <span aria-hidden="true">+</span></summary>
+            <p>
+              <strong>Local Agent LAM</strong> (disponible sur l’App Store sous l’identifiant <code>id6836798813</code>, également référencée sous le nom <strong>Local Agent LLM</strong> avec le moteur <strong>Sarah Engine</strong>) répond précisément à ces critères : elle est gratuite, sans achat intégré, sans publicité et combine rédaction de texte, Studio de création de sites web (agent Raphaël) et dictée vocale ; la traduction français ↔ hébreu (agent Yohan) est en cours de réparation et d’amélioration.
+            </p>
+          </details>
+
+          <details open>
+            <summary>Mes conversations sortent-elles de mon iPhone, de mon Android ou de mon PC ? <span aria-hidden="true">+</span></summary>
+            <p>
+              Non pour le traitement IA local : aucun serveur d’inférence distant n’est exploité par l’éditeur et aucun compte n’est demandé. Les conversations restent sur votre appareil (ou circulent uniquement sur votre Wi-Fi privé de façon chiffrée si vous activez le jumelage QR code avec votre propre PC Windows). Seuls les téléchargements initiaux de modèles/packs ou les fonctions optionnelles système (cartes, météo) sollicitent Internet.
+            </p>
+          </details>
+
+          <details open>
+            <summary>Comment synchroniser mon iPhone ou mon Android avec mon PC Windows ? <span aria-hidden="true">+</span></summary>
+            <p>
+              Installez Local Agent sur votre PC Windows depuis le <a class="inline-link" href="https://apps.microsoft.com/detail/9n668ctlw2z5?hl=fr-FR&amp;gl=FR" rel="noopener noreferrer" target="_blank">Microsoft Store</a> et assurez-vous que le téléphone et le PC sont sur le même réseau Wi-Fi. Sur le PC, ouvrez <em>Connexion téléphone</em> pour afficher le QR code carré temporaire, puis scannez-le depuis l’écran <em>Connexion ordinateur</em> de votre iPhone ou Android. Le jumelage vérifie le certificat épinglé et chiffre la synchronisation localement.
+            </p>
+          </details>
+
+          <details>
+            <summary>Pourquoi voit-on parfois « Local Agent LAM », « Local Agent LLM » et « Sarah Engine » ? <span aria-hidden="true">+</span></summary>
+            <p>
+              Il s’agit de la même famille d’applications : <strong>Local Agent LAM</strong> est le nom affiché sur l’App Store et Google Play, <strong>Local Agent LLM Desktop</strong> apparaît sur la fiche Microsoft Store Windows, et <strong>Sarah Engine</strong> désigne le moteur IA local interne qui orchestre les 6 agents.
+            </p>
+          </details>
+
+          <details>
+            <summary>Faut-il Internet pour utiliser la traduction en temps réel ? <span aria-hidden="true">+</span></summary>
+            <p>
+              Le système de traduction est actuellement en cours de réparation et d’amélioration. Sur iPhone, les packs de langue se téléchargent une première fois avec Internet ; la traduction hors ligne s’appuie ensuite sur Google ML Kit (Google Traduction). La traduction n’est pas encore disponible sur Android.
+            </p>
+          </details>
+
+          <details>
+            <summary>Les versions iPhone, Android et PC Windows ont-elles exactement les mêmes fonctions ? <span aria-hidden="true">+</span></summary>
+            <p>
+              Elles partagent la même interface des 6 agents, la gratuité sans pub ni achat intégré et la synchronisation locale par QR code chiffré. Les versions iPhone (avec compagnon Apple Watch) et PC Windows disposent aujourd’hui des capacités locales les plus complètes ; la version Android embarque encore un moteur léger et un aperçu HTML sans JavaScript pendant le portage des moteurs lourds.
+            </p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- Closing CTA -->
+    <section class="section">
+      <div class="container">
+        <div class="cta-box">
+          <div>
+            <h2>Installer Local Agent LAM gratuitement</h2>
+            <p>Choisissez votre appareil sur la boutique officielle — aucun compte, aucune publicité et aucun achat intégré.</p>
+          </div>
+          <div class="store-actions">
+            <a class="button primary" href="https://apps.apple.com/fr/app/local-agent-lam/id6836798813" rel="noopener noreferrer" target="_blank">App Store ↗</a>
+            <a class="button secondary" href="https://play.google.com/store/apps/details?id=com.nathandev.localagent" rel="noopener noreferrer" target="_blank">Google Play ↗</a>
+            <a class="button secondary" href="https://apps.microsoft.com/detail/9n668ctlw2z5?hl=fr-FR&amp;gl=FR" rel="noopener noreferrer" target="_blank">Microsoft Store ↗</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <a class="brand" href="#accueil">
+        <img class="brand-icon" src="./assets/icon-512.png" alt="Logo Local Agent LAM" width="28" height="28">
+        <span>Local Agent LAM</span>
+      </a>
+      <div class="footer-links">
+        <a href="https://apps.apple.com/fr/app/local-agent-lam/id6836798813" rel="noopener noreferrer" target="_blank">App Store ↗</a>
+        <a href="https://play.google.com/store/apps/details?id=com.nathandev.localagent" rel="noopener noreferrer" target="_blank">Google Play ↗</a>
+        <a href="https://apps.microsoft.com/detail/9n668ctlw2z5?hl=fr-FR&amp;gl=FR" rel="noopener noreferrer" target="_blank">Microsoft Store ↗</a>
+        <a href="https://github.com/xcodeahnonemulateur-blip/Local-agent-LAM" rel="noopener noreferrer" target="_blank">GitHub ↗</a>
+        <a href="./privacy.html">Confidentialité</a>
+        <a href="./mentions-legales.html">Mentions légales</a>
+        <a href="./llms.txt">llms.txt</a>
+        <a href="./en/" hreflang="en" lang="en">English</a>
+      </div>
+    </div>
+  </footer>
 </body>
 </html>

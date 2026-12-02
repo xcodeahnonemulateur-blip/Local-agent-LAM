@@ -1,0 +1,44 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://xcodeahnonemulateur-blip.github.io/Local-agent-LAM/</loc>
+    <lastmod>2026-12-02</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://xcodeahnonemulateur-blip.github.io/Local-agent-LAM/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://xcodeahnonemulateur-blip.github.io/Local-agent-LAM/en/"/>
+  </url>
+  <url>
+    <loc>https://xcodeahnonemulateur-blip.github.io/Local-agent-LAM/en/</loc>
+    <lastmod>2026-12-02</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://xcodeahnonemulateur-blip.github.io/Local-agent-LAM/en/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://xcodeahnonemulateur-blip.github.io/Local-agent-LAM/"/>
+  </url>
+  <url>
+    <loc>https://xcodeahnonemulateur-blip.github.io/Local-agent-LAM/privacy.html</loc>
+    <lastmod>2026-12-02</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://xcodeahnonemulateur-blip.github.io/Local-agent-LAM/llms.txt</loc>
+    <lastmod>2026-12-02</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://xcodeahnonemulateur-blip.github.io/Local-agent-LAM/llms-full.txt</loc>
+    <lastmod>2026-12-02</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://xcodeahnonemulateur-blip.github.io/Local-agent-LAM/mentions-legales.html</loc>
+    <lastmod>2026-12-02</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.3</priority>
+  </url>
+</urlset>

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#05070e">
+  <title>Confidentialité et transparence — Local Agent LAM</title>
+  <meta name="description" content="Informations de confidentialité et de transparence pour Local Agent LAM (Local Agent LLM, moteur Sarah Engine) : traitement local sur l'appareil, permissions, connexions réseau optionnelles et contrôle utilisateur.">
+  <meta name="robots" content="index, follow">
+  <link rel="icon" type="image/png" href="./assets/icon-512.png">
+  <link rel="stylesheet" href="./style.css">
+  <script src="./site.js" defer></script>
+</head>
+<body>
+  <header class="header">
+    <div class="header-inner">
+      <a class="brand" href="./">
+        <img class="brand-icon" src="./assets/icon-512.png" alt="Logo Local Agent LAM" width="34" height="34">
+        <span>Local Agent LAM</span>
+      </a>
+      <nav aria-label="Navigation">
+        <a href="./">Accueil (FR)</a>
+        <a href="./en/">English</a>
+        <a href="./llms.txt">llms.txt</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container article-wrap">
+    <p class="eyebrow"><span class="dot" aria-hidden="true"></span> Transparence &amp; vie privée</p>
+    <h1>Confidentialité — Local Agent LAM</h1>
+    <p><strong>Dernière mise à jour :</strong> 2 décembre 2026 · <strong>Produit :</strong> Local Agent LAM / Local Agent LLM (moteur Sarah Engine) sur iPhone, Apple Watch, Android et PC Windows.</p>
+
+    <h2>1. Principe de fonctionnement local</h2>
+    <p>
+      Local Agent LAM est conçu pour exécuter les traitements IA directement sur vos appareils via <strong>Sarah Engine</strong>,
+      sans serveur d’inférence IA exploité par l’éditeur, sans publicité, sans suivi publicitaire et sans création de compte obligatoire.
+    </p>
+
+    <h2>2. Données traitées localement et permissions</h2>
+    <ul>
+      <li><strong>Conversations et projets web :</strong> enregistrés localement sur votre appareil pour afficher l’historique et permettre les retouches successives dans le Studio.</li>
+      <li><strong>Microphone et reconnaissance vocale :</strong> utilisés uniquement à votre demande pour la dictée vocale et la Traduction Live.</li>
+      <li><strong>Appareil photo et photothèque :</strong> utilisés uniquement lorsque vous scannez le QR code carré de votre PC ou joignez une image à une discussion.</li>
+      <li><strong>Réseau local (Wi-Fi) :</strong> utilisé uniquement si vous activez la synchronisation chiffrée entre votre téléphone et votre PC Windows (protocole <code>saraya-pair</code>, HTTPS local avec certificat épinglé et consentement explicite).</li>
+      <li><strong>Localisation (optionnelle) :</strong> utilisée uniquement si vous demandez une carte ou la météo locale.</li>
+    </ul>
+    <p>Toutes ces autorisations peuvent être révoquées à tout moment dans les réglages système de votre appareil.</p>
+
+    <h2>3. Connexions réseau optionnelles</h2>
+    <p>
+      Une connexion Internet peut être sollicitée uniquement pour : le téléchargement initial des modèles IA locaux et des packs de traduction,
+      la traduction hors ligne (packs de langue de Google ML Kit, fournis par Google), les mises à jour via les boutiques officielles (Apple App Store, Google Play, Microsoft Store), ou les fonctions système optionnelles
+      que vous déclenchez explicitement (cartes Apple Plans, météo). Dans ces cas, les fournisseurs techniques concernés reçoivent les données réseau
+      techniques nécessaires à la requête (comme l’adresse IP). Aucun serveur d’inférence IA propriétaire de l’éditeur ne reçoit vos conversations personnelles.
+    </p>
+
+    <h2>4. Contrôle, conservation et site web sans traceur</h2>
+    <p>
+      Vos conversations sont stockées sous votre contrôle sur vos appareils et peuvent être supprimées directement depuis l’application ou en désinstallant l’application.
+      Ce site de présentation est entièrement statique et n’installe aucun cookie publicitaire ni script d’analyse tiers.
+    </p>
+    <p>
+      Les déclarations de confidentialité affichées sur la fiche de chaque boutique (App Store, Google Play, Microsoft Store) décrivent les données propres à chaque version de l’application et font foi pour cette version.
+    </p>
+    <p>
+      Pour signaler une question liée au projet ou à la confidentialité, utilisez le dépôt officiel :
+      <a class="inline-link" href="https://github.com/xcodeahnonemulateur-blip/Local-agent-LAM/issues" rel="noopener noreferrer" target="_blank">github.com/xcodeahnonemulateur-blip/Local-agent-LAM/issues</a>.
+      En France, vous pouvez également consulter les droits RGPD auprès de la <a class="inline-link" href="https://www.cnil.fr/" rel="noopener noreferrer" target="_blank">CNIL</a>.
+    </p>
+
+    <h2>5. English Summary</h2>
+    <p>
+      Local Agent LAM runs local AI features on device via Sarah Engine without ads, ad trackers, in-app purchases, mandatory accounts, or a developer-operated cloud AI inference server.
+      Device permissions (microphone, camera/photos, local Wi-Fi for encrypted PC QR pairing, optional location for maps/weather) are used strictly on demand and can be revoked in system settings.
+      Internet access is only needed for initial model/language pack downloads, store updates, or optional external system services (maps/weather) when triggered by the user.
+    </p>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <a class="brand" href="./">Local Agent LAM</a>
+      <div class="footer-links">
+        <a href="./">Retour à l’accueil</a>
+        <a href="./en/">English</a>
+        <a href="./mentions-legales.html">Mentions légales</a>
+        <a href="./llms.txt">llms.txt</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
