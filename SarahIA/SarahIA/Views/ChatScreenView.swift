@@ -915,38 +915,42 @@ private struct WebsiteBuilderFlowView: View {
 
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                 ForEach(sectionOptions, id: \.self) { section in
-                    Button {
-                        HapticService.shared.buttonTap()
-                        voiceGuideGeneration = UUID()
-                        voiceFocusedOption = nil
-                        if sections.contains(section) {
-                            sections.remove(section)
-                        } else {
-                            sections.insert(section)
-                        }
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: sections.contains(section) ? "checkmark.circle.fill" : "circle")
-                            Text(section)
-                                .font(.subheadline.weight(.medium))
-                            Spacer(minLength: 0)
-                        }
-                        .foregroundColor(sections.contains(section) ? .white : .white.opacity(0.58))
-                        .padding(13)
-                        .background(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(sections.contains(section) ? Color.purple.opacity(0.24) : (voiceFocusedOption == section ? Color.purple.opacity(0.14) : Color.white.opacity(0.06)))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .stroke((sections.contains(section) || voiceFocusedOption == section) ? Color.purple.opacity(0.95) : Color.white.opacity(0.10), lineWidth: voiceFocusedOption == section ? 2 : 1)
-                        )
-                        .shadow(color: voiceFocusedOption == section ? Color.purple.opacity(0.55) : .clear, radius: 18)
-                    }
-                    .buttonStyle(.plain)
+                    sectionButton(section)
                 }
             }
         }
+    }
+
+    private func sectionButton(_ section: String) -> some View {
+        let selected = sections.contains(section)
+        let focused = voiceFocusedOption == section
+        let fill: Color = selected ? .purple.opacity(0.24) : (focused ? .purple.opacity(0.14) : .white.opacity(0.06))
+        let border: Color = selected || focused ? .purple.opacity(0.95) : .white.opacity(0.10)
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+
+        return Button {
+            HapticService.shared.buttonTap()
+            voiceGuideGeneration = UUID()
+            voiceFocusedOption = nil
+            if selected {
+                sections.remove(section)
+            } else {
+                sections.insert(section)
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                Text(section)
+                    .font(.subheadline.weight(.medium))
+                Spacer(minLength: 0)
+            }
+            .foregroundColor(selected ? .white : .white.opacity(0.58))
+            .padding(13)
+            .background(shape.fill(fill))
+            .overlay(shape.stroke(border, lineWidth: focused ? 2 : 1))
+            .shadow(color: focused ? .purple.opacity(0.55) : .clear, radius: 18)
+        }
+        .buttonStyle(.plain)
     }
 
     private var navigationButtons: some View {

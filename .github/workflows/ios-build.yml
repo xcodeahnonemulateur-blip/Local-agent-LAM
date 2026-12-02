@@ -127,7 +127,27 @@ jobs:
           rm -rf "$WHISPER_ROOT"
           git clone --depth 1 --branch v1.9.4 https://github.com/ggml-org/whisper.cpp.git "$WHISPER_ROOT"
           cd "$WHISPER_ROOT"
-          ./build-xcframework.sh
+          if [[ "$GITHUB_REF_NAME" == vision-a-native-integration ]]; then
+            # This job links the arm64 iPhone slice. Reuse the pinned upstream recipe for that slice.
+            python3 - <<'PYTHON'
+          from pathlib import Path
+
+          script = Path("build-xcframework.sh").read_text()
+          prefix = script[:script.index('echo "Building for iOS simulator..."')]
+          start = script.index('echo "Building for iOS devices..."')
+          end = script.index('echo "Building for macOS..."', start)
+          device = script[start:end]
+          package = """
+          setup_framework_structure build-ios-device "$IOS_MIN_OS_VERSION" ios
+          combine_static_libraries build-ios-device Release-iphoneos ios false
+          xcodebuild -create-xcframework -framework build-ios-device/framework/whisper.framework -output build-apple/whisper.xcframework
+          """
+          Path("build-ios-xcframework.sh").write_text(prefix + device + package)
+          PYTHON
+            bash build-ios-xcframework.sh
+          else
+            ./build-xcframework.sh
+          fi
           test -d build-apple/whisper.xcframework
           find build-apple/whisper.xcframework -maxdepth 3 -type d -name 'whisper.framework' -print
 
