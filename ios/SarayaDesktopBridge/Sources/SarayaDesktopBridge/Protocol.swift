@@ -140,7 +140,11 @@ public enum SarayaProtocol {
     }
     public static func isLocalIPv4(_ value: String) -> Bool {
         let pieces = value.split(separator: ".", omittingEmptySubsequences: false)
-        guard pieces.count == 4, pieces.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isNumber) }),
+        guard pieces.count == 4, pieces.allSatisfy({ part in
+                  !part.isEmpty && part.utf8.count <= 3 &&
+                  part.utf8.allSatisfy { (48...57).contains($0) } &&
+                  (part.count == 1 || part.first != "0")
+              }),
               pieces.allSatisfy({ Int($0).map { (0...255).contains($0) } == true }) else { return false }
         let a = pieces.compactMap { Int($0) }
         return a[0] == 10 || a[0] == 127 || (a[0] == 192 && a[1] == 168) ||
