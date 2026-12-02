@@ -15,7 +15,7 @@ struct VisionAOfficeView: View {
                 VisionAOfficeRenderer(
                     exchange: exchange,
                     workingAgent: workingAgent,
-                    speakingAgent: viewModel.isSpeaking ? Self.robotID(viewModel.activeAgent) : nil,
+                    speakingAgent: viewModel.isSpeaking ? viewModel.visualSpeakingAgent.map(Self.robotID) : nil,
                     reduceMotion: reduceMotion,
                     openMessage: { openedMessage = $0 }
                 )

@@ -10,6 +10,7 @@ public final class AgentVoiceManager: NSObject, AVSpeechSynthesizerDelegate {
     
     private let synthesizer = AVSpeechSynthesizer()
     public private(set) var currentSpokenText: String = ""
+    private(set) var currentSpokenAgent: AgentType?
     
     public var onSpeechStarted: (() -> Void)?
     public var onSpeechFinished: (() -> Void)?
@@ -342,6 +343,7 @@ public final class AgentVoiceManager: NSObject, AVSpeechSynthesizerDelegate {
             utterance.postUtteranceDelay = 0.04
         }
 
+        currentSpokenAgent = agent
         currentSpokenText = cleaned
         print("🔊 [AgentVoiceManager] Synthèse vocale [\(agent.rawValue)] via \(resolvedVoice?.name ?? "fr-FR") | ID: \(resolvedVoice?.identifier ?? "")")
         synthesizer.speak(utterance)
@@ -382,6 +384,7 @@ public final class AgentVoiceManager: NSObject, AVSpeechSynthesizerDelegate {
             case .yohan:  agentUtterance.pitchMultiplier = 0.90
             case .ethel:  agentUtterance.pitchMultiplier = 1.03
             }
+            self.currentSpokenAgent = targetAgent
             self.currentSpokenText = cleanAgent
             self.synthesizer.speak(agentUtterance)
         }
@@ -397,6 +400,7 @@ public final class AgentVoiceManager: NSObject, AVSpeechSynthesizerDelegate {
         case .yohan:  sourceUtterance.pitchMultiplier = 0.90
         case .ethel:  sourceUtterance.pitchMultiplier = 1.03
         }
+        currentSpokenAgent = sourceAgent
         currentSpokenText = cleanTransition
         synthesizer.speak(sourceUtterance)
     }
@@ -406,6 +410,7 @@ public final class AgentVoiceManager: NSObject, AVSpeechSynthesizerDelegate {
         if synthesizer.isSpeaking {
             synthesizer.stopSpeaking(at: .immediate)
         }
+        currentSpokenAgent = nil
         currentSpokenText = ""
 
         // Ne jamais conserver la route .playAndRecord une fois la voix coupée.
@@ -429,6 +434,7 @@ public final class AgentVoiceManager: NSObject, AVSpeechSynthesizerDelegate {
             pendingSpeechBlock = nil
             next()
         } else {
+            currentSpokenAgent = nil
             currentSpokenText = ""
             AudioSessionManager.shared.deactivateSession()
             onSpeechFinished?()
@@ -436,6 +442,7 @@ public final class AgentVoiceManager: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     public func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        currentSpokenAgent = nil
         currentSpokenText = ""
         AudioSessionManager.shared.deactivateSession()
         onSpeechFinished?()

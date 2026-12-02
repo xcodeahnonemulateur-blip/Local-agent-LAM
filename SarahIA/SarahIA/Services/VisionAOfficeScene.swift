@@ -8,7 +8,7 @@ final class VisionAOfficeScene {
     let camera = PerspectiveCamera()
     private(set) var robots: [String: Robot] = [:]
     private var boxes: [SIMD4<Float>: MeshResource] = [:]
-    private var cylinders: [SIMD2<Float>: MeshResource] = [:]
+    private var cylinders: [SIMD3<Float>: MeshResource] = [:]
     private var sphere: MeshResource?
     private var textures: [String: TextureResource] = [:]
     private let gold: UInt32 = 0xd6b35a
@@ -24,7 +24,7 @@ final class VisionAOfficeScene {
         let sun = DirectionalLight()
         sun.light.color = color(0xfff4e0)
         sun.light.intensity = 3600
-        sun.look(at: .zero, from: [-10, 20, 12], relativeTo: nil)
+        sun.look(at: .zero, from: [9, 20, 12], relativeTo: nil)
         anchor.addChild(sun)
 
         let fill = DirectionalLight()
@@ -92,15 +92,68 @@ final class VisionAOfficeScene {
     @discardableResult
     private func cylinder(
         _ parent: Entity, _ radius: Float, _ height: Float, _ rgb: UInt32,
-        _ x: Float, _ y: Float, _ z: Float
+        _ x: Float, _ y: Float, _ z: Float, topRadius: Float? = nil
     ) -> ModelEntity {
-        let key = SIMD2(radius, height)
-        let mesh = cylinders[key] ?? MeshResource.generateCylinder(height: height, radius: radius)
+        let top = topRadius ?? radius
+        let key = SIMD3(radius, height, top)
+        let mesh = cylinders[key] ?? radialMesh(radius: radius, topRadius: top, height: height)
         cylinders[key] = mesh
         let entity = ModelEntity(mesh: mesh, materials: [SimpleMaterial(color: color(rgb), isMetallic: false)])
         entity.position = [x, y + height / 2, z]
         parent.addChild(entity)
         return entity
+    }
+
+    // Build the original round furniture on the app's iOS 16.2 deployment target.
+    private func radialMesh(radius: Float, topRadius: Float, height: Float) -> MeshResource {
+        let segments = 32
+        let halfHeight = height / 2
+        let slope = (radius - topRadius) / height
+        let circle = (0..<segments).map { index -> SIMD2<Float> in
+            let angle = Float(index) * 2 * .pi / Float(segments)
+            return [cos(angle), sin(angle)]
+        }
+        var vertices: [SIMD3<Float>] = []
+        var normals: [SIMD3<Float>] = []
+        var triangles: [UInt32] = []
+        for point in circle {
+            vertices.append([point.x * radius, -halfHeight, point.y * radius])
+            vertices.append([point.x * topRadius, halfHeight, point.y * topRadius])
+            let normal = simd_normalize(SIMD3(point.x, slope, point.y))
+            normals += [normal, normal]
+        }
+        for index in 0..<segments {
+            let lower = UInt32(index * 2)
+            let next = UInt32((index + 1) % segments * 2)
+            triangles += [lower, lower + 1, next]
+            if topRadius > 0 {
+                triangles += [lower + 1, next + 1, next]
+            }
+        }
+        for top in [false, true] {
+            let capRadius = top ? topRadius : radius
+            guard capRadius > 0 else { continue }
+            let y = top ? halfHeight : -halfHeight
+            let normal = SIMD3<Float>(0, top ? 1 : -1, 0)
+            let center = UInt32(vertices.count)
+            vertices.append([0, y, 0])
+            normals.append(normal)
+            for point in circle {
+                vertices.append([point.x * capRadius, y, point.y * capRadius])
+                normals.append(normal)
+            }
+            for index in 0..<segments {
+                let current = center + 1 + UInt32(index)
+                let next = center + 1 + UInt32((index + 1) % segments)
+                triangles += top ? [center, next, current] : [center, current, next]
+            }
+        }
+        var descriptor = MeshDescriptor(name: "Round furniture")
+        descriptor.positions = MeshBuffers.Positions(vertices)
+        descriptor.normals = MeshBuffers.Normals(normals)
+        descriptor.primitives = .triangles(triangles)
+        return (try? MeshResource.generate(from: [descriptor]))
+            ?? .generateBox(width: 2 * radius, height: height, depth: 2 * radius)
     }
 
     private func ball(_ parent: Entity, _ radius: Float, _ rgb: UInt32, _ position: SIMD3<Float>) {
@@ -183,7 +236,7 @@ final class VisionAOfficeScene {
     private func plant(_ x: Float, _ z: Float, scale: Float = 1, on parent: Entity? = nil) -> Entity {
         let pot = group(parent ?? anchor, x, z)
         pot.scale = SIMD3(repeating: scale)
-        cylinder(pot, 0.19, 0.36, 0xe9e1d3, 0, 0, 0)
+        cylinder(pot, 0.15, 0.36, 0xe9e1d3, 0, 0, 0, topRadius: 0.20)
         cylinder(pot, 0.18, 0.03, 0x6b4a2b, 0, 0.34, 0)
         ball(pot, 0.32, 0x3f9a5a, [0, 0.75, 0])
         ball(pot, 0.22, 0x57b56f, [0.15, 0.6, 0.1])
@@ -291,7 +344,7 @@ final class VisionAOfficeScene {
         bookshelf(9.5, 8.3, angle: .pi, width: 2.2)
         cylinder(anchor, 0.19, 0.04, dark, 7.4, 0, 7.9)
         cylinder(anchor, 0.02, 1.4, dark, 7.4, 0.04, 7.9)
-        cylinder(anchor, 0.22, 0.3, 0xfff3d0, 7.4, 1.4, 7.9)
+        cylinder(anchor, 0.24, 0.3, 0xfff3d0, 7.4, 1.4, 7.9, topRadius: 0.12)
         box(anchor, 0.06, 1.3, 0.06, 0x8a5a35, -7.4, 0, 7.8)
         box(anchor, 0.8, 0.6, 0.04, 0xffffff, -7.4, 0.65, 7.72)
         box(anchor, 0.3, 0.06, 0.12, 0xef4444, -7.55, 1, 7.7)
@@ -407,7 +460,7 @@ final class VisionAOfficeScene {
         if boss {
             let ring = cylinder(head, 0.214, 0.035, 0xffcf3f, 0, 0.59, 0)
             ring.scale.z = 0.85
-            let pointMesh = MeshResource.generateCone(height: 0.16, radius: 0.06)
+            let pointMesh = radialMesh(radius: 0.06, topRadius: 0, height: 0.16)
             let pointMaterial = SimpleMaterial(color: color(0xffcf3f), roughness: 0.35, isMetallic: true)
             for point in 0..<5 {
                 let angle = Float(point) * 2 * .pi / 5

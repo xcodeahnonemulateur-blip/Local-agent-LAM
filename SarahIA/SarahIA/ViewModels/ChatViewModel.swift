@@ -39,6 +39,7 @@ public final class ChatViewModel: ObservableObject {
     @Published public var learnedMemories: [String: String] = [:]
     @Published public var isSpeaking: Bool = false
     @Published public var currentSpeakingText: String? = nil
+    @Published private(set) var visualSpeakingAgent: AgentType?
     @Published public var isMicRunning: Bool = false
     @Published public var isContinuousConversationActive: Bool = false
     @Published public var isVoiceMicrophoneMuted: Bool = false
@@ -373,6 +374,9 @@ public final class ChatViewModel: ObservableObject {
     }
     
     public func deleteAllConversations() {
+        textRequestID = nil
+        visionARoute = nil
+        isTyping = false
         haptics.memoryDeleted()
         voiceManager.stop()
         AIProgressiveScheduler.shared.cancelAllTasks()
@@ -494,6 +498,7 @@ public final class ChatViewModel: ObservableObject {
         voiceManager.onSpeechStarted = { [weak self] in
             guard let self = self else { return }
             self.isSpeaking = true
+            self.visualSpeakingAgent = self.voiceManager.currentSpokenAgent
             self.currentSpeakingText = self.voiceManager.currentSpokenText
             self.voiceStatus = .speaking
             self.haptics.speechStarted()
@@ -519,6 +524,7 @@ public final class ChatViewModel: ObservableObject {
         voiceManager.onSpeechFinished = { [weak self] in
             guard let self = self else { return }
             self.isSpeaking = false
+            self.visualSpeakingAgent = nil
             self.currentSpeakingText = nil
             self.haptics.speechFinished()
 
@@ -809,15 +815,12 @@ public final class ChatViewModel: ObservableObject {
             self.voiceStatus = .idle
             self.appendMessage(Message(content: "La réponse a pris trop de temps. Vérifie que Sarah Engine est installé et réessaie.", isFromUser: false))
         }
-        multiAgentCoordinator.routeAndProcess(
-            query: text,
-            currentAgent: currentSelectedAgent,
-            onRouted: { [weak self] agent in
-                guard let self, self.textRequestID == requestID,
-                      self.currentConversationId == responseConversationID else { return }
-                self.visionARoute = VisionARoute(conversationID: responseConversationID, agent: agent)
-            }
-        ) { [weak self] response in
+        let onRouted: (AgentType) -> Void = { [weak self] agent in
+            guard let self, self.textRequestID == requestID,
+                  self.currentConversationId == responseConversationID else { return }
+            self.visionARoute = VisionARoute(conversationID: responseConversationID, agent: agent)
+        }
+        multiAgentCoordinator.routeAndProcess(query: text, currentAgent: currentSelectedAgent, onRouted: onRouted) { [weak self] response in
             guard let self = self else { return }
             
             DispatchQueue.main.async {
