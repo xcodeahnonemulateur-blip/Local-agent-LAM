@@ -30,9 +30,9 @@ public struct SarayaConnectionSettingsView: View {
             } header: { Text("Connexion locale chiffrée") }
 
             Section {
-                Button { scanner = true } label: { Label("Scanner le code Saraya", systemImage: "viewfinder") }
+                Button { scanner = true } label: { Label("Scanner le code Orbit", systemImage: "viewfinder") }
                     .disabled(model.busy)
-                Text("Sur votre PC, ouvrez Saraya Desktop. Cadrez les six anneaux et le A au centre. Les deux appareils doivent être sur le même réseau Wi-Fi.")
+                Text("Sur votre PC, ouvrez la connexion téléphone. Cadrez les six anneaux et le A au centre. Les deux appareils doivent être sur le même réseau Wi-Fi.")
                     .font(.footnote).foregroundStyle(.secondary)
                 DisclosureGroup("Invitation de secours") {
                     TextEditor(text: $pastedInvitation).frame(minHeight: 100)
@@ -82,8 +82,12 @@ public struct SarayaConnectionSettingsView: View {
                     }
                 }
                 .ignoresSafeArea(edges: .bottom)
-                .overlay { OrbitalScannerGuide().allowsHitTesting(false) }
-                .navigationTitle("Code Saraya")
+                .overlay(alignment: .bottom) {
+                    Text("Cadrez le code circulaire entier")
+                        .font(.headline).foregroundStyle(.white)
+                        .padding(.bottom, 24).allowsHitTesting(false)
+                }
+                .navigationTitle("LAM • Orbit")
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Annuler") { scanner = false } } }
             }
         }
