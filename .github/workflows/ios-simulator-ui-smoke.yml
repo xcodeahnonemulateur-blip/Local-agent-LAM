@@ -9,6 +9,13 @@ on:
       - '.maestro/**'
       - '.github/workflows/ios-simulator-ui-smoke.yml'
       - '.github/scripts/inject_ui_test_ids.py'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'SarahIA/**'
+      - '.maestro/**'
+      - '.github/workflows/ios-simulator-ui-smoke.yml'
+      - '.github/scripts/inject_ui_test_ids.py'
 
 concurrency:
   group: sarahia-ios-simulator-ui-smoke
@@ -271,4 +278,5 @@ jobs:
             xcrun simctl shutdown "$SIM_UDID" || true
             xcrun simctl delete "$SIM_UDID" || true
           fi
+
 

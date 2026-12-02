@@ -34,27 +34,11 @@ ensure_replace(
     'accessibilityIdentifier("sarah.menu.button")',
     "menu button identifier",
 )
-ensure_replace(
-    chat,
-    '''            }
-            .buttonStyle(PlainButtonStyle())
-
-            Spacer(minLength: 4)
-
-            // L'accès aux réglages reste dans le menu latéral.
-''',
-    '''            }
-            .buttonStyle(PlainButtonStyle())
-            .accessibilityIdentifier("sarah.agent.menu")
-
-            Spacer(minLength: 4)
-
-            // L'accès aux réglages reste dans le menu latéral.
-''',
-    'accessibilityIdentifier("sarah.agent.menu")',
-    "agent menu identifier",
-)
-# Le bouton Réglages en haut a été supprimé : il est dans le menu latéral.
+chat_text = chat.read_text(encoding="utf-8")
+for identifier in ("sarah.mode.vision", "sarah.mode.chat", "sarah.vision.bureau"):
+    if f'accessibilityIdentifier("{identifier}")' not in chat_text:
+        raise SystemExit(f"Missing mode identifier: {identifier}")
+# Le sélecteur d'agents et les outils sont maintenant accessibles depuis le menu +.
 
 bar = Path("SarahIA/SarahIA/Views/MessageBar.swift")
 ensure_replace(
@@ -114,3 +98,4 @@ if 'accessibilityIdentifier("sarah.settings.button")' not in sidebar.read_text(e
     raise SystemExit("Missing settings identifier in sidebar")
 
 print("Simulator UI accessibility identifiers verified")
+

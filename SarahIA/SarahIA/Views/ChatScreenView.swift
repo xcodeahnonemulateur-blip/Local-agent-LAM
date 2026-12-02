@@ -16,6 +16,7 @@ public struct ChatScreenView: View {
     @Binding var isShowingSettings: Bool
 
     @State private var isShowingActionSheet = false
+    @State private var isShowingBureau = false
     @State private var isShowingLiveTranslation = false
     @State private var isShowingPhotoPicker = false
     @State private var selectedPhotoItem: PhotosPickerItem? = nil
@@ -107,40 +108,46 @@ public struct ChatScreenView: View {
                     .padding(.horizontal, 12)
                     .padding(.bottom, 8)
 
-                MessageList(
-                    messages: viewModel.messages,
-                    isTyping: viewModel.isTyping,
-                    isKeyboardVisible: keyboard.isVisible,
-                    onToggleSpeech: { message in
-                        viewModel.toggleSpeechForMessage(message.content)
-                    },
-                    onSelectSuggestion: { suggestion in
-                        viewModel.sendMessage(suggestion)
-                    },
-                    onIntroduceSarah: {
-                        viewModel.introduceSarah()
-                    },
-                    onDismissKeyboard: {
-                        keyboard.dismiss()
-                    },
-                    onRegenerate: { message in
-                        let prompt = message.content.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !prompt.isEmpty else { return }
-                        keyboard.dismiss()
-                        viewModel.cancelCurrentGeneration()
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-                            viewModel.sendMessage(prompt)
+                if isShowingBureau {
+                    BureauOvaleView(viewModel: viewModel)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .accessibilityIdentifier("sarah.vision.bureau")
+                } else {
+                    MessageList(
+                        messages: viewModel.messages,
+                        isTyping: viewModel.isTyping,
+                        isKeyboardVisible: keyboard.isVisible,
+                        onToggleSpeech: { message in
+                            viewModel.toggleSpeechForMessage(message.content)
+                        },
+                        onSelectSuggestion: { suggestion in
+                            viewModel.sendMessage(suggestion)
+                        },
+                        onIntroduceSarah: {
+                            viewModel.introduceSarah()
+                        },
+                        onDismissKeyboard: {
+                            keyboard.dismiss()
+                        },
+                        onRegenerate: { message in
+                            let prompt = message.content.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard !prompt.isEmpty else { return }
+                            keyboard.dismiss()
+                            viewModel.cancelCurrentGeneration()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                                viewModel.sendMessage(prompt)
+                            }
+                        },
+                        onOpenStudio: {
+                            viewModel.isShowingVAICodingStudio = true
                         }
-                    },
-                    onOpenStudio: {
-                        viewModel.isShowingVAICodingStudio = true
-                    }
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            composerDock
+            if !isShowingBureau { composerDock }
         }
         .photosPicker(
             isPresented: $isShowingPhotoPicker,
@@ -365,6 +372,10 @@ public struct ChatScreenView: View {
             },
             onOpenVAICoding: {
                 viewModel.isShowingVAICodingStudio = true
+            },
+            onOpenTools: {
+                keyboard.dismiss()
+                isShowingActionSheet = true
             }
         )
         .padding(.top, 3)
@@ -373,54 +384,64 @@ public struct ChatScreenView: View {
     }
 
     private var topBar: some View {
-        HStack(spacing: 10) {
-            glassCircleButton(systemName: "line.3.horizontal") {
-                HapticService.shared.buttonTap()
-                keyboard.dismiss()
-                viewModel.openDrawer()
-            }
-
-            Spacer(minLength: 4)
-
-            Menu {
-                Button("Sarah") { viewModel.activeAgent = .sarah }
-                Button("Raphaël") { viewModel.activeAgent = .esther }
-                Button("Yohan") { viewModel.activeAgent = .yohan }
-                Button("Ethel") { viewModel.activeAgent = .ethel }
-                Button("Nathan") { viewModel.activeAgent = .nathan }
-                Divider()
-                Button("Outils") { isShowingActionSheet = true }
-            } label: {
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(viewModel.activeAgent.themeColor)
-                        .frame(width: 8, height: 8)
-                        .shadow(color: viewModel.activeAgent.themeColor.opacity(0.8), radius: 5)
-                    Text(viewModel.activeAgent.displayName)
-                        .font(.system(size: 16, weight: .semibold, design: .rounded))
-                        .foregroundColor(.white)
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(.white.opacity(0.55))
+        ZStack {
+            HStack {
+                glassCircleButton(systemName: "line.3.horizontal") {
+                    HapticService.shared.buttonTap()
+                    keyboard.dismiss()
+                    viewModel.openDrawer()
                 }
-                .padding(.horizontal, 16)
-                .frame(height: 44)
-                .sarahLiquidGlass(
-                    cornerRadius: 22,
-                    tint: viewModel.activeAgent.themeColor,
-                    intensity: 0.12
-                )
+                .accessibilityIdentifier("sarah.menu.button")
+                Spacer()
+                Color.clear
+                    .frame(width: 44, height: 44)
+                    .accessibilityHidden(true)
             }
-            .buttonStyle(PlainButtonStyle())
 
-            Spacer(minLength: 4)
+            HStack(spacing: 8) {
+                headerModeButton(
+                    title: "Vision",
+                    icon: "eye.fill",
+                    selected: isShowingBureau
+                ) {
+                    keyboard.dismiss()
+                    isShowingBureau = true
+                }
+                .accessibilityIdentifier("sarah.mode.vision")
 
-            // L'accès aux réglages reste dans le menu latéral.
-            // Espace invisible pour garder le sélecteur d'agents centré.
-            Color.clear
-                .frame(width: 44, height: 44)
-                .accessibilityHidden(true)
+                headerModeButton(
+                    title: "Chat",
+                    icon: "bubble.left.and.bubble.right.fill",
+                    selected: !isShowingBureau
+                ) {
+                    isShowingBureau = false
+                }
+                .accessibilityIdentifier("sarah.mode.chat")
+            }
         }
+    }
+
+    private func headerModeButton(
+        title: String,
+        icon: String,
+        selected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            HapticService.shared.buttonTap()
+            action()
+        } label: {
+            Label(title, systemImage: icon)
+                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .foregroundColor(.white.opacity(selected ? 1 : 0.76))
+                .padding(.horizontal, 13)
+                .frame(height: 42)
+                .background(
+                    Capsule().fill(selected ? viewModel.activeAgent.themeColor.opacity(0.38) : Color.white.opacity(0.06))
+                )
+                .overlay(Capsule().stroke(Color.white.opacity(selected ? 0.24 : 0.12), lineWidth: 1))
+        }
+        .buttonStyle(PlainButtonStyle())
     }
 
     private func glassCircleButton(
@@ -1714,3 +1735,4 @@ private struct SarahCameraPicker: UIViewControllerRepresentable {
         }
     }
 }
+

@@ -1,4 +1,4 @@
-# Compilation Codemagic (Mac M2 gratuit) : iPhone + Apple Watch -> TestFlight.
+# Compilation Codemagic (Mac M2 gratuit) : iPhone + Apple Watch -> bêta interne TestFlight.
 # Reprend les étapes de .github/workflows/ios-build.yml et testflight-upload.yml.
 # Les secrets Apple sont transmis par .github/workflows/codemagic-ios.yml (secrets GitHub).
 workflows:
@@ -12,10 +12,6 @@ workflows:
     triggering:
       events: []
     scripts:
-      - name: Blocage conformité avant distribution
-        script: |
-          echo 'Publication bloquée : audit LAM incomplet (LAM_conformite.md).'
-          exit 1
       - name: Vérifier les secrets Apple
         script: |
           set -euo pipefail
@@ -339,16 +335,19 @@ workflows:
           - tapOn: {id: "sarah.composer.action"}
           - extendedWaitUntil: {visible: "zz-pause-zz", timeout: 12000, optional: true}
           - hideKeyboard: {optional: true}
-          # 2. Les assistants spécialisés
-          - tapOn: {id: "sarah.agent.menu", optional: true}
+          # 2. Bureau 3D, chat et sélection d'un agent depuis le menu +
+          - tapOn: {id: "sarah.mode.vision", optional: true}
           - extendedWaitUntil: {visible: "zz-pause-zz", timeout: 3500, optional: true}
+          - tapOn: {id: "sarah.mode.chat", optional: true}
+          - tapOn: {id: "sarah.attachment.menu", optional: true}
+          - tapOn: {text: "Choisir l’agent", optional: true}
           - tapOn: {text: "Yohan", optional: true}
           - extendedWaitUntil: {visible: "zz-pause-zz", timeout: 2500, optional: true}
           # 3. Menu Outils puis traduction en direct
           - launchApp
           - extendedWaitUntil: {visible: "zz-pause-zz", timeout: 2500, optional: true}
-          - tapOn: {text: "Sarah", optional: true}
-          - tapOn: {text: "Outils", optional: true}
+          - tapOn: {id: "sarah.attachment.menu", optional: true}
+          - tapOn: {text: "Outils et fonctionnalités", optional: true}
           - extendedWaitUntil: {visible: "zz-pause-zz", timeout: 3500, optional: true}
           - tapOn: {text: ".*Traduction en direct", optional: true}
           - extendedWaitUntil: {visible: "zz-pause-zz", timeout: 8000, optional: true}
@@ -385,3 +384,4 @@ workflows:
       - dist/*.mp4
       - simulator-build.log
       - maestro-demo.log
+

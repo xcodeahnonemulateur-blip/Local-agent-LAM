@@ -18,16 +18,28 @@ appId: com.sarahia.app
 - inputText: "test recherche"
 - assertVisible: "test recherche"
 
-# 3. Menu des agents
+# 3. Modes Vision et Chat
 - launchApp
 - assertVisible: "Sarah"
 - tapOn:
-    id: "sarah.agent.menu"
+    id: "sarah.mode.vision"
+- assertVisible:
+    id: "sarah.vision.bureau"
+- tapOn:
+    id: "sarah.mode.chat"
+- assertVisible:
+    id: "sarah.mode.chat"
+
+# 4. Sélecteur d'agents et outils conservés dans le menu +
+- tapOn:
+    id: "sarah.attachment.menu"
+- tapOn: "Choisir l’agent"
 - assertVisible: "Raphaël"
 - assertVisible: "Yohan"
 - assertVisible: "Ethel"
+- back
 
-# 4. Réglages accessibles depuis le menu latéral
+# 5. Réglages accessibles depuis le menu latéral
 - launchApp
 - tapOn:
     id: "sarah.menu.button"
@@ -35,7 +47,7 @@ appId: com.sarahia.app
     id: "sarah.settings.button"
 - assertVisible: "Réglages"
 
-# 5. Bouton + et menu de pièces jointes
+# 6. Bouton + et menu de pièces jointes
 - launchApp
 - tapOn:
     id: "sarah.attachment.menu"
@@ -43,7 +55,7 @@ appId: com.sarahia.app
 - assertVisible: "Appareil photo"
 - assertVisible: "Fichier"
 
-# 6. Champ de saisie : un seul tap doit suffire
+# 7. Champ de saisie : un seul tap doit suffire
 - launchApp
 - tapOn:
     id: "sarah.composer.field"
@@ -53,7 +65,7 @@ appId: com.sarahia.app
     id: "sarah.composer.action"
 - assertVisible: "test interaction SarahIA"
 
-# 7. Mode vocal Sarah : premier appui puis réduction sans coupure du micro
+# 8. Mode vocal Sarah : premier appui puis réduction sans coupure du micro
 - launchApp
 - assertVisible: "Sarah"
 - tapOn:
@@ -78,3 +90,4 @@ appId: com.sarahia.app
     id: "sarah.voice.compactStop"
 - assertNotVisible:
     id: "sarah.voice.compactOrb"
+

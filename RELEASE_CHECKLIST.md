@@ -14,6 +14,8 @@ Publication bloquée jusqu'à preuve de conformité. Gratuit, sans publicité, m
 - [ ] Vérifier droits musique, images, API alertes et chiffrement/export.
 - [ ] Tester Piano Live MIDI, mélodie main droite, paysage, zoom, accessibilité et synchronisation Watch ; vérifier limites iPhone 7 (cible actuelle iOS 16.2).
 - [ ] Vérifier stabilité sur appareils physiques et archive signée ; confirmer numéro de build et déclarations Apple.
-- [ ] Lever le blocage TestFlight uniquement après validation documentée ; ne pas soumettre en production sans accord.
+- TestFlight interne est autorisé par le propriétaire pour les essais de l'application ; cette bêta ne lève aucun contrôle de conformité.
+- [ ] Terminer les contrôles ci-dessus avant toute soumission publique App Store.
 
 Références : https://developer.apple.com/app-store/review/guidelines/ ; https://developer.apple.com/documentation/bundleresources/privacy_manifest_files ; https://www.cnil.fr/fr/applications-mobiles-les-recommandations-de-la-cnil
+

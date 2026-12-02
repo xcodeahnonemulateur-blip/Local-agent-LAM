@@ -3,6 +3,7 @@ on:
   workflow_run:
     workflows: ["iOS 27 Local AI Build"]
     types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       build_number:
@@ -16,8 +17,11 @@ concurrency:
   cancel-in-progress: false
 jobs:
   upload:
-    # Release hold: audit and physical device validation are incomplete.
-    if: false
+    # Envoie uniquement les builds main en bêta interne TestFlight.
+    # Une soumission publique reste soumise à RELEASE_CHECKLIST.md.
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
     runs-on: macos-latest  # xcode-27 ne trouve plus de Mac depuis le build #12
     timeout-minutes: 60
     env:
@@ -178,3 +182,4 @@ jobs:
           chmod 600 "$KEY_FILE"
           xcrun altool --upload-app --type ios             --file "$RUNNER_TEMP/sarahia/LocalAgentLLM-TestFlight.ipa"             --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
           echo 'Envoi accepte par App Store Connect ; attendre la validation Apple puis activer les testeurs.' >> "$GITHUB_STEP_SUMMARY"
+
