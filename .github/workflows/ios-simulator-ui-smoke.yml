@@ -3,7 +3,7 @@ name: iOS Simulator UI Smoke
 on:
   workflow_dispatch:
   push:
-    branches: [main, work/sarah-final-ui-audit-20261019]
+    branches: [main, work/sarah-final-ui-audit-20261019, 'codex/**']
     paths:
       - 'SarahIA/**'
       - '.maestro/**'

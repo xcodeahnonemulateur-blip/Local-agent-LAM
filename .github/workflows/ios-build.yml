@@ -17,7 +17,7 @@ on:
         options: ['no', 'yes']
         default: 'no'
   push:
-    branches: [main, work/sarah-final-ui-audit-20261019]
+    branches: [main, work/sarah-final-ui-audit-20261019, 'codex/**']
     paths:
       - 'SarahIA/**'
       - '.github/workflows/ios-build.yml'
