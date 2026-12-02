@@ -80,6 +80,17 @@ jobs:
           r.raise_for_status()
           internal_state = r.json()["data"]["attributes"]["internalBuildState"]
           print(f"Internal beta state: {internal_state}", flush=True)
+          if internal_state == "MISSING_EXPORT_COMPLIANCE":
+              result = call("GET", "/appEncryptionDeclarations", params={"filter[app]": APP, "limit": 50})
+              result.raise_for_status()
+              for declaration in result.json()["data"]:
+                  attributes = declaration["attributes"]
+                  print({field: attributes.get(field) for field in (
+                      "appEncryptionDeclarationState", "platform", "usesEncryption",
+                      "exempt", "containsProprietaryCryptography", "containsThirdPartyCryptography",
+                      "availableOnFrenchStore")}, flush=True)
+              print(f"Encryption declarations returned: {len(result.json()['data'])}", flush=True)
+
           if internal_state not in ("READY_FOR_BETA_TESTING", "IN_BETA_TESTING"):
               sys.exit(f"Internal availability is blocked: {internal_state}.")
 
