@@ -118,6 +118,10 @@ jobs:
           WORK="$RUNNER_TEMP/sarahia"
           APP="$WORK/Payload/SarahIA.app"
           WATCH="$APP/Watch/SarahiaWatch.app"
+          # App Store Connect has closed the 3.1.0 prerelease train.
+          for BUNDLE in "$APP" "$WATCH"; do
+            plutil -replace CFBundleShortVersionString -string 3.1.1 "$BUNDLE/Info.plist"
+          done
           cp "$WORK/iphone.mobileprovision" "$APP/embedded.mobileprovision"
           cp "$WORK/watch.mobileprovision" "$WATCH/embedded.mobileprovision"
           for BUNDLE in "$WATCH" "$APP"; do
