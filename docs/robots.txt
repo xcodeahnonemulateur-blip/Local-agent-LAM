@@ -1,3 +1,0 @@
-# Les pages restent accessibles, mais les directives noindex leur demandent de ne pas apparaître dans les moteurs.
-User-agent: *
-Allow: /
