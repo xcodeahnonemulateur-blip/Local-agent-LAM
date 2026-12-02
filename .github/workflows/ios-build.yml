@@ -344,6 +344,10 @@ jobs:
           fi
           ls -lh "$IPA"
 
+      - name: Record Vision A IPA checksum
+        if: github.ref == 'refs/heads/vision-a-native-integration'
+        run: shasum -a 256 dist/SarahIA.ipa >> "$GITHUB_STEP_SUMMARY"
+
       - name: Store Vision A IPA for device validation
         if: github.ref == 'refs/heads/vision-a-native-integration'
         uses: actions/upload-artifact@v4
