@@ -1,0 +1,446 @@
+name: LAM TestFlight 3.1.1 (1202)
+on:
+  push:
+    branches: [fix/translate-live-watch-readiness]
+    paths: ['.github/workflows/testflight-translate-watch-1202.yml']
+permissions:
+  contents: read
+concurrency:
+  group: local-agent-lam-testflight-1202
+  cancel-in-progress: false
+
+jobs:
+  build_and_upload:
+    if: github.repository == 'xcodeahnonemulateur-blip/Local-agent-LAM'
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    steps:
+      - name: Require actual Apple Distribution and App Store Connect credentials
+        shell: bash
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          DIST_P12: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_P12_BASE64 }}
+          DIST_PASSWORD: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD }}
+          IPHONE_PROFILE: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+          WATCH_PROFILE: ${{ secrets.APPLE_WATCH_PROVISIONING_PROFILE_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          MISSING=0
+          for NAME in APPLE_TEAM_ID DIST_P12 DIST_PASSWORD IPHONE_PROFILE WATCH_PROFILE ASC_KEY_ID ASC_ISSUER_ID ASC_KEY; do
+            if [ -z "$(printenv "$NAME")" ]; then
+              echo "::error::TestFlight bloque : credential absent $NAME (verifier le nom dans GitHub Secrets)"
+              MISSING=1
+            fi
+          done
+          if [ "$MISSING" -ne 0 ]; then exit 1; fi
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Choisir le Xcode stable le plus récent
+        run: |
+          set -euo pipefail
+          ls -d /Applications/Xcode*.app || true
+          latest=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -vi beta | sort -V | tail -1 || true)
+          if [ -n "$latest" ]; then sudo xcode-select -s "$latest/Contents/Developer"; fi
+          xcodebuild -version
+
+      - name: Restore missing website voice bridge before compiling
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/restore_website_voice_bridge.py
+          grep -q 'public func speakWebsiteGuide(' SarahIA/SarahIA/ViewModels/ChatViewModel.swift
+          grep -q 'public func speakWebsiteGuideSequence(' SarahIA/SarahIA/ViewModels/ChatViewModel.swift
+          grep -q 'public func cancelWebsiteGuideSpeech()' SarahIA/SarahIA/ViewModels/ChatViewModel.swift
+          grep -q 'public func speakSequence(' SarahIA/SarahIA/Services/MultiAgentVoiceManager.swift
+
+
+      - name: Verify canonical Whisper voice runtime
+        run: |
+          set -euo pipefail
+          grep -q '^import whisper' SarahIA/SarahIA/Services/WhisperService.swift
+          grep -q 'whisper_full' SarahIA/SarahIA/Services/WhisperService.swift
+          grep -q 'public func prepareModel()' SarahIA/SarahIA/Services/WhisperService.swift
+          grep -q 'consecutiveVoiceChunks >= 2' SarahIA/SarahIA/Services/WhisperService.swift
+          grep -q 'setVoiceProcessingEnabled(true)' SarahIA/SarahIA/Services/WhisperService.swift
+          grep -q 'WhisperService.shared' SarahIA/SarahIA/Services/AppleSpeechRecognizer.swift
+          ! grep -q 'SFSpeechRecognizer' SarahIA/SarahIA/Services/AppleSpeechRecognizer.swift
+          grep -q 'WhisperSpeechRecognizer.shared.onVoiceActivity' SarahIA/SarahIA/ViewModels/ChatViewModel.swift
+          grep -q 'preserveActiveSpeech: true' SarahIA/SarahIA/ViewModels/ChatViewModel.swift
+          grep -q 'beginContinuousVoiceSession()' SarahIA/SarahIA/ViewModels/ChatViewModel.swift
+          grep -q 'endContinuousVoiceSession()' SarahIA/SarahIA/ViewModels/ChatViewModel.swift
+          grep -q 'currentSpokenText' SarahIA/SarahIA/Services/MultiAgentVoiceManager.swift
+          grep -q '!AudioSessionManager.shared.isContinuousVoiceSessionActive' SarahIA/SarahIA/Services/MultiAgentVoiceManager.swift
+          grep -q 'mode: .voiceChat' SarahIA/SarahIA/Services/AudioSessionManager.swift
+          echo 'Canonical OpenAI Whisper barge-in + iOS echo cancellation verified'
+
+      - name: Verify translation stack (no call code, no paid service)
+        run: |
+          set -euo pipefail
+          grep -q 'MLKitTranslate' SarahIA/SarahIA/Services/TranslationEngine.swift
+          grep -q 'public struct LiveTranslationView' SarahIA/SarahIA/Views/LiveTranslationView.swift
+          grep -q 'final class LiveWhisperTranscriber' SarahIA/SarahIA/Services/LiveSpeechTranslationPipeline.swift
+          if grep -rq 'WebRTCVoiceCallManager\|VoiceCallContactManager\|WhisperKit' SarahIA/SarahIA; then
+            echo 'Code d appel ou WhisperKit encore present'; exit 1
+          fi
+          if grep -rqi 'deepl\.com\|mymemory' SarahIA/SarahIA; then
+            echo 'Service payant encore present'; exit 1
+          fi
+          echo 'Translation stack verified'
+
+      - name: Verify Raphaël production web generation
+        run: |
+          set -euo pipefail
+          grep -q 'qualitySystemPrompt' SarahIA/SarahIA/Services/VAICodeEngine.swift
+          grep -q 'qualityReviewLocalBuild' SarahIA/SarahIA/Services/VAICodeEngine.swift
+          grep -q 'qualityReviewRemoteBuild' SarahIA/SarahIA/Services/VAICodeEngine.swift
+          grep -q 'duplicateIds' SarahIA/SarahIA/Services/VAICodeEngine.swift
+          grep -q 'unlabeledInputs' SarahIA/SarahIA/Services/VAICodeEngine.swift
+          grep -q 'validateCandidate(candidate, 2)' SarahIA/SarahIA/Services/VAICodeEngine.swift
+          grep -q 'index-r\\(project.revision).html' SarahIA/SarahIA/Services/VAICodeEngine.swift
+          grep -q 'SaaS / App' SarahIA/SarahIA/Views/ChatScreenView.swift
+          grep -q 'Blog / média' SarahIA/SarahIA/Views/ChatScreenView.swift
+          grep -q 'Pipeline : architecture → code → relecture qualité' SarahIA/SarahIA/ViewModels/ChatViewModel.swift
+          grep -q 'public final class QwenLocalCodeRuntime' SarahIA/SarahIA/Services/AIService.swift
+          grep -q 'QwenLocalCodeRuntime.shared.generate' SarahIA/SarahIA/Services/AIService.swift
+          grep -q 'llama_model_load_from_file' SarahIA/SarahIA/Services/AIService.swift
+          grep -q 'llama_decode' SarahIA/SarahIA/Services/AIService.swift
+          ! grep -A100 'public func generateLocalCodeDocument' SarahIA/SarahIA/Services/AIService.swift | grep -q 'LocalNeuralIntelligenceEngine.shared.generateLocalResponse'
+          echo 'Raphaël real Qwen3 GGUF + architecture → code → quality review → WebKit repair pipeline verified'
+
+      - name: Run Yohan routing regression
+        run: python3 .github/scripts/test_yohan_translation.py
+
+      - name: Build llama.cpp v0.4.1 XCFramework
+        run: |
+          set -euo pipefail
+          LLAMA_ROOT="$RUNNER_TEMP/llama.cpp"
+          rm -rf "$LLAMA_ROOT"
+          git clone --depth 1 --branch v0.4.1 https://github.com/ggml-org/llama.cpp.git "$LLAMA_ROOT"
+          cd "$LLAMA_ROOT"
+          ./build-xcframework.sh ios-device
+          test -d build-apple/llama.xcframework
+          find build-apple/llama.xcframework -maxdepth 3 -type d -name 'llama.framework' -print
+
+      - name: Build whisper.cpp v1.9.4 XCFramework
+        run: |
+          set -euo pipefail
+          WHISPER_ROOT="$RUNNER_TEMP/whisper.cpp"
+          rm -rf "$WHISPER_ROOT"
+          git clone --depth 1 --branch v1.9.4 https://github.com/ggml-org/whisper.cpp.git "$WHISPER_ROOT"
+          cd "$WHISPER_ROOT"
+          if [[ "$GITHUB_REF_NAME" == vision-a-native-integration ]]; then
+            # This job links the arm64 iPhone slice. Reuse the pinned upstream recipe for that slice.
+            python3 - <<'PYTHON'
+          from pathlib import Path
+
+          script = Path("build-xcframework.sh").read_text()
+          prefix = script[:script.index('echo "Building for iOS simulator..."')]
+          start = script.index('echo "Building for iOS devices..."')
+          end = script.index('echo "Building for macOS..."', start)
+          device = script[start:end]
+          package = """
+          setup_framework_structure build-ios-device "$IOS_MIN_OS_VERSION" ios
+          combine_static_libraries build-ios-device Release-iphoneos ios false
+          xcodebuild -create-xcframework -framework build-ios-device/framework/whisper.framework -output build-apple/whisper.xcframework
+          """
+          Path("build-ios-xcframework.sh").write_text(prefix + device + package)
+          PYTHON
+            bash build-ios-xcframework.sh
+          else
+            ./build-xcframework.sh
+          fi
+          test -d build-apple/whisper.xcframework
+          find build-apple/whisper.xcframework -maxdepth 3 -type d -name 'whisper.framework' -print
+
+      - name: Prepare verified bundled Whisper and device pack catalog
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/WhisperModels" "$RUNNER_TEMP/QwenModels"
+          curl -fL --retry 3 'https://raw.githubusercontent.com/openai/whisper/main/LICENSE' -o "$RUNNER_TEMP/WhisperModels/OpenAI-Whisper-MIT.txt"
+          curl -fL --retry 3 'https://huggingface.co/ggerganov/whisper.cpp/resolve/f281eb45af861ab5e5297d23694b7d46e090c02c/ggml-base-q5_1.bin' -o "$RUNNER_TEMP/WhisperModels/ggml-base.bin"
+          printf '%s  %s\n' '422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898' "$RUNNER_TEMP/WhisperModels/ggml-base.bin" | shasum -a 256 -c -
+          curl -fL --retry 3 'https://raw.githubusercontent.com/200012Yoel/Sarah-Engine-pack/8b3ced27e20f5f793cadb8ad3db3357c87d8f860/catalog/ios-device-packs-v2.json' -o "$RUNNER_TEMP/QwenModels/ios-device-packs-v2.json"
+          python3 -m json.tool "$RUNNER_TEMP/QwenModels/ios-device-packs-v2.json" >/dev/null
+          curl -fL --retry 3 'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/LICENSE' -o "$RUNNER_TEMP/QwenModels/LICENSE-1.5B"
+          cp "$RUNNER_TEMP/whisper.cpp/LICENSE" "$RUNNER_TEMP/WhisperModels/whisper.cpp-MIT.txt"
+          cp "$RUNNER_TEMP/llama.cpp/LICENSE" "$RUNNER_TEMP/WhisperModels/llama.cpp-MIT.txt"
+          mkdir -p "$RUNNER_TEMP/QwenModels"
+          curl -fL --retry 3 'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/LICENSE' -o "$RUNNER_TEMP/QwenModels/LICENSE"
+
+      - name: Xcode version
+        run: xcodebuild -version
+
+      - name: Install CocoaPods dependencies (Google ML Kit)
+        working-directory: SarahIA
+        run: |
+          set -euo pipefail
+          if ! command -v pod >/dev/null 2>&1; then
+            sudo gem install cocoapods --no-document
+          fi
+          pod install --repo-update
+          test -d Pods/MLKitTranslate
+
+      - name: Configure build number
+        run: |
+          set -euo pipefail
+          PLIST=SarahIA/SarahIA/Info.plist
+          # Continue the build sequence used before the repository migration.
+          BUILD_NUMBER=1202
+          plutil -replace MinimumOSVersion -string "16.2" "$PLIST"
+          plutil -replace CFBundleVersion -string "$BUILD_NUMBER" "$PLIST"
+          echo "LAM_BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
+          echo "LAM_APP_VERSION=$(plutil -extract CFBundleShortVersionString raw "$PLIST")" >> "$GITHUB_ENV"
+
+      - name: Build device app with Whisper and Qwen
+        run: |
+          set -euo pipefail
+          PROJECT_FILE="./SarahIA/SarahIA.xcodeproj"
+          PROJECT_DIR=$(dirname "$PROJECT_FILE")
+          PROJECT_NAME=$(basename "$PROJECT_FILE")
+
+          WHISPER_FRAMEWORK=$(find "$RUNNER_TEMP/whisper.cpp/build-apple/whisper.xcframework" -path '*/ios-arm64/whisper.framework' -type d -print -quit)
+          test -n "$WHISPER_FRAMEWORK"
+          test "$(basename "$(dirname "$WHISPER_FRAMEWORK")")" = "ios-arm64"
+          WHISPER_FRAMEWORK_DIR=$(dirname "$WHISPER_FRAMEWORK")
+          echo "Using iPhone Whisper framework: $WHISPER_FRAMEWORK"
+
+          LLAMA_FRAMEWORK=$(find "$RUNNER_TEMP/llama.cpp/build-apple/llama.xcframework" -path '*/ios-arm64/llama.framework' -type d -print -quit)
+          test -n "$LLAMA_FRAMEWORK"
+          test "$(basename "$(dirname "$LLAMA_FRAMEWORK")")" = "ios-arm64"
+          LLAMA_FRAMEWORK_DIR=$(dirname "$LLAMA_FRAMEWORK")
+          echo "Using iPhone llama.cpp framework: $LLAMA_FRAMEWORK"
+
+          cd "$PROJECT_DIR"
+          WORKSPACE_NAME="${PROJECT_NAME%.xcodeproj}.xcworkspace"
+          test -d "$WORKSPACE_NAME"
+          set -o pipefail
+          xcodebuild \
+            -workspace "$WORKSPACE_NAME" \
+            -scheme SarahIA \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$GITHUB_WORKSPACE/DerivedData" \
+            CURRENT_PROJECT_VERSION="$LAM_BUILD_NUMBER" \
+            MARKETING_VERSION="$LAM_APP_VERSION" \
+            IPHONEOS_DEPLOYMENT_TARGET=16.2 \
+            ENABLE_USER_SCRIPT_SANDBOXING=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY='' \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            SWIFT_TREAT_WARNINGS_AS_ERRORS=NO \
+            CLANG_ENABLE_MODULES=YES \
+            FRAMEWORK_SEARCH_PATHS="\$(inherited) $WHISPER_FRAMEWORK_DIR $LLAMA_FRAMEWORK_DIR" \
+            LD_RUNPATH_SEARCH_PATHS='$(inherited) @executable_path/Frameworks' \
+            build 2>&1 | tee "$GITHUB_WORKSPACE/xcodebuild.log"
+          grep -q '\*\* BUILD SUCCEEDED \*\*' "$GITHUB_WORKSPACE/xcodebuild.log"
+
+      - name: Bundle local AI frameworks, Whisper and licenses
+        run: |
+          set -euo pipefail
+          APP_PATH=$(find "$GITHUB_WORKSPACE/DerivedData" -name 'SarahIA.app' -type d | head -n 1)
+          test -n "$APP_PATH"
+          mkdir -p "$APP_PATH/WhisperModels"
+          cp "$RUNNER_TEMP/WhisperModels/OpenAI-Whisper-MIT.txt" "$APP_PATH/WhisperModels/"
+          cp "$RUNNER_TEMP/WhisperModels/whisper.cpp-MIT.txt" "$APP_PATH/WhisperModels/"
+          cp "$RUNNER_TEMP/WhisperModels/llama.cpp-MIT.txt" "$APP_PATH/WhisperModels/"
+          cp "$RUNNER_TEMP/QwenModels/LICENSE" "$APP_PATH/Qwen-Apache-2.0-LICENSE.txt"
+          cp "$RUNNER_TEMP/QwenModels/LICENSE-1.5B" "$APP_PATH/Qwen2.5-1.5B-LICENSE.txt"
+          cp "$RUNNER_TEMP/WhisperModels/ggml-base.bin" "$APP_PATH/WhisperModels/ggml-base.bin"
+          mkdir -p "$APP_PATH/SarahEngine"
+          cp "$RUNNER_TEMP/QwenModels/ios-device-packs-v2.json" "$APP_PATH/SarahEngine/"
+          printf '%s  %s\n' '422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898' "$APP_PATH/WhisperModels/ggml-base.bin" | shasum -a 256 -c -
+
+          WHISPER_FRAMEWORK=$(find "$RUNNER_TEMP/whisper.cpp/build-apple/whisper.xcframework" -path '*/ios-arm64/whisper.framework' -type d -print -quit)
+          test -n "$WHISPER_FRAMEWORK"
+          if file "$WHISPER_FRAMEWORK/whisper" | grep -q 'dynamically linked shared library'; then
+            mkdir -p "$APP_PATH/Frameworks"
+            cp -R "$WHISPER_FRAMEWORK" "$APP_PATH/Frameworks/"
+          fi
+
+          LLAMA_FRAMEWORK=$(find "$RUNNER_TEMP/llama.cpp/build-apple/llama.xcframework" -path '*/ios-arm64/llama.framework' -type d -print -quit)
+          test -n "$LLAMA_FRAMEWORK"
+          if file "$LLAMA_FRAMEWORK/llama" | grep -q 'dynamically linked shared library'; then
+            mkdir -p "$APP_PATH/Frameworks"
+            cp -R "$LLAMA_FRAMEWORK" "$APP_PATH/Frameworks/"
+          fi
+
+          du -sh "$APP_PATH/WhisperModels"
+
+      - name: Package IPA
+        run: |
+          set -eo pipefail
+          APP_PATH=$(find "$GITHUB_WORKSPACE/DerivedData" -name 'SarahIA.app' -type d | head -n 1)
+          test -n "$APP_PATH"
+          rm -rf /tmp/Payload && mkdir -p /tmp/Payload
+          cp -R "$APP_PATH" /tmp/Payload/
+          APP_TARGET_DIR="/tmp/Payload/$(basename "$APP_PATH")"
+          if [ -d "$APP_TARGET_DIR/Frameworks" ]; then
+            find "$APP_TARGET_DIR/Frameworks" -type d -name '*.framework' -print0 | while IFS= read -r -d '' F; do codesign -f -s - "$F"; done
+          fi
+          if [ -d "$APP_TARGET_DIR/PlugIns" ]; then
+            find "$APP_TARGET_DIR/PlugIns" -type d -name '*.appex' -print0 | while IFS= read -r -d '' E; do codesign -f -s - "$E"; done
+          fi
+          WATCH_APP="$APP_TARGET_DIR/Watch/SarahiaWatch.app"
+          test -d "$WATCH_APP"
+          test -s "$WATCH_APP/Assets.car"
+          for KEY in CFBundleShortVersionString CFBundleVersion; do
+            test "$(plutil -extract "$KEY" raw "$WATCH_APP/Info.plist")" = "$(plutil -extract "$KEY" raw "$APP_TARGET_DIR/Info.plist")"
+          done
+          codesign -f -s - "$WATCH_APP"
+          codesign -f -s - "$APP_TARGET_DIR"
+          codesign --verify --deep --strict "$APP_TARGET_DIR"
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cd /tmp && zip -ryq "$GITHUB_WORKSPACE/dist/SarahIA.ipa" Payload
+          ls -lh "$GITHUB_WORKSPACE/dist/SarahIA.ipa"
+
+      - name: Verify IPA includes Whisper and no chat weights
+        run: |
+          set -euo pipefail
+          IPA="$GITHUB_WORKSPACE/dist/SarahIA.ipa"
+          unzip -Z -1 "$IPA" > "$RUNNER_TEMP/ipa-entries.txt"
+          grep -q '/SarahIA.app/SarahIA$' "$RUNNER_TEMP/ipa-entries.txt"
+          grep -q '/Watch/SarahiaWatch.app/' "$RUNNER_TEMP/ipa-entries.txt"
+          grep -Fq '/WhisperModels/ggml-base.bin' "$RUNNER_TEMP/ipa-entries.txt"
+          grep -Fq '/WhisperModels/OpenAI-Whisper-MIT.txt' "$RUNNER_TEMP/ipa-entries.txt"
+          grep -Fq '/WhisperModels/whisper.cpp-MIT.txt' "$RUNNER_TEMP/ipa-entries.txt"
+          grep -Fq '/SarahEngine/ios-device-packs-v2.json' "$RUNNER_TEMP/ipa-entries.txt"
+          if grep -Ei '\.(gguf|safetensors)$' "$RUNNER_TEMP/ipa-entries.txt"; then
+            echo 'Unexpected model weights in lightweight IPA'; exit 1
+          fi
+          ls -lh "$IPA"
+
+      - name: Check the IPA from this exact workflow run
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/sarahia"
+          cd "$RUNNER_TEMP/sarahia"
+          unzip -qq "$GITHUB_WORKSPACE/dist/SarahIA.ipa"
+          test -s Payload/SarahIA.app/WhisperModels/ggml-base.bin
+          test -s Payload/SarahIA.app/WhisperModels/OpenAI-Whisper-MIT.txt
+          test -s Payload/SarahIA.app/SarahEngine/ios-device-packs-v2.json
+          echo '422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898  Payload/SarahIA.app/WhisperModels/ggml-base.bin' | shasum -a 256 -c -
+          APP="$RUNNER_TEMP/sarahia/Payload/SarahIA.app"
+          WATCH="$APP/Watch/SarahiaWatch.app"
+          test -d "$WATCH"
+          EXPECTED_BUILD_NUMBER=1202
+          ACTUAL_BUILD_NUMBER="$(plutil -extract CFBundleVersion raw "$APP/Info.plist")"
+          if [ "$ACTUAL_BUILD_NUMBER" != "$EXPECTED_BUILD_NUMBER" ]; then
+            echo "::error::IPA incompatible avec le build demandé : build attendu $EXPECTED_BUILD_NUMBER."
+            exit 1
+          fi
+          echo "Build iPhone et Apple Watch sélectionné : $EXPECTED_BUILD_NUMBER" >> "$GITHUB_STEP_SUMMARY"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")" = com.localagentllm.apple
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$WATCH/Info.plist")" = com.localagentllm.apple.watchkitapp
+          test "$(plutil -extract WKCompanionAppBundleIdentifier raw "$WATCH/Info.plist")" = com.localagentllm.apple
+          test -s "$WATCH/Assets.car"
+          for BUNDLE in "$APP" "$WATCH"; do
+            test -x "$BUNDLE/$(plutil -extract CFBundleExecutable raw "$BUNDLE/Info.plist")"
+          done
+          for KEY in CFBundleShortVersionString CFBundleVersion; do
+            test "$(plutil -extract "$KEY" raw "$WATCH/Info.plist")" = "$(plutil -extract "$KEY" raw "$APP/Info.plist")"
+          done
+
+      - name: Import Apple Distribution certificate and both provisioning profiles
+        shell: bash
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          DIST_P12: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_P12_BASE64 }}
+          DIST_PASSWORD: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD }}
+          IPHONE_PROFILE: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+          WATCH_PROFILE: ${{ secrets.APPLE_WATCH_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          WORK="$RUNNER_TEMP/sarahia"
+          printf %s "$DIST_P12" | base64 -D > "$WORK/distribution.p12"
+          printf %s "$IPHONE_PROFILE" | base64 -D > "$WORK/iphone.mobileprovision"
+          printf %s "$WATCH_PROFILE" | base64 -D > "$WORK/watch.mobileprovision"
+          KEYCHAIN="$RUNNER_TEMP/sarahia-testflight.keychain-db"
+          PASSWORD="$(openssl rand -hex 20)"
+          printf '::add-mask::%s\n' "$PASSWORD"
+          security create-keychain -p "$PASSWORD" "$KEYCHAIN"
+          security unlock-keychain -p "$PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security import "$WORK/distribution.p12" -k "$KEYCHAIN" -P "$DIST_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$PASSWORD" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN"
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" | grep 'Apple Distribution:' | head -n 1 | awk '{print $2}')"
+          test -n "$IDENTITY"
+          echo "SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+          for TYPE in iphone watch; do
+            security cms -D -i "$WORK/$TYPE.mobileprovision" > "$WORK/$TYPE-profile.plist"
+            plutil -extract Entitlements xml1 -o "$WORK/$TYPE-entitlements.plist" "$WORK/$TYPE-profile.plist"
+            TEAM="$(/usr/libexec/PlistBuddy -c 'Print :TeamIdentifier:0' "$WORK/$TYPE-profile.plist")"
+            if [ "$TEAM" != "$APPLE_TEAM_ID" ]; then
+              echo "::error::Le profil $TYPE est associe a une autre equipe Apple."
+              exit 1
+            fi
+          done
+
+      - name: Sign iPhone and embedded Apple Watch with matching profiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          WORK="$RUNNER_TEMP/sarahia"
+          APP="$WORK/Payload/SarahIA.app"
+          WATCH="$APP/Watch/SarahiaWatch.app"
+          # App Store Connect has closed the 3.1.0 prerelease train.
+          for BUNDLE in "$APP" "$WATCH"; do
+            plutil -replace CFBundleShortVersionString -string 3.1.1 "$BUNDLE/Info.plist"
+          done
+          cp "$WORK/iphone.mobileprovision" "$APP/embedded.mobileprovision"
+          cp "$WORK/watch.mobileprovision" "$WATCH/embedded.mobileprovision"
+          for BUNDLE in "$WATCH" "$APP"; do
+            if [ -d "$BUNDLE/Frameworks" ]; then
+              find "$BUNDLE/Frameworks" -name '*.framework' -type d -print0 | while IFS= read -r -d '' F; do
+                codesign -f -s "$SIGN_IDENTITY" --timestamp=none "$F"
+              done
+              find "$BUNDLE/Frameworks" -name '*.dylib' -type f -print0 | while IFS= read -r -d '' F; do
+                codesign -f -s "$SIGN_IDENTITY" --timestamp=none "$F"
+              done
+            fi
+          done
+          if [ -d "$APP/PlugIns" ]; then echo "::error::Profils manquants pour des extensions iOS"; exit 1; fi
+          codesign -f -s "$SIGN_IDENTITY" --timestamp=none --entitlements "$WORK/watch-entitlements.plist" "$WATCH"
+          codesign -f -s "$SIGN_IDENTITY" --timestamp=none --entitlements "$WORK/iphone-entitlements.plist" "$APP"
+          codesign --verify --deep --strict "$APP"
+          cd "$WORK"
+          zip -qry -0 LocalAgentLLM-TestFlight.ipa Payload
+          test -s LocalAgentLLM-TestFlight.ipa
+
+      - name: Upload signed iPhone and Apple Watch build to TestFlight
+        shell: bash
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          KEY_FILE="$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8"
+          trap 'rm -f "$KEY_FILE"' EXIT
+          if printf '%s' "$ASC_KEY" | grep -q "BEGIN PRIVATE KEY"; then
+            printf %s "$ASC_KEY" > "$KEY_FILE"
+          else
+            printf %s "$ASC_KEY" | base64 -D > "$KEY_FILE"
+          fi
+          chmod 600 "$KEY_FILE"
+          xcrun altool --upload-app --type ios             --file "$RUNNER_TEMP/sarahia/LocalAgentLLM-TestFlight.ipa"             --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+          echo 'Envoi accepte par App Store Connect ; attendre la validation Apple puis activer les testeurs.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove temporary signing material
+        if: always()
+        shell: bash
+        run: |
+          security delete-keychain "$RUNNER_TEMP/sarahia-testflight.keychain-db" 2>/dev/null || true
+          rm -rf "$RUNNER_TEMP/sarahia"
