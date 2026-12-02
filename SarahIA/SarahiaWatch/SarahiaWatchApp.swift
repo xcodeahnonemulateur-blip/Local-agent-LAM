@@ -469,6 +469,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
     private var startEpoch = 0
     private var retryStart: DispatchWorkItem?
     private var startDeadline = Date.distantPast
+    private var lastPhoneRecoveryAttempt = Date.distantPast
     private var queuedStartNotice = false
     private let outstandingPackets = DispatchSemaphore(value: 3)
     private var lastLevelUpdate = ProcessInfo.processInfo.systemUptime
@@ -609,6 +610,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
             }
             sendQueue.sync { audioConverter = converter }
             if tapInstalled { input.removeTap(onBus: 0); tapInstalled = false }
+            let captureEpoch = startEpoch
             input.installTap(onBus: 0, bufferSize: 2048, format: inputFormat) { [weak self] buffer, _ in
                 // The engine owns the tap buffer; copy before leaving its callback.
                 guard let self, buffer.frameLength > 0, WCSession.default.activationState == .activated, WCSession.default.isReachable,
@@ -628,7 +630,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
                 }
                 self.sendQueue.async {
                     defer { self.pendingAudio.signal() }
-                    self.transmit(copy, to: outputFormat)
+                    self.transmit(copy, to: outputFormat, epoch: captureEpoch)
                 }
             }
             tapInstalled = true
@@ -657,7 +659,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         }
     }
 
-    private func transmit(_ source: AVAudioPCMBuffer, to format: AVAudioFormat) {
+    private func transmit(_ source: AVAudioPCMBuffer, to format: AVAudioFormat, epoch: Int) {
         guard WCSession.default.activationState == .activated, WCSession.default.isReachable,
               let converter = audioConverter, converter.inputFormat.isEqual(source.format) else { return }
         let ratio = format.sampleRate / source.format.sampleRate
@@ -692,15 +694,40 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         packet.append(Data(bytes: samples, count: sampleCount * MemoryLayout<Int16>.size))
         guard outstandingPackets.wait(timeout: .now()) == .success else { return }
         let slots = outstandingPackets
-        WCSession.default.sendMessageData(packet, replyHandler: { _ in
+        WCSession.default.sendMessageData(packet, replyHandler: { [weak self] reply in
             slots.signal()
+            guard reply.first != 1 else { return }
+            DispatchQueue.main.async { self?.recoverPhoneTranslation(epoch: epoch) }
         }, errorHandler: { [weak self] _ in
             slots.signal()
             DispatchQueue.main.async {
-                guard let self, self.isRecording else { return }
+                guard let self, self.isRecording, self.startEpoch == epoch else { return }
                 self.message = "Transmission interrompue. Vérifie l’iPhone."
             }
         })
+    }
+
+    private func recoverPhoneTranslation(epoch: Int) {
+        guard isRecording, mode == "translate", startEpoch == epoch,
+              WCSession.default.isReachable,
+              Date().timeIntervalSince(lastPhoneRecoveryAttempt) >= 3 else { return }
+        lastPhoneRecoveryAttempt = Date()
+        message = "Reconnexion à Translate Live…"
+        WCSession.default.sendMessage(["type": "watch.start", "mode": mode, "voice": phoneVoiceEnabled],
+            replyHandler: { [weak self] reply in
+                DispatchQueue.main.async {
+                    guard let self, self.isRecording, self.startEpoch == epoch else { return }
+                    self.message = reply["ready"] as? Bool == true
+                        ? "Micro Apple Watch actif"
+                        : reply["text"] as? String ?? "Ouvre Translate Live sur l’iPhone."
+                }
+            },
+            errorHandler: { [weak self] _ in
+                DispatchQueue.main.async {
+                    guard let self, self.isRecording, self.startEpoch == epoch else { return }
+                    self.message = "Liaison iPhone interrompue"
+                }
+            })
     }
 
     func stop(notifyPhone: Bool = true) {

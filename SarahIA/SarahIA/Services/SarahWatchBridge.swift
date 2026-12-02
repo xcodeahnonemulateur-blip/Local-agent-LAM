@@ -157,7 +157,7 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
 
     func session(_ session: WCSession, didReceiveMessageData messageData: Data) {
         // 'SAR1' = PCM signé 16-bit LE / 16 kHz / 1 canal.
-        guard messageData.count > 4,
+        guard messageData.count > 4, messageData.count <= 65_536,
               messageData.prefix(4).elementsEqual([0x53, 0x41, 0x52, 0x31]),
               (messageData.count - 4) % 2 == 0 else { return }
         DispatchQueue.main.async {
@@ -174,8 +174,8 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
             return
         }
         DispatchQueue.main.async {
-            LiveTranslationSession.shared.ingestWatchPCM(messageData)
-            replyHandler(Data([1]))
+            let accepted = LiveTranslationSession.shared.ingestWatchPCM(messageData)
+            replyHandler(accepted ? Data([1]) : Data())
         }
     }
 

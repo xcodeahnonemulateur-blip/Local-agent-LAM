@@ -121,7 +121,8 @@ public final class LiveTranslationSession: ObservableObject {
 
     /// Démarrage sans AVAudioEngine et sans micro iPhone.
     public func startFromWatch() {
-        guard !isActive && !isStarting else { return }
+        guard !isActive else { return }
+        // Supprime une demande d'autorisation du micro iPhone encore en attente.
         startupEpoch &+= 1
         isStarting = false
         lastError = nil
@@ -142,33 +143,37 @@ public final class LiveTranslationSession: ObservableObject {
         } catch {
             lastError = "Sortie audio iPhone : \(error.localizedDescription)"
         }
-        pipeline.startPipeline(with: languagePair)
+        pipeline.startPipeline(with: languagePair, prefersLocalWatchRecognition: true)
         isActive = true
         #if canImport(UIKit)
         UIApplication.shared.isIdleTimerDisabled = true
         #endif
     }
 
-    /// Appelé sur la file WatchConnectivity ; aucun audio du téléphone.
-    public func ingestWatchPCM(_ packet: Data) {
+    /// Réception sur le thread principal. L'accusé confirme la session, même en mode muet.
+    @discardableResult
+    public func ingestWatchPCM(_ packet: Data) -> Bool {
         muteLock.lock()
         let muted = audioThreadMuted
         muteLock.unlock()
-        guard isActive, microphoneSource == .watch, !muted else { return }
+        guard isActive, microphoneSource == .watch else { return false }
         if lastError == watchLinkNotice { lastError = nil }
-        let bytes = [UInt8](packet.dropFirst(4))
-        let count = bytes.count / 2
-        guard count > 0,
+        guard !muted else { return true }
+        guard packet.count > 4, (packet.count - 4).isMultiple(of: 2),
               let format = AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1),
-              let buffer = AVAudioPCMBuffer(pcmFormat: format,
-                                            frameCapacity: AVAudioFrameCount(count)),
-              let samples = buffer.floatChannelData?[0] else { return }
-        buffer.frameLength = AVAudioFrameCount(count)
-        for n in 0..<count {
-            let raw = UInt16(bytes[n * 2]) | (UInt16(bytes[n * 2 + 1]) << 8)
-            samples[n] = Float(Int16(bitPattern: raw)) / 32_768.0
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount((packet.count - 4) / 2)),
+              let samples = buffer.floatChannelData?[0] else { return false }
+        buffer.frameLength = buffer.frameCapacity
+        packet.withUnsafeBytes { bytes in
+            let pcm = bytes.bindMemory(to: UInt8.self)
+            for index in 0..<Int(buffer.frameLength) {
+                let offset = 4 + index * 2
+                let value = UInt16(pcm[offset]) | (UInt16(pcm[offset + 1]) << 8)
+                samples[index] = Float(Int16(bitPattern: value)) / 32_768
+            }
         }
         pipeline.processMicrophoneBuffer(buffer)
+        return true
     }
 
     public func setWatchError(_ message: String) {
@@ -237,7 +242,7 @@ public final class LiveTranslationSession: ObservableObject {
     public func setLanguages(_ pair: LiveLanguagePair) {
         languagePair = pair
         if isActive {
-            pipeline.startPipeline(with: pair)
+            pipeline.startPipeline(with: pair, prefersLocalWatchRecognition: microphoneSource == .watch)
         }
     }
 

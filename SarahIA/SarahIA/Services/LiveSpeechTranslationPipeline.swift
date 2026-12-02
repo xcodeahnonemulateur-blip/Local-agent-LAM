@@ -82,6 +82,7 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
     // MARK: - État (thread principal uniquement)
 
     private var currentLanguagePair = LiveLanguagePair()
+    private var prefersLocalWatchRecognition = false
     private var isPipelineRunning = false
     private var pipelineEpoch = 0 // Invalidation des réponses d'une ancienne session
     /// Incrémenté à chaque nouvelle session : les résultats d'une ancienne session sont ignorés.
@@ -108,11 +109,12 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
 
     // MARK: - Démarrage / Arrêt
 
-    public func startPipeline(with languagePair: LiveLanguagePair) {
+    public func startPipeline(with languagePair: LiveLanguagePair, prefersLocalWatchRecognition: Bool = false) {
         runOnMain { [weak self] in
             guard let self = self else { return }
             self.stopPipelineOnMain()
             self.currentLanguagePair = languagePair
+            self.prefersLocalWatchRecognition = prefersLocalWatchRecognition
             self.isPipelineRunning = true
             self.hasShownUnavailableNotice = false
             let recognitionEpoch = self.pipelineEpoch
@@ -120,6 +122,11 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
             // Packs de traduction Google + modèle Whisper : prêts pour le hors ligne
             TranslationEngine.shared.prepareOfflinePacks(for: [languagePair.sourceLanguage, languagePair.targetLanguage])
             LiveWhisperTranscriber.shared.prepare()
+            if prefersLocalWatchRecognition && LiveWhisperTranscriber.isAvailable {
+                self.localSpeechRecognizer = nil
+                self.startRecognitionSession()
+                return
+            }
 
             let localeId = self.localeIdentifier(for: languagePair.sourceLanguage)
             self.localSpeechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: localeId))
@@ -143,7 +150,7 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
             let needsRestart = newPair.sourceLanguage != self.currentLanguagePair.sourceLanguage
             self.currentLanguagePair = newPair
             if needsRestart && self.isPipelineRunning {
-                self.startPipeline(with: newPair)
+                self.startPipeline(with: newPair, prefersLocalWatchRecognition: self.prefersLocalWatchRecognition)
             } else if !newPair.isVoiceEnabled, self.speechSynthesizer.isSpeaking {
                 // Le bouton Muet coupe immédiatement la lecture puis reprend le micro.
                 self.speakingUtterance = nil
@@ -237,10 +244,11 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
     // MARK: - Choix du moteur de reconnaissance
 
     private func chooseRecognitionMode() -> RecognitionMode {
+        if prefersLocalWatchRecognition && LiveWhisperTranscriber.isAvailable { return .whisper }
         let appleAuthorized = SFSpeechRecognizer.authorizationStatus() == .authorized
         let appleWorks: Bool = {
             guard appleAuthorized, let recognizer = localSpeechRecognizer, recognizer.isAvailable else { return false }
-            return NetworkMonitor.shared.isOnline || recognizer.supportsOnDeviceRecognition
+            return recognizer.supportsOnDeviceRecognition || (!prefersLocalWatchRecognition && NetworkMonitor.shared.isOnline)
         }()
         if appleWorks { return .apple }
         if LiveWhisperTranscriber.isAvailable { return .whisper }
@@ -420,9 +428,12 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         _whisperFinalizeRequested = false
         audioLock.unlock()
 
-        whisperPartialTimer = Timer.scheduledTimer(withTimeInterval: whisperPartialInterval, repeats: true) { [weak self] _ in
+        let interval = prefersLocalWatchRecognition ? 1.5 : whisperPartialInterval
+        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             self?.runWhisperPartial()
         }
+        RunLoop.main.add(timer, forMode: .common)
+        whisperPartialTimer = timer
     }
 
     /// Thread audio : conversion 16 kHz mono, détection de voix et de fin de phrase.
@@ -467,6 +478,10 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
     }
 
     private func convertTo16kMono(_ buffer: AVAudioPCMBuffer) -> [Float]? {
+        if buffer.format.sampleRate == whisperSampleRate, buffer.format.channelCount == 1,
+           let channel = buffer.floatChannelData?[0] {
+            return Array(UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength)))
+        }
         guard let targetFormat = AVAudioFormat(
             commonFormat: .pcmFormatFloat32,
             sampleRate: whisperSampleRate,
@@ -510,8 +525,8 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         // L'inférence partielle sur tout le buffer en permanence surcharge l'iPhone.
         // En économie d'énergie / chauffe, on garde seulement la transcription finale.
         let state = ProcessInfo.processInfo.thermalState
-        guard !ProcessInfo.processInfo.isLowPowerModeEnabled,
-              state != .serious, state != .critical else { return }
+        guard state != .serious, state != .critical,
+              prefersLocalWatchRecognition || !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
 
         audioLock.lock()
         let isWhisper = _mode == .whisper
@@ -597,7 +612,7 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         // 1. Le texte original s'affiche tout de suite
         publishLocalItem(original: text, translated: currentPartialTranslation.isEmpty ? "…" : currentPartialTranslation, isFinal: false)
 
-        // 2. Traduction rapide, limitée à 4 par seconde
+        // 2. Traduction rapide, limitée par partialTranslationInterval.
         pendingPartialText = text
         schedulePartialTranslation()
     }
@@ -608,9 +623,11 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         let wait = partialTranslationInterval - Date().timeIntervalSince(lastPartialTranslationDate)
         if wait > 0 {
             isPartialTranslationInFlight = true
+            let epoch = pipelineEpoch
             DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
-                self?.isPartialTranslationInFlight = false
-                self?.schedulePartialTranslation()
+                guard let self, self.isPipelineRunning, self.pipelineEpoch == epoch else { return }
+                self.isPartialTranslationInFlight = false
+                self.schedulePartialTranslation()
             }
             return
         }
