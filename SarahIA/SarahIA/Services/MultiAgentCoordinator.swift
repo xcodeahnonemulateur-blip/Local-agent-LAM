@@ -57,6 +57,7 @@ public final class MultiAgentCoordinator {
         query: String,
         currentAgent: AgentType? = nil,
         explicitAgent: AgentType? = nil,
+        onRouted: ((AgentType) -> Void)? = nil,
         completion: @escaping (AgentResponse) -> Void
     ) {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -65,6 +66,7 @@ public final class MultiAgentCoordinator {
         
         // 1. Détection prioritaire d'un ordre explicite de passage / bascule d'agent
         if let switchMatch = detectSwitchCommand(normalized: normalized, original: trimmed) {
+            onRouted?(switchMatch.targetAgent)
             handleAgentHandoff(from: sourceAgent, to: switchMatch.targetAgent, residualPrompt: switchMatch.residualPrompt, completion: completion)
             return
         }
@@ -78,6 +80,7 @@ public final class MultiAgentCoordinator {
         
         // 2.5 Détection de question sur l'identité ("Tu es qui ?", "Qui es-tu ?", "C'est quoi les noms des agents ?", "Quels sont les agents ?")
         if let identityResponse = evaluateAgentIdentityAndTeam(normalized: normalized, activeAgent: resolvedAgent) {
+            onRouted?(identityResponse.agent)
             completion(identityResponse)
             return
         }
@@ -85,6 +88,7 @@ public final class MultiAgentCoordinator {
         // Les demandes géographiques passent par MapKit AVANT le moteur texte.
         // Sinon un petit modèle peut répéter la question sans ouvrir de carte.
         if let placeQuery = SarahPlaceSearchService.shared.extractPlaceQuery(from: trimmed) {
+            onRouted?(.sarah)
             SarahPlaceSearchService.shared.search(placeQuery) { result in
                 switch result {
                 case .success(let place):
@@ -107,6 +111,7 @@ public final class MultiAgentCoordinator {
         }
 
         // 3. Exécution selon l'agent
+        onRouted?(resolvedAgent)
         switch resolvedAgent {
         case .yohan:
             processWithYohan(text: trimmed, completion: completion)
