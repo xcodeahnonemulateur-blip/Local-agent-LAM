@@ -1,24 +1,17 @@
-name: Local Agent LLM iPhone and Watch to TestFlight
+name: Vision A - Upload to TestFlight
 on:
-  workflow_run:
-    workflows: ["iOS 27 Local AI Build"]
-    types: [completed]
-  workflow_dispatch:
-    inputs:
-      build_number:
-        description: 'Numéro exact du build iPhone et Watch dans la release GitHub'
-        type: string
-        required: true
+  push:
+    branches: [vision-a-native-integration]
+    paths: ['.github/workflows/testflight-upload.yml']
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: local-agent-llm-testflight-upload
   cancel-in-progress: false
 jobs:
   upload:
-    # Release hold: audit and physical device validation are incomplete.
-    if: false
-    runs-on: macos-latest  # xcode-27 ne trouve plus de Mac depuis le build #12
+    runs-on: macos-26-intel
     timeout-minutes: 60
     env:
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -30,10 +23,6 @@ jobs:
       ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
       ASC_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
       GH_TOKEN: ${{ github.token }}
-      GH_EVENT_NAME: ${{ github.event_name }}
-      GH_SOURCE_CREATED_AT: ${{ github.event.workflow_run.created_at }}
-      GH_SOURCE_RUN_NUMBER: ${{ github.event.workflow_run.run_number }}
-      REQUESTED_BUILD_NUMBER: ${{ inputs.build_number }}
     steps:
       - name: Choisir le Xcode stable le plus récent
         run: |
@@ -61,16 +50,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/sarahia"
-          gh release download sarah-ia-latest-fix --repo "$GITHUB_REPOSITORY" --pattern SarahIA.ipa --dir "$RUNNER_TEMP/sarahia" --clobber
-          test -s "$RUNNER_TEMP/sarahia/SarahIA.ipa"
-          if [ "$GH_EVENT_NAME" = workflow_run ]; then
-            ASSET_TIME="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/sarah-ia-latest-fix" --jq '[.assets[] | select(.name == "SarahIA.ipa") | .updated_at] | first')"
-            if [ -z "$ASSET_TIME" ] || [[ "$ASSET_TIME" < "$GH_SOURCE_CREATED_AT" ]]; then
-              echo "::error::IPA de la release trop ancienne par rapport au nouveau build."
-              exit 1
-            fi
-          fi
           cd "$RUNNER_TEMP/sarahia"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15631902618/zip" > Vision-A.zip
+          echo '28caa2c2120a6b6fa6a91277bdf14c343bec8e1f628e60c29e82fde5cc0c0058  Vision-A.zip' | shasum -a 256 -c -
+          unzip -qq Vision-A.zip SarahIA.ipa
           unzip -qq SarahIA.ipa
           test -s Payload/SarahIA.app/WhisperModels/ggml-base.bin
           test -s Payload/SarahIA.app/WhisperModels/OpenAI-Whisper-MIT.txt
@@ -79,14 +62,7 @@ jobs:
           APP="$RUNNER_TEMP/sarahia/Payload/SarahIA.app"
           WATCH="$APP/Watch/SarahiaWatch.app"
           test -d "$WATCH"
-          if [ "$GH_EVENT_NAME" = workflow_run ]; then
-            [[ "$GH_SOURCE_RUN_NUMBER" =~ ^[1-9][0-9]*$ ]]
-            # Match the build number assigned by ios-build.yml.
-            EXPECTED_BUILD_NUMBER=$((1100 + GH_SOURCE_RUN_NUMBER))
-          else
-            [[ "$REQUESTED_BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]]
-            EXPECTED_BUILD_NUMBER="$REQUESTED_BUILD_NUMBER"
-          fi
+          EXPECTED_BUILD_NUMBER=1142
           ACTUAL_BUILD_NUMBER="$(plutil -extract CFBundleVersion raw "$APP/Info.plist")"
           if [ "$ACTUAL_BUILD_NUMBER" != "$EXPECTED_BUILD_NUMBER" ]; then
             echo "::error::IPA incompatible avec le build demandé : build attendu $EXPECTED_BUILD_NUMBER."
