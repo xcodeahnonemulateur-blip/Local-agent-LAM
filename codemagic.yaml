@@ -12,6 +12,10 @@ workflows:
     triggering:
       events: []
     scripts:
+      - name: Blocage conformité avant distribution
+        script: |
+          echo 'Publication bloquée : audit LAM incomplet (LAM_conformite.md).'
+          exit 1
       - name: Vérifier les secrets Apple
         script: |
           set -euo pipefail
