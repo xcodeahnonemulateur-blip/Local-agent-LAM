@@ -121,7 +121,10 @@ struct PinnedHTTPClient {
         if let body, body.count > SarayaProtocol.maxBytes { throw SarayaBridgeError.tooLarge }
         let delegate = PinnedSessionDelegate(host: host, pin: pin, onUpload: onUpload)
         let config = URLSessionConfiguration.ephemeral
-        config.tlsMinimumSupportedProtocolVersion = .TLSv12
+        // Require modern forward-secret transport; never downgrade to plaintext.
+        config.tlsMinimumSupportedProtocolVersion = .TLSv13
+        config.urlCredentialStorage = nil
+        config.connectionProxyDictionary = [:]
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         config.timeoutIntervalForRequest = 6
         config.timeoutIntervalForResource = 30
@@ -135,6 +138,7 @@ struct PinnedHTTPClient {
         var request = URLRequest(url: url)
         request.httpMethod = body == nil ? "GET" : "POST"
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         let result: (Data, URLResponse)
         if let body {
