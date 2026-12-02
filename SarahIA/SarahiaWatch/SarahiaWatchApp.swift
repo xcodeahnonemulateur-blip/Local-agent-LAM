@@ -467,8 +467,11 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
     private var pendingStartMode: String?
     @Published private(set) var isStarting = false
     private var startEpoch = 0
+    private var captureEpoch = 0
+    private var isAudioInterrupted = false
     private var retryStart: DispatchWorkItem?
     private let waitingForPhoneAudio = "En attente de l’audio sur l’iPhone…"
+    private let watchLinkNoAudio = "Liaison momentanément indisponible…"
     private let resumePhoneAudio = "L’iPhone ne reçoit plus l’audio. Vérifie Translate Live."
     private let activeWatchAudio = "Micro Apple Watch actif"
     private var lastAcceptedAudioAt = Date.distantPast
@@ -479,6 +482,9 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
 
     override init() {
         super.init()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(audioSessionInterrupted(_:)),
+            name: AVAudioSession.interruptionNotification, object: AVAudioSession.sharedInstance())
         guard WCSession.isSupported() else { return }
         let s = WCSession.default
         s.delegate = self
@@ -595,7 +601,8 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     private func startAudioCapture(mode: String) {
-        let captureEpoch = startEpoch
+        captureEpoch &+= 1
+        let captureEpoch = self.captureEpoch
         do {
             let session = AVAudioSession.sharedInstance()
             // Translate Live only records on the watch; the iPhone plays the translation.
@@ -710,7 +717,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
                 if isTranslation {
                     self?.updatePhoneAudioStatus(accepted: false, captureEpoch: captureEpoch)
                 } else {
-                    guard let self, self.isRecording, self.startEpoch == captureEpoch else { return }
+                    guard let self, self.isRecording, self.captureEpoch == captureEpoch else { return }
                     self.message = "Transmission interrompue. Vérifie l’iPhone."
                 }
             }
@@ -718,10 +725,10 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     private func updatePhoneAudioStatus(accepted: Bool, captureEpoch: Int) {
-        guard isRecording, mode == "translate", startEpoch == captureEpoch else { return }
+        guard isRecording, mode == "translate", self.captureEpoch == captureEpoch, !isAudioInterrupted else { return }
         if accepted {
             lastAcceptedAudioAt = Date()
-            if message == waitingForPhoneAudio || message == resumePhoneAudio {
+            if message == waitingForPhoneAudio || message == resumePhoneAudio || message == watchLinkNoAudio {
                 message = activeWatchAudio
             }
         } else if Date().timeIntervalSince(lastAcceptedAudioAt) >= 3,
@@ -732,6 +739,8 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
 
     func stop(notifyPhone: Bool = true) {
         startEpoch &+= 1
+        captureEpoch &+= 1
+        isAudioInterrupted = false
         retryStart?.cancel()
         retryStart = nil
         pendingStartMode = nil
@@ -773,8 +782,37 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         // The audio background mode is declared in the watch Info.plist.
     }
 
+    @objc private func audioSessionInterrupted(_ notification: Notification) {
+        guard let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+        let optionsRaw = notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isRecording, self.mode == "translate" else { return }
+            switch type {
+            case .began:
+                self.isAudioInterrupted = true
+                self.inputLevel = 0
+                self.message = "Micro interrompu par watchOS…"
+            case .ended:
+                guard self.isAudioInterrupted else { return }
+                self.isAudioInterrupted = false
+                guard AVAudioSession.InterruptionOptions(rawValue: optionsRaw).contains(.shouldResume) else {
+                    self.stop()
+                    self.message = "Micro interrompu. Appuie sur LIVE pour reprendre."
+                    return
+                }
+                // Restore an existing recording, including when the display is off.
+                // Keep the iPhone recognizer and transcript intact.
+                self.audioEngine.stop()
+                self.startAudioCapture(mode: "translate")
+            @unknown default:
+                break
+            }
+        }
+    }
+
     func didBecomeActive() {
-        guard isRecording, !audioEngine.isRunning else { return }
+        guard isRecording, !isAudioInterrupted, !audioEngine.isRunning else { return }
         // Only recover an existing user-requested session; never start a stopped one.
         if mode == "translate" {
             startAudioCapture(mode: mode)
@@ -810,10 +848,11 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
                     return
                 }
                 // Keep the microphone session active; only live transport may be paused.
-                self.message = "Liaison momentanément indisponible…"
-            } else if self.mode == "translate" {
-                // No stop/start cycle on a reachability change (e.g. wrist down/up).
-                self.message = "Micro Apple Watch actif"
+                if !self.isAudioInterrupted { self.message = self.watchLinkNoAudio }
+            } else if self.mode == "translate", !self.isAudioInterrupted {
+                // Keep an active microphone; only confirm the link on a new audio reply.
+                self.lastAcceptedAudioAt = Date()
+                self.message = self.waitingForPhoneAudio
                 if !self.audioEngine.isRunning { self.startAudioCapture(mode: "translate") }
             }
         }

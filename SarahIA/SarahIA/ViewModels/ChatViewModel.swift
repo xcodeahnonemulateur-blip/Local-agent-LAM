@@ -729,20 +729,23 @@ public final class ChatViewModel: ObservableObject {
     /// Coupe complètement le mode vocal et rend la session audio à iOS.
     /// Cette méthode doit être appelée à chaque fermeture de l'écran vocal,
     /// même si Sarah est en train de parler et que le micro est déjà arrêté.
-    public func stopVoiceConversation(stopSpeech: Bool = true) {
+    public func stopVoiceConversation(stopSpeech: Bool = true, preserveTranslationAudio: Bool = false) {
         voiceSessionGeneration = UUID()
         isContinuousConversationActive = false
         isVoiceMicrophoneMuted = false
         isBargeInMonitorActive = false
 
-        // Couper d'abord la synthèse, puis la capture micro. Dans l'ordre inverse,
-        // la session AVAudioSession pouvait rester active si Sarah parlait encore.
-        if stopSpeech {
-            voiceManager.stop()
+        // A Watch translation already stopped the chat engines before taking
+        // over AVAudioSession; here only reset the chat's state in that case.
+        let live = LiveTranslationSession.shared
+        let watchOwnsAudio = live.isActive && live.microphoneSource == .watch
+        if !preserveTranslationAudio && !watchOwnsAudio {
+            if stopSpeech {
+                voiceManager.stop()
+            }
+            WhisperSpeechRecognizer.shared.stopListening()
+            AudioSessionManager.shared.endContinuousVoiceSession()
         }
-
-        WhisperSpeechRecognizer.shared.stopListening()
-        AudioSessionManager.shared.endContinuousVoiceSession()
 
         isMicRunning = false
         micInputLevel = 0.0

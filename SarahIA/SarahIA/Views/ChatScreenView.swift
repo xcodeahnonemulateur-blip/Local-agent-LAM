@@ -34,10 +34,13 @@ public struct ChatScreenView: View {
 
     /// Le mode vocal et la traduction ne doivent jamais ouvrir deux micros simultanément.
     private func presentContinuousTranslation() {
-        viewModel.stopVoiceConversation()
+        let session = LiveTranslationSession.shared
+        let startedOnWatch = session.isActive && session.microphoneSource == .watch
+        viewModel.stopVoiceConversation(preserveTranslationAudio: startedOnWatch)
         viewModel.isShowingVoiceOrbModal = false
         // Laisser à SwiftUI le temps de fermer la feuille vocale avant le plein écran.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            if startedOnWatch && (!session.isActive || session.microphoneSource != .watch) { return }
             isShowingLiveTranslation = true
         }
     }
