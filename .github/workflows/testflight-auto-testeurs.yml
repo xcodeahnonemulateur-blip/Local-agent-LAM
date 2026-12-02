@@ -1,20 +1,8 @@
-name: TestFlight - activer les testeurs automatiquement
-
-# Apres chaque envoi TestFlight reussi :
-#  1. attend qu'Apple ait fini de traiter le build,
-#  2. repond "pas de chiffrement special" (conformite export),
-#  3. ajoute le build a TOUS les groupes de testeurs (internes et externes),
-#  4. soumet le build a la verification beta d'Apple pour les groupes externes.
+name: Vision A - Verify internal TestFlight availability
 on:
-  workflow_run:
-    workflows: ["Local Agent LLM iPhone and Watch to TestFlight"]
-    types: [completed]
-  workflow_dispatch:
-    inputs:
-      build_number:
-        description: 'Numero du build (vide = le plus recent)'
-        type: string
-        required: false
+  push:
+    branches: [vision-a-native-integration]
+    paths: ['.github/workflows/testflight-auto-testeurs.yml']
 
 permissions:
   contents: read
@@ -25,7 +13,6 @@ concurrency:
 
 jobs:
   distribuer:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:
@@ -33,7 +20,7 @@ jobs:
       ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
       ASC_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
       ASC_APP_ID: '6836798813'
-      BUILD_NUMBER: ${{ inputs.build_number }}
+      BUILD_NUMBER: '1142'
     steps:
       - name: Installer les outils
         run: pip install --quiet pyjwt cryptography requests
@@ -89,40 +76,26 @@ jobs:
           bid = build["id"]
           num = build["attributes"]["version"]
 
-          # 2. Conformite chiffrement
-          if build["attributes"].get("usesNonExemptEncryption") is None:
-              r = call("PATCH", f"/builds/{bid}", json={"data": {"type": "builds", "id": bid,
-                       "attributes": {"usesNonExemptEncryption": False}}})
-              print("Chiffrement :", r.status_code, r.text[:300])
-              r.raise_for_status()
-          else:
-              print("Chiffrement deja renseigne.")
+          r = call("GET", f"/builds/{bid}/buildBetaDetail")
+          r.raise_for_status()
+          internal_state = r.json()["data"]["attributes"]["internalBuildState"]
+          print(f"Internal beta state: {internal_state}", flush=True)
+          if internal_state not in ("READY_FOR_BETA_TESTING", "IN_BETA_TESTING"):
+              sys.exit(f"Internal availability is blocked: {internal_state}.")
 
-          # 3. Ajouter a tous les groupes
+          r = call("GET", f"/builds/{bid}/betaGroups", params={"limit": 50})
+          r.raise_for_status()
+          if any(group["attributes"].get("isInternalGroup") for group in r.json()["data"]):
+              print(f"Build {num} is assigned to an internal group.")
+              sys.exit(0)
+
           r = call("GET", f"/apps/{APP}/betaGroups", params={"limit": 50})
           r.raise_for_status()
-          externe = False
-          for g in r.json()["data"]:
-              nom = g["attributes"]["name"]
-              interne = g["attributes"].get("isInternalGroup")
-              externe = externe or not interne
-              r2 = call("POST", f"/betaGroups/{g['id']}/relationships/builds",
-                        json={"data": [{"type": "builds", "id": bid}]})
-              if r2.status_code in (200, 201, 204):
-                  print(f"Groupe {nom} : build {num} ajoute.")
-              else:
-                  # Les groupes internes en distribution automatique recoivent deja le build.
-                  print(f"Groupe {nom} : deja present ou automatique ({r2.status_code}) {r2.text[:200]}")
-
-          # 4. Verification beta Apple pour les testeurs externes
-          if externe:
-              r = call("POST", "/betaAppReviewSubmissions", json={"data": {"type": "betaAppReviewSubmissions",
-                       "relationships": {"build": {"data": {"type": "builds", "id": bid}}}}})
-              if r.status_code in (200, 201):
-                  print("Build soumis a la verification beta d'Apple.")
-              elif r.status_code == 409:
-                  print("Deja soumis ou deja approuve :", r.text[:300])
-              else:
-                  print("::warning::Soumission beta refusee :", r.status_code, r.text[:500])
-
-          print(f"Termine : build {num} distribue aux testeurs.")
+          groups = [group for group in r.json()["data"] if group["attributes"].get("isInternalGroup")]
+          if len(groups) != 1 or r.json().get("links", {}).get("next"):
+              sys.exit("An internal group must be selected in App Store Connect.")
+          gid = groups[0]["id"]
+          response = call("POST", f"/betaGroups/{gid}/relationships/builds",
+                          json={"data": [{"type": "builds", "id": bid}]})
+          response.raise_for_status()
+          print(f"Build {num} was added to the existing internal group.")
