@@ -98,6 +98,7 @@
 		A1B2C3D400010001000000A2 /* BackgroundModelDownloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D400020001000000A2 /* BackgroundModelDownloader.swift */; };
 		A1B2C3D400010001000000A3 /* SQLiteChatDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D400020001000000A3 /* SQLiteChatDatabase.swift */; };
 		A1B2C3D400010001000000A4 /* SarahLocalImageGenEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D400020001000000A4 /* SarahLocalImageGenEngine.swift */; };
+		F10A00000000000000000001 /* SarayaDesktopBridge in Frameworks */ = {isa = PBXBuildFile; productRef = F10A00000000000000000003; };
 		A1B2C3D400010001000000B0 /* ZIPFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D4000B000100000001 /* ZIPFoundation */; };
 		A1B2C3D400010001000000B1 /* SarahLocalMusicGenEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D400020001000000B1 /* SarahLocalMusicGenEngine.swift */; };
 		A1B2C3D400010001000000B3 /* StableDiffusion in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D4000B000100000003 /* StableDiffusion */; };
@@ -222,6 +223,7 @@ D1000000000000000000000B /* Frameworks Watch */ = {isa = PBXFrameworksBuildPhase
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F10A00000000000000000001 /* SarayaDesktopBridge in Frameworks */,
 				A1B2C3D400010001000000B0 /* ZIPFoundation in Frameworks */,
 				A1B2C3D400010001000000B3 /* StableDiffusion in Frameworks */,
 			);
@@ -402,6 +404,7 @@ D1000000000000000000000E /* PBXTargetDependency */,
 			);
 			name = SarahIA;
 			packageProductDependencies = (
+				F10A00000000000000000003 /* SarayaDesktopBridge */,
 				A1B2C3D4000B000100000001 /* ZIPFoundation */,
 				A1B2C3D4000B000100000003 /* StableDiffusion */,
 			);
@@ -437,6 +440,7 @@ D10000000000000000000008 /* SarahiaWatch */ = {isa = PBXNativeTarget; buildConfi
 			);
 			mainGroup = A1B2C3D40004000100000001;
 			packageReferences = (
+				F10A00000000000000000002 /* XCLocalSwiftPackageReference */,
 				A1B2C3D4000A000100000001 /* XCRemoteSwiftPackageReference "ZIPFoundation" */,
 				A1B2C3D4000A000100000003 /* XCRemoteSwiftPackageReference "ml-stable-diffusion" */,
 			);
@@ -565,6 +569,9 @@ D10000000000000000000003 /* SarahWatchBridge.swift in Sources */,
 		};
 /* End PBXSourcesBuildPhase section */
 
+/* Begin XCLocalSwiftPackageReference section */
+		F10A00000000000000000002 = {isa = XCLocalSwiftPackageReference; relativePath = "../ios/SarayaDesktopBridge"; };
+/* End XCLocalSwiftPackageReference section */
 /* Begin XCRemoteSwiftPackageReference section */
 		A1B2C3D4000A000100000001 /* XCRemoteSwiftPackageReference "ZIPFoundation" */ = {
 			isa = XCRemoteSwiftPackageReference;
@@ -595,6 +602,7 @@ D10000000000000000000003 /* SarahWatchBridge.swift in Sources */,
 			package = A1B2C3D4000A000100000003 /* XCRemoteSwiftPackageReference "ml-stable-diffusion" */;
 			productName = StableDiffusion;
 		};
+		F10A00000000000000000003 = {isa = XCSwiftPackageProductDependency; package = F10A00000000000000000002; productName = SarayaDesktopBridge; };
 /* End XCSwiftPackageProductDependency section */
 
 /* Begin PBXTargetDependency section */
