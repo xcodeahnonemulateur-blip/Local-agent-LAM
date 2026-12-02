@@ -212,6 +212,16 @@ final class ScannerController: UIViewController {
         ring.lineWidth = 3
         ring.lineDashPattern = [8, 6]
         view.layer.addSublayer(ring)
+        if !UIAccessibility.isReduceMotionEnabled {
+            let pulse = CABasicAnimation(keyPath: "opacity")
+            pulse.fromValue = 0.45
+            pulse.toValue = 1.0
+            pulse.duration = 1.8
+            pulse.autoreverses = true
+            pulse.repeatCount = .infinity
+            pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            ring.add(pulse, forKey: "orbit.scan.pulse")
+        }
         capture.start()
     }
     override func viewDidLayoutSubviews() {
@@ -221,5 +231,9 @@ final class ScannerController: UIViewController {
         ring.path = UIBezierPath(ovalIn: CGRect(x: (view.bounds.width - diameter) / 2, y: (view.bounds.height - diameter) / 2, width: diameter, height: diameter)).cgPath
         if let connection = preview?.connection, connection.isVideoOrientationSupported { connection.videoOrientation = .portrait }
     }
-    override func viewWillDisappear(_ animated: Bool) { super.viewWillDisappear(animated); capture?.stop() }
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        ring.removeAllAnimations()
+        capture?.stop()
+    }
 }
