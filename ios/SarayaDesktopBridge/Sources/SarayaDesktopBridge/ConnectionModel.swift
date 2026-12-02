@@ -48,6 +48,8 @@ public final class SarayaConnectionModel: ObservableObject {
         online = false; activeEndpoint = nil; activeDesktopID = nil
     }
     public func scan(_ text: String) {
+        guard !busy else { return }
+        invitation = nil
         do { invitation = try PairingInvitation.parse(text); error = nil }
         catch { self.error = error.localizedDescription }
     }
@@ -55,7 +57,7 @@ public final class SarayaConnectionModel: ObservableObject {
     /// Resolve it under the scanned certificate pin before presenting the PC name.
     public func scanOrbital(host: String, port: Int, certificatePrefix: String, secret: String) async {
         guard !busy else { return }
-        busy = true; status = "Vérification du code Saraya…"; error = nil
+        busy = true; invitation = nil; status = "Vérification du code Orbit…"; error = nil
         defer { busy = false }
         do {
             invitation = try await PinnedHTTPClient.orbitalInvitation(host: host, port: port,
