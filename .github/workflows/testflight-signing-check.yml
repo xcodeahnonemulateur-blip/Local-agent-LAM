@@ -2,7 +2,7 @@ name: Local Agent LLM - TestFlight signing readiness
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, vision-a-native-integration]
     paths:
       - '.github/workflows/testflight-signing-check.yml'
 permissions:
