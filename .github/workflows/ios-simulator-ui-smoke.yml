@@ -23,10 +23,17 @@ concurrency:
 
 jobs:
   simulator-ui:
-    runs-on: xcode-27
+    runs-on: macos-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+
+      - name: Choisir le Xcode stable le plus récent
+        run: |
+          set -euo pipefail
+          latest=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -vi beta | sort -V | tail -1 || true)
+          if [ -n "$latest" ]; then sudo xcode-select -s "$latest/Contents/Developer"; fi
+          xcodebuild -version
 
       - name: Restore missing website voice bridge before compiling
         run: |
