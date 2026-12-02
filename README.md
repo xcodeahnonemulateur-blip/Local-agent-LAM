@@ -1,13 +1,16 @@
-# 👑 Sarah IA — Assistant multi-agents pour iOS
+# Local Agent LLM
 
-> **Spécifications prioritaires (19/11/2026) :** [Cahier des charges Sarahia](CAHIER_DES_CHARGES_SARAHIA.md) · [Prompt à confier à Codex](PROMPT_CODEX_SARAHIA.md). Elles remplacent notamment l'ancienne obligation d'une IPA lourde contenant les poids des modèles. La nouvelle distribution prévoit une IPA légère et un téléchargement des modèles via Sarah Engine après installation. L'écran Traduction Live paysage attend validation de la maquette.\n\n
-Sarah IA est une application iOS centrée sur **Sarah**, l’orchestratrice principale. Sarah route les demandes vers les agents et moteurs adaptés, tout en indiquant clairement ce qui s’exécute localement et ce qui nécessite un runtime réseau configuré.
+> Nom officiel : Local Agent LLM. Moteur : Sarah Engine. Distribution gratuite, architecture locale exigée. Les possibilités d'inférence distante décrites historiquement ci-dessous ne sont pas autorisées dans la version cible et doivent être retirées du code avant publication. Voir [conformité](LAM_conformite.md) et [projet de politique de confidentialité](PRIVACY.md).
+
+
+> **Spécifications prioritaires (19/11/2026) :** [Cahier des charges Local Agent LLM](CAHIER_DES_CHARGES_SARAHIA.md) · [Prompt à confier à Codex](PROMPT_CODEX_SARAHIA.md). Elles remplacent notamment l'ancienne obligation d'une IPA lourde contenant les poids des modèles. La nouvelle distribution prévoit une IPA légère et un téléchargement des modèles via Sarah Engine après installation. L'écran Traduction Live paysage attend validation de la maquette.\n\n
+Local Agent LLM est une application iOS centrée sur **Sarah Engine**, son moteur principal. Local Agent LLM route les demandes vers les agents et moteurs adaptés, tout en indiquant clairement ce qui s’exécute localement et ce qui nécessite un runtime réseau configuré.
 
 ## 👥 Les agents
 
 | Agent | Rôle principal |
 | --- | --- |
-| 👑 **Sarah** | Orchestration générale, conversation et coordination des modèles |
+| **Orchestrateur LAM** | Orchestration générale, conversation et coordination des modèles |
 | 💻 **Raphaël** | Développement web, SwiftUI, scripts, automatisations et atelier de code |
 | 🌍 **Tom** | Recherche, histoire et explications documentées |
 | 🇮🇱 **Yohan** | Traduction français ↔ hébreu |
@@ -16,7 +19,7 @@ Sarah IA est une application iOS centrée sur **Sarah**, l’orchestratrice prin
 
 ## 🧠 Sarah Engine
 
-Sarah pilote les familles de modèles de texte, code, vision, image, vidéo, musique, traduction et recherche. Les fonctions locales utilisent les capacités disponibles sur l’iPhone. Lorsqu’un moteur externe ou auto-hébergé est nécessaire, l’application doit l’indiquer au lieu de présenter le traitement comme local.
+Sarah Engine pilote les familles de modèles de texte, code, vision, image, vidéo, musique, traduction et recherche. Les fonctions locales utilisent les capacités disponibles sur l’iPhone. Lorsqu’un moteur externe ou auto-hébergé est nécessaire, l’application doit l’indiquer au lieu de présenter le traitement comme local.
 
 Le pipeline vocal s’appuie sur les frameworks audio Apple, la reconnaissance vocale et la synthèse `AVSpeechSynthesizer`. Les agents peuvent recevoir des profils vocaux Apple distincts selon les voix installées sur l’appareil.
 
@@ -35,7 +38,7 @@ Raphaël conserve le projet web courant dans `Documents/VAI_Workspace/index.html
 
 ### Test intégré
 
-Après la génération, Sarah effectue un audit HTML puis charge le résultat dans un `WKWebView` de test. Le contrôle vérifie notamment :
+Après la génération, Local Agent LLM effectue un audit HTML puis charge le résultat dans un `WKWebView` de test. Le contrôle vérifie notamment :
 
 - le chargement du DOM ;
 - les erreurs JavaScript interceptées ;
@@ -55,11 +58,11 @@ L’interface utilise un seul rendu web responsive adapté à la largeur du tél
 
 ## 🔒 Principe de transparence
 
-Sarah ne doit pas annoncer qu’un moteur lourd fonctionne directement sur l’iPhone si ce runtime n’est pas réellement présent. Les modèles externes restent optionnels et le comportement de secours local reste disponible quand ils ne sont pas configurés.
+Local Agent LLM ne doit pas annoncer qu’un moteur lourd fonctionne directement sur l’iPhone si ce runtime n’est pas réellement présent. Les modèles externes restent optionnels et le comportement de secours local reste disponible quand ils ne sont pas configurés.
 
 ## IPA officielle unique
 
-La release canonique est [Sarah IA version complète](https://github.com/xcodeahnonemulateur-blip/Local-agent-LAM/releases/tag/sarah-ia-latest-fix). Le build principal doit intégrer Whisper base multilingue et Qwen3 1.7B Q4_K_M GGUF (modèle local embarqué). Il refuse désormais d'écraser la release avec une IPA de moins de 1 Go. Le build de récupération ne publie pas de nouvelle release.
+La release canonique est [Local Agent LLM version complète](https://github.com/xcodeahnonemulateur-blip/Local-agent-LAM/releases/tag/sarah-ia-latest-fix). Le build principal doit intégrer Whisper base multilingue et Qwen3 1.7B Q4_K_M GGUF (modèle local embarqué). Il refuse désormais d'écraser la release avec une IPA de moins de 1 Go. Le build de récupération ne publie pas de nouvelle release.
 
 Les recherches de lieux utilisent MapKit pour afficher une petite fiche dans le chat, son agrandissement plein écran et les boutons Plans, Google Maps et Waze.
 
