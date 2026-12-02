@@ -194,23 +194,29 @@ final class ScannerController: UIViewController {
     private var capture: QRCaptureEngine?
     private var preview: AVCaptureVideoPreviewLayer?
     private let ring = CAShapeLayer()
+    private let cameraMask = CAShapeLayer()
+    private let sweep = CAShapeLayer()
     private let completion: (Result<SarayaScanResult, Error>) -> Void
     init(completion: @escaping (Result<SarayaScanResult, Error>) -> Void) {
         self.completion = completion; super.init(nibName: nil, bundle: nil)
     }
     required init?(coder: NSCoder) { fatalError("Utilisez init(completion:)") }
     override func viewDidLoad() {
-        super.viewDidLoad(); view.backgroundColor = .black
+        super.viewDidLoad(); view.backgroundColor = UIColor(red: 0.027, green: 0.075, blue: 0.15, alpha: 1)
         let capture = QRCaptureEngine { [weak self] result in
             Task { @MainActor in self?.completion(result) }
         }
         self.capture = capture
         let preview = AVCaptureVideoPreviewLayer(session: capture.session)
         preview.videoGravity = .resizeAspect; view.layer.addSublayer(preview); self.preview = preview
+        preview.mask = cameraMask
+        sweep.strokeColor = UIColor(red: 0.35, green: 0.78, blue: 1, alpha: 0.9).cgColor
+        sweep.lineWidth = 2
+        preview.addSublayer(sweep)
         ring.fillColor = UIColor.clear.cgColor
         ring.strokeColor = UIColor(red: 0.20, green: 0.55, blue: 1.0, alpha: 1).cgColor
         ring.lineWidth = 3
-        ring.lineDashPattern = [8, 6]
+        ring.lineDashPattern = nil
         view.layer.addSublayer(ring)
         if !UIAccessibility.isReduceMotionEnabled {
             let pulse = CABasicAnimation(keyPath: "opacity")
@@ -221,6 +227,14 @@ final class ScannerController: UIViewController {
             pulse.repeatCount = .infinity
             pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             ring.add(pulse, forKey: "orbit.scan.pulse")
+            let scan = CABasicAnimation(keyPath: "position.y")
+            scan.fromValue = -100
+            scan.toValue = 100
+            scan.duration = 2.4
+            scan.autoreverses = true
+            scan.repeatCount = .infinity
+            scan.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            sweep.add(scan, forKey: "orbit.sweep")
         }
         capture.start()
     }
@@ -228,12 +242,22 @@ final class ScannerController: UIViewController {
         super.viewDidLayoutSubviews(); preview?.frame = view.bounds
         ring.frame = view.bounds
         let diameter = min(view.bounds.width, view.bounds.height) * 0.78
-        ring.path = UIBezierPath(ovalIn: CGRect(x: (view.bounds.width - diameter) / 2, y: (view.bounds.height - diameter) / 2, width: diameter, height: diameter)).cgPath
+        let aperture = CGRect(x: (view.bounds.width - diameter) / 2, y: (view.bounds.height - diameter) / 2, width: diameter, height: diameter)
+        let circle = UIBezierPath(ovalIn: aperture).cgPath
+        ring.path = circle
+        cameraMask.frame = view.bounds
+        cameraMask.path = circle
+        cameraMask.fillColor = UIColor.white.cgColor
+        let line = UIBezierPath()
+        line.move(to: CGPoint(x: aperture.minX, y: aperture.midY))
+        line.addLine(to: CGPoint(x: aperture.maxX, y: aperture.midY))
+        sweep.path = line.cgPath
         if let connection = preview?.connection, connection.isVideoOrientationSupported { connection.videoOrientation = .portrait }
     }
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         ring.removeAllAnimations()
+        sweep.removeAllAnimations()
         capture?.stop()
     }
 }
