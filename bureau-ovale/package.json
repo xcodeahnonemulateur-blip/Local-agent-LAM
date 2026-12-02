@@ -1,0 +1,14 @@
+{
+  "name": "saraya-bureau-ovale",
+  "private": true,
+  "version": "0.2.0",
+  "scripts": {
+    "build": "esbuild src/main.js --bundle --minify --format=iife --target=es2020 --outfile=app.js"
+  },
+  "dependencies": {
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

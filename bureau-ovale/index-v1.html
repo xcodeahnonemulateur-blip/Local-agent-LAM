@@ -1,0 +1,542 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4efe6">
+<title>Saraya · Bureau ovale</title>
+<style>
+  :root{
+    --bg1:#fbf7f0; --bg2:#e9e2d6; --ink:#1f2330; --muted:#6b7080;
+    --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;overflow:hidden;background:radial-gradient(120% 90% at 50% 30%,var(--bg1),var(--bg2));
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:var(--ink)}
+  #app{display:flex;flex-direction:column;height:100dvh;height:100vh}
+  @supports (height:100dvh){#app{height:100dvh}}
+
+  /* ---------- Barre du haut ---------- */
+  header{display:flex;align-items:center;gap:10px;padding:calc(10px + var(--safe-t)) 14px 8px;z-index:5}
+  header .brand{display:flex;align-items:center;gap:8px;font-weight:800;letter-spacing:.3px;font-size:17px;white-space:nowrap}
+  header .brand svg{width:30px;height:30px;flex:none}
+  header .brand small{display:block;font-weight:600;font-size:11px;color:var(--muted);letter-spacing:0}
+  .seg{margin-left:auto;display:flex;background:#fff;border-radius:999px;padding:3px;box-shadow:0 2px 10px rgba(0,0,0,.08)}
+  .seg button{border:0;background:transparent;font:inherit;font-weight:700;font-size:13px;padding:8px 13px;border-radius:999px;color:var(--muted);cursor:pointer}
+  .seg button.on{background:var(--ink);color:#fff}
+
+  /* ---------- Scène 3D ---------- */
+  #stageWrap{position:relative;flex:1;min-height:0;overflow:hidden}
+  #stage{position:absolute;inset:0;perspective:1700px;perspective-origin:50% 35%;touch-action:none;cursor:grab}
+  #stage:active{cursor:grabbing}
+  #world{position:absolute;left:50%;top:54%;width:0;height:0;transform-style:preserve-3d}
+  #world *{transform-style:preserve-3d}
+  .abs{position:absolute;left:0;top:0}
+  .face{position:absolute;left:0;top:0;transform-origin:0 0;backface-visibility:hidden;-webkit-backface-visibility:hidden;border-radius:3px}
+  .flat{position:absolute;transform-origin:0 0}
+  .wall{position:absolute;left:0;top:0;transform-origin:0 0;backface-visibility:visible}
+
+  .screen{position:absolute;inset:12% 10% 16%;background:#151a26;border-radius:10px;box-shadow:inset 0 0 0 2px rgba(255,255,255,.08)}
+  .eye{position:absolute;top:30%;width:15%;height:34%;background:var(--glow,#8ff);border-radius:4px;box-shadow:0 0 6px var(--glow,#8ff);animation:blink 5s infinite}
+  .eye.l{left:24%}.eye.r{right:24%}
+  .mouth{position:absolute;left:38%;width:24%;bottom:14%;height:16%;border:2.5px solid var(--glow,#8ff);border-top:0;border-radius:0 0 12px 12px}
+  .talking .mouth{animation:talk .22s infinite alternate}
+  @keyframes blink{0%,46%,50%,100%{transform:scaleY(1)}48%{transform:scaleY(.1)}}
+  @keyframes talk{from{height:8%}to{height:26%}}
+  .emb{position:absolute;inset:14%;display:flex;align-items:center;justify-content:center;border-radius:50%}
+  .emb svg{width:78%;height:78%}
+
+  .bob{animation:bob 2.6s ease-in-out infinite}
+  .walking .bob{animation:hop .32s ease-in-out infinite}
+  .talking .bob{animation:hop .5s ease-in-out infinite}
+  @keyframes bob{0%,100%{transform:translateZ(0)}50%{transform:translateZ(3px)}}
+  @keyframes hop{0%,100%{transform:translateZ(0)}50%{transform:translateZ(7px)}}
+  .walking .legL{animation:legs .32s infinite}.walking .legR{animation:legs .32s infinite reverse}
+  @keyframes legs{0%,100%{transform:translateZ(0)}50%{transform:translateZ(5px)}}
+
+  .robot{transition:transform 1.5s cubic-bezier(.45,.05,.35,1)}
+  .robot.turn{transition:transform .35s ease}
+
+  /* ---------- Étiquettes et bulles (2D, toujours lisibles) ---------- */
+  #overlay{position:absolute;inset:0;pointer-events:none}
+  .tag{position:absolute;transform:translate(-50%,-100%);display:flex;align-items:center;gap:6px;background:rgba(40,44,56,.88);color:#fff;
+    padding:4px 9px 4px 4px;border-radius:9px;font-size:11.5px;font-weight:800;letter-spacing:.4px;white-space:nowrap;box-shadow:0 4px 12px rgba(0,0,0,.18);pointer-events:auto;cursor:pointer}
+  .tag .ic{width:22px;height:22px;border-radius:6px;display:flex;align-items:center;justify-content:center}
+  .tag .ic svg{width:16px;height:16px}
+  .tag small{display:block;font-weight:600;font-size:10px;opacity:.75;letter-spacing:0}
+  .narrow .tag{font-size:10px;padding:3px 7px 3px 3px;gap:4px;border-radius:7px}
+  .narrow .tag .ic{width:17px;height:17px;border-radius:5px}
+  .narrow .tag .ic svg{width:12px;height:12px}
+  .narrow .tag small{display:none}
+  .narrow .tag.speaking small{display:block}
+  .narrow .bubble{font-size:13px;transform:translate(-50%,calc(-100% - 30px))}
+  .tag.sel{outline:2.5px solid #fff;box-shadow:0 0 0 5px var(--c),0 6px 16px rgba(0,0,0,.25)}
+  .bubble{position:absolute;transform:translate(-50%,calc(-100% - 46px));background:#fff;border:2px solid var(--c);border-radius:14px;padding:9px 12px;
+    font-size:13.5px;line-height:1.35;max-width:min(260px,70vw);width:max-content;box-shadow:0 8px 24px rgba(0,0,0,.12);animation:pop .25s ease}
+  .bubble:after{content:"";position:absolute;left:50%;bottom:-9px;width:14px;height:14px;background:#fff;border-right:2px solid var(--c);border-bottom:2px solid var(--c);transform:translateX(calc(-50% + clamp(-110px, var(--tail,0px), 110px))) rotate(45deg)}
+  @keyframes pop{from{opacity:0;transform:translate(-50%,calc(-100% - 36px)) scale(.9)}}
+
+  .hint{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);font-size:12px;color:var(--muted);background:rgba(255,255,255,.75);padding:5px 10px;border-radius:999px;white-space:nowrap;pointer-events:none}
+  .tools{position:absolute;right:10px;top:8px;display:flex;flex-direction:column;gap:8px}
+  .tools button{width:40px;height:40px;border-radius:12px;border:0;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.1);font-size:18px;cursor:pointer;color:var(--ink)}
+  .banner{position:absolute;left:12px;top:8px;background:#e5484d;color:#fff;font-weight:900;font-size:15px;padding:7px 14px;border-radius:8px;letter-spacing:.5px;box-shadow:0 6px 16px rgba(229,72,77,.35);display:none}
+  .banner.on{display:block}
+
+  /* ---------- Chat ---------- */
+  #chat{flex:1;min-height:0;overflow-y:auto;padding:12px 12px 6px;display:none;-webkit-overflow-scrolling:touch}
+  .msg{display:flex;gap:9px;margin:9px 0;align-items:flex-end}
+  .msg .av{width:36px;height:36px;flex:none}
+  .msg .b{background:#fff;border-radius:16px 16px 16px 5px;padding:9px 12px;max-width:78%;box-shadow:0 2px 8px rgba(0,0,0,.06);font-size:14.5px;line-height:1.4;border-left:4px solid var(--c)}
+  .msg .b b{display:block;font-size:12px;color:var(--c);margin-bottom:2px}
+  .msg.me{flex-direction:row-reverse}
+  .msg.me .b{background:var(--ink);color:#fff;border-radius:16px 16px 5px 16px;border-left:0}
+  .sys{text-align:center;font-size:12px;color:var(--muted);margin:10px 0}
+
+  /* ---------- Saisie ---------- */
+  footer{padding:6px 10px calc(10px + var(--safe-b));background:linear-gradient(transparent,rgba(255,255,255,.6) 30%)}
+  .chips{display:flex;gap:6px;overflow-x:auto;padding:2px 2px 8px;scrollbar-width:none}
+  .chips::-webkit-scrollbar{display:none}
+  .chip{flex:none;border:0;background:#fff;border-radius:999px;padding:7px 12px;font:inherit;font-size:13px;font-weight:700;box-shadow:0 1px 6px rgba(0,0,0,.08);cursor:pointer}
+  .chip.to{background:var(--c);color:#fff}
+  form{display:flex;gap:8px}
+  form input{flex:1;min-width:0;border:0;border-radius:999px;padding:13px 16px;font:inherit;font-size:16px;background:#fff;box-shadow:0 2px 12px rgba(0,0,0,.08);outline:none}
+  form button{border:0;border-radius:999px;width:48px;background:var(--ink);color:#fff;font-size:19px;cursor:pointer}
+  body.chatmode #stageWrap{display:none} body.chatmode #chat{display:block}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="brand"><span id="brandLogo"></span><div>Saraya<small>Bureau ovale</small></div></div>
+    <div class="seg" role="tablist">
+      <button id="bOffice" class="on">🏢 Bureau</button>
+      <button id="bChat">💬 Chat</button>
+    </div>
+  </header>
+
+  <div id="stageWrap">
+    <div id="stage"><div id="world"></div></div>
+    <div id="overlay"></div>
+    <div class="banner" id="banner">RÉUNION</div>
+    <div class="tools">
+      <button id="rotL" title="Tourner à gauche">⟲</button>
+      <button id="rotR" title="Tourner à droite">⟳</button>
+      <button id="zoomIn" title="Zoomer">＋</button>
+      <button id="zoomOut" title="Dézoomer">－</button>
+    </div>
+    <div class="hint" id="hint">Glisse pour tourner · pince pour zoomer · touche un agent</div>
+  </div>
+
+  <div id="chat"></div>
+
+  <footer>
+    <div class="chips" id="chips"></div>
+    <form id="form" autocomplete="off">
+      <input id="input" placeholder="Écris à l'équipe… (ex : réunion)" enterkeyhint="send">
+      <button aria-label="Envoyer">➤</button>
+    </form>
+  </footer>
+</div>
+
+<script>
+"use strict";
+/* =====================================================================
+   Logos (dessinés pour Saraya, libres d'utilisation dans le projet)
+   ===================================================================== */
+const LOGO = {
+  saraya: `<svg viewBox="0 0 64 64"><defs><linearGradient id="sg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ff7ab6"/><stop offset="1" stop-color="#b04dff"/></linearGradient></defs>
+    <rect x="2" y="2" width="60" height="60" rx="18" fill="url(#sg)"/>
+    <path d="M42 19c-3-3-7-4-11-4-6 0-10 3-10 8 0 11 22 7 22 18 0 5-5 8-11 8-5 0-9-2-12-5" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round"/>
+    <path d="M48 8l1.6 3.6L53 13l-3.4 1.4L48 18l-1.6-3.6L43 13l3.4-1.4z" fill="#fff"/></svg>`,
+  sarah:  `<svg viewBox="0 0 24 24"><path d="M3.5 17.5V8l4.8 4.3L12 5.5l3.7 6.8L20.5 8v9.5z" fill="#fff"/><rect x="3.5" y="18.6" width="17" height="2.2" rx="1" fill="#fff"/></svg>`,
+  nathan: `<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="4" fill="none" stroke="#fff" stroke-width="2.2"/><path d="M10 9l5 3-5 3z" fill="#fff"/></svg>`,
+  raphael:`<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"/></svg>`,
+  tom:    `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c3 3 3 14 0 17M12 3.5c-3 3-3 14 0 17"/></svg>`,
+  yohan:  `<svg viewBox="0 0 24 24"><path d="M2.5 4.5h11v8h-6l-3.5 3v-3H2.5z" fill="#fff"/><path d="M10.5 10.5h11v8h-1.5v3l-3.5-3h-6z" fill="none" stroke="#fff" stroke-width="1.8"/><text x="8" y="11" font-size="7" font-weight="900" text-anchor="middle" fill="#222" font-family="Arial">A</text><text x="16" y="17.2" font-size="7" font-weight="900" text-anchor="middle" fill="#fff" font-family="Arial">א</text></svg>`,
+  ethel:  `<svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 1.6-2.1-.5-1.3.3-2.4 1.7-2.4H18a3 3 0 0 0 3-3C21 7 17 3 12 3z" fill="#fff"/><circle cx="7.5" cy="11" r="1.6" fill="#ef4444"/><circle cx="10" cy="7" r="1.6" fill="#3b6cf6"/><circle cx="14.5" cy="7" r="1.6" fill="#ef4444"/><circle cx="17" cy="11" r="1.6" fill="#3b6cf6"/></svg>`
+};
+
+/* =====================================================================
+   L'équipe (noms et rôles repris de l'application Saraya)
+   ===================================================================== */
+const AGENTS = [
+  {id:"sarah",  name:"Sarah",   role:"Patronne · Agent pilote",   c:"#ff5fa2", head:"#ff5fa2", glow:"#ffd6ea", boss:true},
+  {id:"nathan", name:"Nathan",  role:"Réseaux sociaux · Vidéos",  c:"#8b5cf6", head:"#8b5cf6", glow:"#e2d6ff"},
+  {id:"raphael",name:"Raphaël", role:"Développeur · Code",        c:"#38a8f5", head:"#38a8f5", glow:"#c9f0ff"},
+  {id:"ethel",  name:"Ethel",   role:"Création · Design",         c:"#3b6cf6", head:"#ef4444", glow:"#ffe0e0"},
+  {id:"tom",    name:"Tom",     role:"Recherche · Actualités",    c:"#10b981", head:"#10b981", glow:"#c8ffe9"},
+  {id:"yohan",  name:"Yohan",   role:"Traduction FR ⇄ HE",        c:"#f59e0b", head:"#f59e0b", glow:"#fff1c9"},
+];
+const byId = Object.fromEntries(AGENTS.map(a=>[a.id,a]));
+
+// Places au bureau : Sarah au centre, les autres sur les côtés
+const HOME = {
+  sarah:  {x:0,    y:-55},
+  nathan: {x:-335, y:-135}, raphael:{x:-378, y:35}, ethel:{x:-290, y:195},
+  tom:    {x:335,  y:-135}, yohan:  {x:378,  y:35},
+};
+// Places en réunion : demi-cercle devant le bureau de Sarah
+const MEET = {
+  nathan:{x:-172,y:60}, raphael:{x:-110,y:150}, ethel:{x:110,y:150}, tom:{x:172,y:60}, yohan:{x:0,y:188}
+};
+
+/* =====================================================================
+   Petits outils 3D (CSS 3D : léger, marche sur iPhone et Android)
+   ===================================================================== */
+const world = document.getElementById("world");
+const el = (cls, parent, css) => { const d=document.createElement("div"); if(cls) d.className=cls; if(css) d.style.cssText=css; if(parent) parent.appendChild(d); return d; };
+function shade(hex, k){ // k<0 assombrit, k>0 éclaircit
+  const n=parseInt(hex.slice(1),16); let r=n>>16,g=n>>8&255,b=n&255;
+  const f=v=>Math.round(k<0? v*(1+k) : v+(255-v)*k);
+  return `rgb(${f(r)},${f(g)},${f(b)})`;
+}
+/* Boîte w×d×h posée à (x,y,z), centrée. faces = {top,front,back,left,right} : HTML en plus */
+function box(parent,{x=0,y=0,z=0,w,d,h,color,faces={},cls="",radius}){
+  const g = el("abs "+cls, parent, `transform:translate3d(${x-w/2}px,${y-d/2}px,${z}px)`);
+  const F = (name,W,H,tr,bg)=>{
+    const f=el("face",g,`width:${W}px;height:${H}px;transform:${tr};background:${bg}`);
+    if(radius!=null) f.style.borderRadius=radius+"px";
+    if(faces[name]) f.innerHTML=faces[name];
+    return f;
+  };
+  F("top",  w,d,`translateZ(${h}px)`, shade(color,.18));
+  F("front",w,h,`translate3d(0,${d}px,${h}px) rotateX(-90deg)`, color);
+  F("back", w,h,`translate3d(${w}px,0,${h}px) rotateZ(180deg) rotateX(-90deg)`, shade(color,-.22));
+  F("right",d,h,`translate3d(${w}px,${d}px,${h}px) rotateZ(-90deg) rotateX(-90deg)`, shade(color,-.14));
+  F("left", d,h,`translate3d(0,0,${h}px) rotateZ(90deg) rotateX(-90deg)`, shade(color,-.08));
+  return g;
+}
+function flat(parent,{x,y,z=0,w,h,css=""}){ // plaque horizontale centrée
+  return el("flat",parent,`left:0;top:0;width:${w}px;height:${h}px;transform:translate3d(${x-w/2}px,${y-h/2}px,${z}px);${css}`);
+}
+const emb = (id,bg) => `<div class="emb" style="background:${bg}">${LOGO[id]}</div>`;
+
+/* =====================================================================
+   La pièce : sol ovale, tapis, murs avec fenêtres, mobilier
+   ===================================================================== */
+const RX=450, RY=330;
+for(let i=4;i>=1;i--) flat(world,{x:0,y:0,z:-i*4,w:RX*2,h:RY*2,css:`border-radius:50%;background:#b9a990`});
+flat(world,{x:0,y:0,z:0,w:RX*2,h:RY*2,css:`border-radius:50%;
+  background:repeating-linear-gradient(90deg,#e8d6b8 0 58px,#dcc7a5 58px 60px),#e8d6b8;box-shadow:inset 0 0 0 6px #cbb38d`});
+// tapis ovale bleu avec bordure dorée
+flat(world,{x:0,y:40,z:1,w:600,h:400,css:`border-radius:50%;background:radial-gradient(closest-side,#2f4a7a,#22355c 85%);box-shadow:inset 0 0 0 10px #d8b45a,inset 0 0 0 16px #22355c,inset 0 0 0 19px #d8b45a`});
+// médaillon Saraya au sol
+const med = flat(world,{x:0,y:118,z:2,w:120,h:120,css:`display:flex;align-items:center;justify-content:center`});
+med.innerHTML = LOGO.saraya.replace('<svg','<svg style="width:120px;height:120px;transform:rotate(0)"');
+
+// murs (anneau de panneaux, fenêtres une fois sur deux)
+const N=32, WH=64;
+for(let i=0;i<N;i++){
+  const t0=i/N*2*Math.PI, t1=(i+1)/N*2*Math.PI;
+  const p0={x:RX*Math.cos(t0),y:RY*Math.sin(t0)}, p1={x:RX*Math.cos(t1),y:RY*Math.sin(t1)};
+  const L=Math.hypot(p1.x-p0.x,p1.y-p0.y)+1, phi=Math.atan2(p1.y-p0.y,p1.x-p0.x)*180/Math.PI;
+  const mx=(p0.x+p1.x)/2, my=(p0.y+p1.y)/2;
+  const front = my>RY*0.2;        // côté spectateur : plus bas et vitré pour ne rien cacher
+  const h = front? 22 : WH;
+  const win = !front && i%2===0;
+  const bg = win
+    ? `linear-gradient(#f6f1e7 0 10px,#cfe6f7 10px,#a9d0ee calc(100% - 10px),#f6f1e7 calc(100% - 10px)),#f6f1e7`
+    : `linear-gradient(#fbf8f1,#efe7d8)`;
+  el("wall",world,`width:${L}px;height:${h}px;background:${bg};box-shadow:inset 0 0 0 1.5px rgba(160,140,110,.35);
+    transform:translate3d(${mx}px,${my}px,0) rotateZ(${phi}deg) rotateX(-90deg) translate(${-L/2}px,${-h}px)`);
+}
+
+// meuble derrière Sarah + plantes
+box(world,{x:0,y:-170,w:230,d:34,h:40,color:"#8a5a35"});
+function plant(x,y,s=1){
+  box(world,{x,y,w:26*s,d:26*s,h:22*s,color:"#d9d2c4"});
+  box(world,{x,y,z:22*s,w:34*s,d:34*s,h:30*s,color:"#3f9a5a",radius:12*s});
+  box(world,{x,y,z:46*s,w:22*s,d:22*s,h:18*s,color:"#4fb36b",radius:9*s});
+}
+plant(-95,-170,.8); plant(95,-170,.8);
+plant(-360,-230); plant(360,-230); plant(290,205,1.1);
+// petit canapé (coin détente à droite)
+box(world,{x:395,y:150,w:46,d:90,h:18,color:"#c7d3e6"});
+box(world,{x:415,y:150,w:12,d:90,h:40,color:"#b4c3dc"});
+
+/* =====================================================================
+   Bureaux et mascottes
+   ===================================================================== */
+const facing = (from,to) => Math.atan2(to.x-from.x, -(to.y-from.y))*180/Math.PI + 180;
+// angle tel que l'avant (+y local) regarde vers "to"
+function lookAt(from,to){ return Math.atan2(-(to.x-from.x), to.y-from.y)*180/Math.PI; }
+
+const CENTER={x:0,y:30};
+const robots={};
+
+function buildDesk(a){
+  const p=HOME[a.id];
+  const r = a.boss? 0 : lookAt(p,CENTER);
+  const g = el("abs",world,`transform:translate3d(${p.x}px,${p.y}px,0) rotateZ(${r}deg)`);
+  const big = a.boss;
+  const W=big?170:92, D=big?60:44, H=big?36:30, off=big?62:54;
+  box(g,{y:off,w:W,d:D,h:H,color:"#9a6a42",faces:{
+    front:`<div style="position:absolute;left:50%;top:50%;width:${big?34:24}px;height:${big?34:24}px;transform:translate(-50%,-50%);border-radius:8px;background:${a.c};display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 2px #d8b45a">${LOGO[a.id].replace('<svg','<svg style="width:70%;height:70%"')}</div>`}});
+  // écran d'ordinateur tourné vers l'agent
+  box(g,{y:off-4,z:H,w:big?50:38,d:4,h:big?30:24,color:"#2a2f3d",faces:{
+    back:`<div style="position:absolute;inset:3px;border-radius:3px;background:linear-gradient(135deg,${a.c},#1b2030)"></div>`}});
+  if(big){ // drapeau-fanion Saraya sur le bureau de Sarah
+    box(g,{x:-62,y:off,z:H,w:10,d:10,h:10,color:"#d8b45a"});
+    box(g,{x:62,y:off,z:H,w:10,d:10,h:10,color:"#d8b45a"});
+  }
+  // tapis de l'agent
+  flat(g,{x:0,y:0,z:1.5,w:84,h:70,css:`border-radius:14px;background:${shade(a.c,.75)};box-shadow:inset 0 0 0 4px ${a.c}`});
+}
+
+function buildRobot(a){
+  const p=HOME[a.id];
+  const r = a.boss? 0 : lookAt(p,CENTER);
+  const g = el("abs robot",world);
+  g.dataset.id=a.id;
+  const inner = el("abs",g);
+  // ombre
+  flat(inner,{x:0,y:0,z:2,w:58,h:46,css:"border-radius:50%;background:rgba(0,0,0,.18);filter:blur(3px)"});
+  // jambes
+  box(inner,{x:-11,w:13,d:13,h:15,color:"#2b2f3a",cls:"legL"});
+  box(inner,{x:11, w:13,d:13,h:15,color:"#2b2f3a",cls:"legR"});
+  const bob = el("abs bob",inner);
+  // corps avec logo sur la poitrine
+  box(bob,{z:15,w:42,d:32,h:30,color:a.c,faces:{front:emb(a.id,"rgba(0,0,0,.22)")}});
+  // bras
+  box(bob,{x:-26,z:20,w:9,d:12,h:22,color:shade(a.c,-.1)});
+  box(bob,{x:26, z:20,w:9,d:12,h:22,color:shade(a.c,-.1)});
+  // tête : écran-visage devant, logo sur le dessus
+  const face = `<div class="screen" style="--glow:${a.glow}"><div class="eye l"></div><div class="eye r"></div><div class="mouth"></div></div>`;
+  box(bob,{z:45,w:60,d:50,h:46,color:a.head,radius:7,faces:{front:face, top:emb(a.id,"rgba(255,255,255,.22)"), back:emb(a.id,"rgba(0,0,0,.15)")}});
+  // antenne
+  box(bob,{z:91,w:4,d:4,h:12,color:"#3a3f4c"});
+  box(bob,{z:103,w:11,d:11,h:11,color:a.boss?"#ffd34d":a.c,radius:5});
+  if(a.boss){ // couronne de la patronne
+    [-14,0,14].forEach((dx,i)=>box(bob,{x:dx,z:91,w:8,d:8,h:i===1?13:9,color:"#ffcf3f"}));
+  }
+  // point d'ancrage pour l'étiquette et la bulle
+  const anchor = el("abs",bob,"width:1px;height:1px;transform:translateZ(122px)");
+  robots[a.id] = {a,g,anchor,pos:{...p},rot:r};
+  place(a.id,p,r,false);
+}
+function place(id,p,r,animate=true){
+  const R=robots[id]; R.pos={...p}; R.rot=r;
+  R.g.style.transform=`translate3d(${p.x}px,${p.y}px,0) rotateZ(${r}deg)`;
+}
+// marcher : se tourner, avancer, puis regarder Sarah
+function walkTo(id,target,finalLook){
+  const R=robots[id];
+  return new Promise(res=>{
+    let dir=lookAt(R.pos,target);
+    while(dir-R.rot>180) dir-=360; while(dir-R.rot<-180) dir+=360;
+    R.g.classList.add("turn"); place(id,R.pos,dir);
+    setTimeout(()=>{
+      R.g.classList.remove("turn"); R.g.classList.add("walking");
+      place(id,target,dir);
+      setTimeout(()=>{
+        R.g.classList.remove("walking"); R.g.classList.add("turn");
+        let fin=lookAt(target,finalLook);
+        while(fin-dir>180) fin-=360; while(fin-dir<-180) fin+=360;
+        place(id,target,fin);
+        setTimeout(()=>{R.g.classList.remove("turn");res();},380);
+      },1520);
+    },380);
+  });
+}
+
+AGENTS.forEach(buildDesk);
+AGENTS.forEach(buildRobot);
+
+/* =====================================================================
+   Caméra : glisser pour tourner, pincer / molette pour zoomer
+   ===================================================================== */
+const stage=document.getElementById("stage");
+const cam={a:-18,t:58,z:1,fit:1};
+function fit(){
+  const w=stage.clientWidth,h=stage.clientHeight;
+  const portrait = h > w*1.2;
+  cam.fit = portrait ? Math.min(w/790, h/700) : Math.min(w/1000,h/640);
+  cam.t = portrait ? 52 : cam.t;
+  document.body.classList.toggle("narrow", w < 560);
+  apply();
+}
+function apply(){
+  cam.t=Math.max(30,Math.min(76,cam.t)); cam.z=Math.max(.6,Math.min(3,cam.z));
+  world.style.transform=`scale(${cam.fit*cam.z}) rotateX(${cam.t}deg) rotateZ(${cam.a}deg)`;
+}
+const ptrs=new Map(); let moved=0, pinch0=0, z0=1;
+stage.addEventListener("pointerdown",e=>{stage.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});moved=0;
+  if(ptrs.size===2){const [p,q]=[...ptrs.values()];pinch0=Math.hypot(p.x-q.x,p.y-q.y);z0=cam.z;}});
+stage.addEventListener("pointermove",e=>{
+  if(!ptrs.has(e.pointerId)) return;
+  const prev=ptrs.get(e.pointerId), dx=e.clientX-prev.x, dy=e.clientY-prev.y;
+  ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(ptrs.size===2){const [p,q]=[...ptrs.values()];cam.z=z0*Math.hypot(p.x-q.x,p.y-q.y)/pinch0;moved=99;apply();return;}
+  moved+=Math.abs(dx)+Math.abs(dy);
+  cam.a+=dx*.35; cam.t-=dy*.18; apply();
+});
+const endPtr=e=>{
+  if(ptrs.size===1 && moved<8){ // un simple toucher : choisir un agent
+    const hit=document.elementsFromPoint(e.clientX,e.clientY).map(n=>n.closest&&n.closest(".robot")).find(Boolean);
+    if(hit) selectAgent(hit.dataset.id);
+  }
+  ptrs.delete(e.pointerId);
+};
+stage.addEventListener("pointerup",endPtr); stage.addEventListener("pointercancel",e=>ptrs.delete(e.pointerId));
+stage.addEventListener("wheel",e=>{e.preventDefault();cam.z*=e.deltaY<0?1.1:1/1.1;apply();},{passive:false});
+document.getElementById("rotL").onclick=()=>{cam.a-=45;world.style.transition="transform .5s";apply();setTimeout(()=>world.style.transition="",520)};
+document.getElementById("rotR").onclick=()=>{cam.a+=45;world.style.transition="transform .5s";apply();setTimeout(()=>world.style.transition="",520)};
+document.getElementById("zoomIn").onclick=()=>{cam.z*=1.25;apply()};
+document.getElementById("zoomOut").onclick=()=>{cam.z/=1.25;apply()};
+addEventListener("resize",fit);
+
+/* =====================================================================
+   Étiquettes et bulles qui suivent les mascottes
+   ===================================================================== */
+const overlay=document.getElementById("overlay");
+const tags={}, bubbles={};
+AGENTS.forEach(a=>{
+  const t=el("tag",overlay); t.style.setProperty("--c",a.c);
+  t.innerHTML=`<span class="ic" style="background:${a.c}">${LOGO[a.id]}</span><span>${a.name.toUpperCase()}<small class="st">${a.role}</small></span>`;
+  t.onclick=()=>selectAgent(a.id);
+  tags[a.id]=t;
+});
+function follow(){
+  if(!document.body.classList.contains("chatmode")){
+    const o=overlay.getBoundingClientRect();
+    for(const id in robots){
+      const r=robots[id].anchor.getBoundingClientRect();
+      const x=r.left-o.left, y=r.top-o.top;
+      tags[id].style.left=x+"px"; tags[id].style.top=y+"px";
+      const b=bubbles[id];
+      if(b){ // garder la bulle dans l'écran, la pointe reste sur l'agent
+        const half=b.offsetWidth/2, bx=Math.max(half+6,Math.min(o.width-half-6,x));
+        b.style.left=bx+"px"; b.style.top=y+"px"; b.style.setProperty("--tail",(x-bx)+"px");
+      }
+    }
+  }
+  requestAnimationFrame(follow);
+}
+
+/* =====================================================================
+   Conversation (partagée entre le mode Bureau et le mode Chat)
+   ===================================================================== */
+const chat=document.getElementById("chat");
+function avatar(a){
+  return `<svg class="av" viewBox="0 0 40 40"><rect x="2" y="3" width="36" height="34" rx="9" fill="${a.head}"/><rect x="6" y="8" width="28" height="21" rx="6" fill="#151a26"/>
+  <rect x="12" y="13" width="5" height="7" rx="1.5" fill="${a.glow}"/><rect x="23" y="13" width="5" height="7" rx="1.5" fill="${a.glow}"/>
+  <path d="M16 23.5q4 3 8 0" stroke="${a.glow}" stroke-width="2" fill="none" stroke-linecap="round"/>${a.boss?'<path d="M11 3V-1l4 3 5-4 5 4 4-3v4z" fill="#ffcf3f" transform="translate(0,1)"/>':''}</svg>`;
+}
+function addMsg(who,text){
+  const d=el(who==="me"?"msg me":"msg",chat);
+  if(who==="me"){ const b=el("b",d); b.textContent=text; }
+  else{
+    const a=byId[who]; d.style.setProperty("--c",a.c);
+    d.insertAdjacentHTML("beforeend",avatar(a));
+    const b=el("b",d); const n=document.createElement("b"); n.textContent=a.name; b.appendChild(n); b.appendChild(document.createTextNode(text));
+  }
+  chat.scrollTop=chat.scrollHeight;
+}
+function sysMsg(t){ const d=el("sys",chat); d.textContent=t; chat.scrollTop=chat.scrollHeight; }
+
+let talkQueue=Promise.resolve();
+function say(id,text){
+  talkQueue = talkQueue.then(()=>new Promise(res=>{
+    addMsg(id,text);
+    const R=robots[id];
+    if(bubbles[id]) bubbles[id].remove();
+    const b=el("bubble",overlay); b.style.setProperty("--c",byId[id].c); b.textContent=text; bubbles[id]=b;
+    R.g.classList.add("talking");
+    tags[id].querySelector(".st").textContent="parle…"; tags[id].classList.add("speaking");
+    const dur=Math.min(6000,1400+text.length*45);
+    setTimeout(()=>{
+      R.g.classList.remove("talking"); tags[id].querySelector(".st").textContent=byId[id].role; tags[id].classList.remove("speaking");
+      setTimeout(()=>{ if(bubbles[id]===b){b.remove();delete bubbles[id];} },1800);
+      res();
+    },dur);
+  }));
+  return talkQueue;
+}
+
+let target=null;
+function selectAgent(id){
+  target = target===id? null : id;
+  for(const k in tags) tags[k].classList.toggle("sel",k===target);
+  renderChips();
+}
+
+/* Réponses de démonstration. Pour brancher le vrai moteur Saraya :
+   SarayaBureau.onUserMessage = async (texte, agentId) => "réponse"  */
+const short=t=>t.length>40?t.slice(0,38)+"…":t;
+const DEMO={
+  sarah:  t=>`Bien reçu ! Je m'en occupe et je répartis le travail dans l'équipe.`,
+  nathan: t=>`J'ai déjà 3 idées de vidéos courtes sur « ${short(t)} ».`,
+  raphael:t=>`Je peux coder ça. Je prépare un premier prototype.`,
+  tom:    t=>`Je fais une recherche sur « ${short(t)} » et je te résume l'essentiel.`,
+  yohan:  t=>`Je peux le traduire en hébreu quand tu veux. שלום !`,
+  ethel:  t=>`J'imagine déjà le design : couleurs douces et formes rondes 🎨`,
+};
+const KEYS=[["raphael",/code|site|app|bug|programm|dévelop/i],["nathan",/vidéo|video|réseau|tiktok|insta|youtube|post/i],
+  ["yohan",/tradu|hébreu|hebreu|ivrit|israël/i],["ethel",/design|logo|dessin|couleur|image|créa/i],["tom",/recherch|actu|info|voyage|histoire|pourquoi/i]];
+function route(text){
+  for(const a of AGENTS) if(new RegExp("\\b"+a.name.normalize("NFD").replace(/[\u0300-\u036f]/g,"")+"\\b","i").test(text.normalize("NFD").replace(/[\u0300-\u036f]/g,""))) return a.id;
+  for(const [id,re] of KEYS) if(re.test(text)) return id;
+  return "sarah";
+}
+
+let inMeeting=false;
+async function startMeeting(topic){
+  if(inMeeting){ say("sarah","On est déjà en réunion 🙂"); return; }
+  inMeeting=true; document.getElementById("banner").classList.add("on");
+  sysMsg("— Réunion dans le bureau ovale —");
+  say("sarah","Tout le monde dans le bureau ovale, réunion ! 📣");
+  await Promise.all(Object.keys(MEET).map((id,i)=>new Promise(r=>setTimeout(()=>walkTo(id,MEET[id],robots.sarah.pos).then(r),i*180))));
+  const sujet = topic? ` sur « ${short(topic)} »`:"";
+  say("sarah",`Merci d'être là. On fait le point${sujet}. Chacun son tour !`);
+  say("nathan","Côté réseaux, je prépare les vidéos de la semaine.");
+  say("raphael","L'application avance, je corrige les derniers bugs.");
+  say("tom","J'ai rassemblé les actualités importantes du jour.");
+  say("yohan","Les traductions français–hébreu sont prêtes.");
+  say("ethel","Et moi j'ai de nouvelles idées de design à montrer !");
+  await say("sarah","Parfait, l'équipe ! Écris « fin » pour qu'on retourne aux bureaux.");
+}
+async function endMeeting(){
+  if(!inMeeting){ say("sarah","Il n'y a pas de réunion en cours."); return; }
+  await say("sarah","Fin de la réunion, merci à tous ! 👏");
+  await Promise.all(Object.keys(MEET).map((id,i)=>new Promise(r=>setTimeout(()=>walkTo(id,HOME[id],CENTER).then(r),i*150))));
+  inMeeting=false; document.getElementById("banner").classList.remove("on");
+  sysMsg("— Chacun est retourné à son bureau —");
+}
+
+async function send(text){
+  text=text.trim(); if(!text) return;
+  addMsg("me",text);
+  if(/^(fin|fin de (la )?réunion|retour)/i.test(text)) return endMeeting();
+  if(/réunion|reunion|meeting/i.test(text)) return startMeeting(text.replace(/.*?(réunion|reunion|meeting)\s*(sur|pour|:)?\s*/i,"").trim());
+  const id = target || route(text);
+  let reply;
+  try{ reply = window.SarayaBureau.onUserMessage ? await window.SarayaBureau.onUserMessage(text,id) : DEMO[id](text); }
+  catch(e){ reply="Désolé, je n'ai pas pu répondre pour l'instant."; }
+  say(id,reply);
+}
+window.SarayaBureau = { say, startMeeting, endMeeting, onUserMessage:null, agents:AGENTS };
+
+/* ---------- Saisie, raccourcis, modes ---------- */
+const chips=document.getElementById("chips");
+function renderChips(){
+  chips.innerHTML="";
+  const mk=(label,fn,cls,c)=>{const b=document.createElement("button");b.type="button";b.className="chip "+(cls||"");b.textContent=label;if(c)b.style.setProperty("--c",c);b.onclick=fn;chips.appendChild(b);};
+  if(target) mk("À : "+byId[target].name+"  ✕",()=>selectAgent(target),"to",byId[target].c);
+  mk("📣 Réunion",()=>send("Réunion"));
+  mk("🚪 Fin de réunion",()=>send("Fin"));
+  AGENTS.forEach(a=>{ if(a.id!==target) mk(a.name,()=>selectAgent(a.id)); });
+}
+renderChips();
+document.getElementById("form").onsubmit=e=>{e.preventDefault();const i=document.getElementById("input");send(i.value);i.value="";};
+const bOffice=document.getElementById("bOffice"), bChat=document.getElementById("bChat");
+bOffice.onclick=()=>{document.body.classList.remove("chatmode");bOffice.classList.add("on");bChat.classList.remove("on");fit();};
+bChat.onclick=()=>{document.body.classList.add("chatmode");bChat.classList.add("on");bOffice.classList.remove("on");chat.scrollTop=chat.scrollHeight;};
+document.getElementById("brandLogo").innerHTML=LOGO.saraya;
+setTimeout(()=>document.getElementById("hint").style.display="none",7000);
+
+fit(); follow();
+sysMsg("Bienvenue dans le bureau ovale de Saraya");
+setTimeout(()=>say("sarah","Bonjour ! Toute l'équipe est à son bureau. Écris « réunion » pour nous réunir."),600);
+</script>
+</body>
+</html>
