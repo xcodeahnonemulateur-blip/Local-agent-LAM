@@ -146,7 +146,7 @@ private final class QRCaptureEngine: NSObject, AVCaptureMetadataOutputObjectsDel
             let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: orientation, options: [:])
             if let text = SarayaQRPixelDecoder.decode(handler) { finish(.legacyQR(text)); return }
         }
-        CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
+        guard CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly) == kCVReturnSuccess else { return }
         defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
         guard let address = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 0) else { return }
         let width = CVPixelBufferGetWidthOfPlane(pixelBuffer, 0)
@@ -185,7 +185,7 @@ private final class QRCaptureEngine: NSObject, AVCaptureMetadataOutputObjectsDel
         finish(.legacyQR(text))
     }
     private func finish(_ result: SarayaScanResult) {
-        guard !scanned else { return }
+        guard !stopped, !scanned else { return }
         scanned = true; stop(); completion(.success(result))
     }
 }
@@ -193,6 +193,7 @@ private final class QRCaptureEngine: NSObject, AVCaptureMetadataOutputObjectsDel
 final class ScannerController: UIViewController {
     private var capture: QRCaptureEngine?
     private var preview: AVCaptureVideoPreviewLayer?
+    private let ring = CAShapeLayer()
     private let completion: (Result<SarayaScanResult, Error>) -> Void
     init(completion: @escaping (Result<SarayaScanResult, Error>) -> Void) {
         self.completion = completion; super.init(nibName: nil, bundle: nil)
@@ -206,10 +207,18 @@ final class ScannerController: UIViewController {
         self.capture = capture
         let preview = AVCaptureVideoPreviewLayer(session: capture.session)
         preview.videoGravity = .resizeAspect; view.layer.addSublayer(preview); self.preview = preview
+        ring.fillColor = UIColor.clear.cgColor
+        ring.strokeColor = UIColor(red: 0.20, green: 0.55, blue: 1.0, alpha: 1).cgColor
+        ring.lineWidth = 3
+        ring.lineDashPattern = [8, 6]
+        view.layer.addSublayer(ring)
         capture.start()
     }
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews(); preview?.frame = view.bounds
+        ring.frame = view.bounds
+        let diameter = min(view.bounds.width, view.bounds.height) * 0.78
+        ring.path = UIBezierPath(ovalIn: CGRect(x: (view.bounds.width - diameter) / 2, y: (view.bounds.height - diameter) / 2, width: diameter, height: diameter)).cgPath
         if let connection = preview?.connection, connection.isVideoOrientationSupported { connection.videoOrientation = .portrait }
     }
     override func viewWillDisappear(_ animated: Bool) { super.viewWillDisappear(animated); capture?.stop() }
