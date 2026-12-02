@@ -263,7 +263,6 @@ jobs:
           head -60 build-errors.txt
 
       - name: Bundle local AI frameworks, Whisper and licenses
-        if: github.ref != 'refs/heads/vision-a-native-integration'
         run: |
           set -euo pipefail
           APP_PATH=$(find "$GITHUB_WORKSPACE/DerivedData" -name 'SarahIA.app' -type d | head -n 1)
@@ -296,7 +295,6 @@ jobs:
           du -sh "$APP_PATH/WhisperModels"
 
       - name: Package IPA
-        if: github.ref != 'refs/heads/vision-a-native-integration'
         run: |
           set -eo pipefail
           APP_PATH=$(find "$GITHUB_WORKSPACE/DerivedData" -name 'SarahIA.app' -type d | head -n 1)
@@ -331,7 +329,6 @@ jobs:
           echo "Les journaux sont disponibles dans GitHub Actions ; aucun artefact n'est uploade (quota sature)."
 
       - name: Verify IPA includes Whisper and no chat weights
-        if: github.ref != 'refs/heads/vision-a-native-integration'
         run: |
           set -euo pipefail
           IPA="$GITHUB_WORKSPACE/dist/SarahIA.ipa"
@@ -346,6 +343,16 @@ jobs:
             echo 'Unexpected model weights in lightweight IPA'; exit 1
           fi
           ls -lh "$IPA"
+
+      - name: Store Vision A IPA for device validation
+        if: github.ref == 'refs/heads/vision-a-native-integration'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Vision-A-iPhone-Watch-IPA
+          path: dist/SarahIA.ipa
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
 
       - name: Publish permanent website IPA
         if: github.ref == 'refs/heads/main'
