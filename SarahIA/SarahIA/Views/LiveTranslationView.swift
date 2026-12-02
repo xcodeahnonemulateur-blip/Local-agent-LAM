@@ -25,6 +25,14 @@ public struct LiveTranslationView: View {
             let landscape = geometry.size.width > geometry.size.height
             VStack(spacing: 0) {
                 header.frame(height: landscape ? 42 : 58)
+                if let notice = session.recognitionNotice {
+                    Text(notice)
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 8)
+                        .padding(.bottom, 4)
+                }
                 VStack(spacing: 0) {
                     panel(label: "🇫🇷  FRANÇAIS", content: french,
                           placeholder: "La traduction s'affichera ici",
@@ -96,8 +104,10 @@ public struct LiveTranslationView: View {
             Text("Sarahia").font(.headline).lineLimit(1)
             Spacer(minLength: 4)
             HStack(spacing: 5) {
-                Circle().fill(.red).frame(width: 8, height: 8)
-                Text("LIVE").font(.system(size: 14, weight: .bold))
+                Circle().fill(session.recognitionStatus == .ready ? Color.red : Color.orange)
+                    .frame(width: 8, height: 8)
+                Text(session.recognitionStatus == .ready ? "LIVE" : "EN ATTENTE")
+                    .font(.system(size: 14, weight: .bold))
             }
             .padding(.horizontal, 10).padding(.vertical, 5)
             .background(Capsule().fill(Color.red.opacity(0.13)))

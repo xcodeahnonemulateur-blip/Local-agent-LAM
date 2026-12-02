@@ -17,6 +17,22 @@ public final class LiveTranslationSession: ObservableObject {
     @Published public private(set) var micEnergy: Float = 0
     @Published public private(set) var isMuted = false
     @Published public private(set) var lastError: String?
+    @Published private(set) var hasReceivedWatchAudio = false
+    @Published private(set) var recognitionStatus: LiveSpeechTranslationPipeline.RecognitionStatus = .idle
+
+    var canStartWatchCapture: Bool {
+        isActive && microphoneSource == .watch && recognitionStatus == .ready
+    }
+
+    var recognitionNotice: String? {
+        switch recognitionStatus {
+        case .preparing: return "Initialisation de la reconnaissance vocale…"
+        case .unavailable: return "Reconnaissance vocale indisponible. Vérifie le modèle Whisper ou l’autorisation de reconnaissance vocale."
+        case .ready where microphoneSource == .watch && !hasReceivedWatchAudio:
+            return "En attente du micro de l’Apple Watch…"
+        case .idle, .ready: return nil
+        }
+    }
 
     private let audioEngine = AVAudioEngine()
     private(set) var headphonesOnly = false
@@ -47,6 +63,10 @@ public final class LiveTranslationSession: ObservableObject {
         }
         pipeline.onAudioEnergyLevel = { [weak self] level in
             self?.micEnergy = level
+        }
+        pipeline.onRecognitionStatusChanged = { [weak self] status in
+            self?.recognitionStatus = status
+            if status != .ready { self?.micEnergy = 0 }
         }
     }
 
@@ -128,6 +148,7 @@ public final class LiveTranslationSession: ObservableObject {
         microphoneSource = .watch
         headphonesOnly = false
         watchSessionStartedAt = Date()
+        hasReceivedWatchAudio = false
         isMuted = false
         muteLock.lock()
         audioThreadMuted = false
@@ -142,33 +163,38 @@ public final class LiveTranslationSession: ObservableObject {
         } catch {
             lastError = "Sortie audio iPhone : \(error.localizedDescription)"
         }
-        pipeline.startPipeline(with: languagePair)
+        pipeline.startPipeline(with: languagePair, inputIsWatch: true)
         isActive = true
         #if canImport(UIKit)
         UIApplication.shared.isIdleTimerDisabled = true
         #endif
     }
 
-    /// Appelé sur la file WatchConnectivity ; aucun audio du téléphone.
-    public func ingestWatchPCM(_ packet: Data) {
+    /// Appelé sur le thread principal par le pont WatchConnectivity.
+    @discardableResult
+    public func ingestWatchPCM(_ packet: Data) -> Bool {
         muteLock.lock()
         let muted = audioThreadMuted
         muteLock.unlock()
-        guard isActive, microphoneSource == .watch, !muted else { return }
+        guard canStartWatchCapture else { return false }
         if lastError == watchLinkNotice { lastError = nil }
+        // Muting intentionally drops audio; the transport is still connected.
+        guard !muted else { return true }
         let bytes = [UInt8](packet.dropFirst(4))
         let count = bytes.count / 2
         guard count > 0,
               let format = AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1),
               let buffer = AVAudioPCMBuffer(pcmFormat: format,
                                             frameCapacity: AVAudioFrameCount(count)),
-              let samples = buffer.floatChannelData?[0] else { return }
+              let samples = buffer.floatChannelData?[0] else { return false }
         buffer.frameLength = AVAudioFrameCount(count)
         for n in 0..<count {
             let raw = UInt16(bytes[n * 2]) | (UInt16(bytes[n * 2 + 1]) << 8)
             samples[n] = Float(Int16(bitPattern: raw)) / 32_768.0
         }
+        if !hasReceivedWatchAudio { hasReceivedWatchAudio = true }
         pipeline.processMicrophoneBuffer(buffer)
+        return true
     }
 
     public func setWatchError(_ message: String) {
@@ -189,6 +215,7 @@ public final class LiveTranslationSession: ObservableObject {
         startupEpoch &+= 1
         isStarting = false
         guard isActive else { return }
+        hasReceivedWatchAudio = false
         pipeline.stopPipeline()
         if microphoneSource == .watch {
             if notifyWatch { SarahWatchBridge.shared.requestStop() }
@@ -237,7 +264,7 @@ public final class LiveTranslationSession: ObservableObject {
     public func setLanguages(_ pair: LiveLanguagePair) {
         languagePair = pair
         if isActive {
-            pipeline.startPipeline(with: pair)
+            pipeline.startPipeline(with: pair, inputIsWatch: microphoneSource == .watch)
         }
     }
 

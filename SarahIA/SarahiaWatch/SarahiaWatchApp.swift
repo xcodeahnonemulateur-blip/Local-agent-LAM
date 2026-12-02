@@ -468,6 +468,10 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
     @Published private(set) var isStarting = false
     private var startEpoch = 0
     private var retryStart: DispatchWorkItem?
+    private let waitingForPhoneAudio = "En attente de l’audio sur l’iPhone…"
+    private let resumePhoneAudio = "L’iPhone ne reçoit plus l’audio. Vérifie Translate Live."
+    private let activeWatchAudio = "Micro Apple Watch actif"
+    private var lastAcceptedAudioAt = Date.distantPast
     private var startDeadline = Date.distantPast
     private var queuedStartNotice = false
     private let outstandingPackets = DispatchSemaphore(value: 3)
@@ -591,6 +595,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     private func startAudioCapture(mode: String) {
+        let captureEpoch = startEpoch
         do {
             let session = AVAudioSession.sharedInstance()
             // Translate Live only records on the watch; the iPhone plays the translation.
@@ -628,7 +633,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
                 }
                 self.sendQueue.async {
                     defer { self.pendingAudio.signal() }
-                    self.transmit(copy, to: outputFormat)
+                    self.transmit(copy, to: outputFormat, captureEpoch: captureEpoch, isTranslation: mode == "translate")
                 }
             }
             tapInstalled = true
@@ -637,7 +642,8 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
             pendingStartMode = nil
             isStarting = false
             isRecording = true
-            message = "Micro Apple Watch actif"
+            lastAcceptedAudioAt = Date()
+            message = mode == "translate" ? waitingForPhoneAudio : activeWatchAudio
              if mode != "translate", WCSession.default.activationState == .activated, WCSession.default.isReachable {
                 WCSession.default.sendMessage(["type": "watch.start", "mode": mode, "voice": phoneVoiceEnabled],
                     replyHandler: nil, errorHandler: { [weak self] error in
@@ -657,7 +663,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         }
     }
 
-    private func transmit(_ source: AVAudioPCMBuffer, to format: AVAudioFormat) {
+    private func transmit(_ source: AVAudioPCMBuffer, to format: AVAudioFormat, captureEpoch: Int, isTranslation: Bool) {
         guard WCSession.default.activationState == .activated, WCSession.default.isReachable,
               let converter = audioConverter, converter.inputFormat.isEqual(source.format) else { return }
         let ratio = format.sampleRate / source.format.sampleRate
@@ -692,15 +698,36 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         packet.append(Data(bytes: samples, count: sampleCount * MemoryLayout<Int16>.size))
         guard outstandingPackets.wait(timeout: .now()) == .success else { return }
         let slots = outstandingPackets
-        WCSession.default.sendMessageData(packet, replyHandler: { _ in
+        WCSession.default.sendMessageData(packet, replyHandler: { [weak self] reply in
             slots.signal()
+            guard isTranslation else { return }
+            DispatchQueue.main.async {
+                self?.updatePhoneAudioStatus(accepted: reply.first == 1, captureEpoch: captureEpoch)
+            }
         }, errorHandler: { [weak self] _ in
             slots.signal()
             DispatchQueue.main.async {
-                guard let self, self.isRecording else { return }
-                self.message = "Transmission interrompue. Vérifie l’iPhone."
+                if isTranslation {
+                    self?.updatePhoneAudioStatus(accepted: false, captureEpoch: captureEpoch)
+                } else {
+                    guard let self, self.isRecording, self.startEpoch == captureEpoch else { return }
+                    self.message = "Transmission interrompue. Vérifie l’iPhone."
+                }
             }
         })
+    }
+
+    private func updatePhoneAudioStatus(accepted: Bool, captureEpoch: Int) {
+        guard isRecording, mode == "translate", startEpoch == captureEpoch else { return }
+        if accepted {
+            lastAcceptedAudioAt = Date()
+            if message == waitingForPhoneAudio || message == resumePhoneAudio {
+                message = activeWatchAudio
+            }
+        } else if Date().timeIntervalSince(lastAcceptedAudioAt) >= 3,
+                  message == waitingForPhoneAudio || message == activeWatchAudio {
+            message = resumePhoneAudio
+        }
     }
 
     func stop(notifyPhone: Bool = true) {

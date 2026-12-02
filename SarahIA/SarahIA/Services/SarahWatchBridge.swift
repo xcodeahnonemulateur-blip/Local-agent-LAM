@@ -174,8 +174,8 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
             return
         }
         DispatchQueue.main.async {
-            LiveTranslationSession.shared.ingestWatchPCM(messageData)
-            replyHandler(Data([1]))
+            let accepted = LiveTranslationSession.shared.ingestWatchPCM(messageData)
+            replyHandler(Data([accepted ? 1 : 0]))
         }
     }
 
@@ -209,7 +209,9 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
 
     private func prepareTranslation(voice: Bool) -> [String: Any] {
         let live = LiveTranslationSession.shared
-        if live.isActive && live.microphoneSource == .watch { return ["ready": true] }
+        if live.isActive && live.microphoneSource == .watch {
+            return watchReadiness(live)
+        }
         // iOS may wake the receiver in the background without permitting
         // a long-running transcription session. Request foreground if needed.
         guard UIApplication.shared.applicationState == .active else {
@@ -237,6 +239,11 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
         }
         lastLaunchNotice = nil
         NotificationCenter.default.post(name: .sarahPresentLiveTranslation, object: nil)
-        return ["ready": true]
+        return watchReadiness(live)
+    }
+
+    private func watchReadiness(_ live: LiveTranslationSession) -> [String: Any] {
+        if live.canStartWatchCapture { return ["ready": true] }
+        return ["ready": false, "text": live.recognitionNotice ?? "Initialisation sur l’iPhone…"]
     }
 }

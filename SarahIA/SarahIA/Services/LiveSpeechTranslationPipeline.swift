@@ -26,6 +26,19 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
     // Callbacks pour l'interface (toujours appelés sur le thread principal)
     public var onTranscriptItemUpdated: ((LiveTranscriptItem) -> Void)?
     public var onAudioEnergyLevel: ((Float) -> Void)?
+    var onRecognitionStatusChanged: ((RecognitionStatus) -> Void)?
+
+    // This tracks startup/engine availability, not pauses during French playback.
+    enum RecognitionStatus: Equatable { case idle, preparing, ready, unavailable }
+    private var recognitionStatus: RecognitionStatus = .idle {
+        didSet {
+            if oldValue != recognitionStatus { onRecognitionStatusChanged?(recognitionStatus) }
+        }
+    }
+
+    private var whisperPrepared = false
+    private var useWhisperAfterAppleFailure = false
+    private var inputIsWatch = false
 
     /// Moteur de reconnaissance actuellement utilisé (affichable dans l'interface).
     public enum RecognitionMode: String {
@@ -108,18 +121,28 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
 
     // MARK: - Démarrage / Arrêt
 
-    public func startPipeline(with languagePair: LiveLanguagePair) {
+    public func startPipeline(with languagePair: LiveLanguagePair, inputIsWatch: Bool = false) {
         runOnMain { [weak self] in
             guard let self = self else { return }
             self.stopPipelineOnMain()
             self.currentLanguagePair = languagePair
             self.isPipelineRunning = true
             self.hasShownUnavailableNotice = false
+            self.inputIsWatch = inputIsWatch
+            self.whisperPrepared = false
+            self.useWhisperAfterAppleFailure = false
+            self.recognitionStatus = .preparing
             let recognitionEpoch = self.pipelineEpoch
 
             // Packs de traduction Google + modèle Whisper : prêts pour le hors ligne
             TranslationEngine.shared.prepareOfflinePacks(for: [languagePair.sourceLanguage, languagePair.targetLanguage])
-            LiveWhisperTranscriber.shared.prepare()
+            LiveWhisperTranscriber.shared.prepare { [weak self] loaded in
+                guard let self, self.isPipelineRunning, self.pipelineEpoch == recognitionEpoch else { return }
+                self.whisperPrepared = loaded
+                if loaded && self.recognitionStatus == .unavailable {
+                    self.startRecognitionSession()
+                }
+            }
 
             let localeId = self.localeIdentifier(for: languagePair.sourceLanguage)
             self.localSpeechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: localeId))
@@ -143,7 +166,7 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
             let needsRestart = newPair.sourceLanguage != self.currentLanguagePair.sourceLanguage
             self.currentLanguagePair = newPair
             if needsRestart && self.isPipelineRunning {
-                self.startPipeline(with: newPair)
+                self.startPipeline(with: newPair, inputIsWatch: self.inputIsWatch)
             } else if !newPair.isVoiceEnabled, self.speechSynthesizer.isSpeaking {
                 // Le bouton Muet coupe immédiatement la lecture puis reprend le micro.
                 self.speakingUtterance = nil
@@ -163,6 +186,8 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         pipelineEpoch += 1
         let wasRunning = isPipelineRunning
         isPipelineRunning = false
+        recognitionStatus = .idle
+        currentRecognitionMode = .unavailable
         silenceTimer?.invalidate()
         silenceTimer = nil
         pendingPartialText = nil
@@ -194,11 +219,12 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
 
         switch mode {
         case .apple:
-            request?.append(buffer)
+            guard let request else { return }
+            request.append(buffer)
         case .whisper:
             appendToWhisper(buffer)
         case .unavailable:
-            break
+            return
         }
         publishAudioEnergy(buffer: buffer)
     }
@@ -237,13 +263,14 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
     // MARK: - Choix du moteur de reconnaissance
 
     private func chooseRecognitionMode() -> RecognitionMode {
+        if useWhisperAfterAppleFailure && whisperPrepared { return .whisper }
         let appleAuthorized = SFSpeechRecognizer.authorizationStatus() == .authorized
         let appleWorks: Bool = {
             guard appleAuthorized, let recognizer = localSpeechRecognizer, recognizer.isAvailable else { return false }
             return NetworkMonitor.shared.isOnline || recognizer.supportsOnDeviceRecognition
         }()
         if appleWorks { return .apple }
-        if LiveWhisperTranscriber.isAvailable { return .whisper }
+        if whisperPrepared { return .whisper }
         return .unavailable
     }
 
@@ -267,14 +294,29 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         switch mode {
         case .apple:
             startAppleSession()
+            recognitionStatus = .ready
         case .whisper:
             startWhisperSession()
+            recognitionStatus = .ready
         case .unavailable:
+            recognitionStatus = .unavailable
             showUnavailableNoticeOnce()
             let epoch = pipelineEpoch
+            let generation = recognitionGeneration
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-                guard let self = self, self.isPipelineRunning, self.pipelineEpoch == epoch else { return }
-                self.startRecognitionSession()
+                guard let self, self.isPipelineRunning, self.pipelineEpoch == epoch,
+                      self.recognitionGeneration == generation else { return }
+                // Retry a model that was not installed or failed to load at startup.
+                if !self.whisperPrepared {
+                    LiveWhisperTranscriber.shared.prepare { [weak self] loaded in
+                        guard let self, self.isPipelineRunning, self.pipelineEpoch == epoch,
+                              self.recognitionGeneration == generation else { return }
+                        self.whisperPrepared = loaded
+                        self.startRecognitionSession()
+                    }
+                } else {
+                    self.startRecognitionSession()
+                }
             }
         }
     }
@@ -370,6 +412,13 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
             if !currentOriginalText.isEmpty {
                 finalizeAppleSegment()
             } else {
+                // On Watch input, an Apple error with no transcript must not
+                // keep reopening the same recognizer when the local model is ready.
+                if inputIsWatch && whisperPrepared {
+                    useWhisperAfterAppleFailure = true
+                    startRecognitionSession()
+                    return
+                }
                 let epoch = pipelineEpoch
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
                     guard let self = self, self.isPipelineRunning, self.pipelineEpoch == epoch,
@@ -467,6 +516,11 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
     }
 
     private func convertTo16kMono(_ buffer: AVAudioPCMBuffer) -> [Float]? {
+        // WatchConnectivity already supplies Float32 mono at 16 kHz after decoding.
+        if buffer.format.sampleRate == whisperSampleRate, buffer.format.channelCount == 1,
+           let channel = buffer.floatChannelData?[0] {
+            return Array(UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength)))
+        }
         guard let targetFormat = AVAudioFormat(
             commonFormat: .pcmFormatFloat32,
             sampleRate: whisperSampleRate,
@@ -859,19 +913,11 @@ final class LiveWhisperTranscriber {
         SarahEnginePackInstaller.speechURL ?? Bundle.main.url(forResource: "ggml-base", withExtension: "bin", subdirectory: "WhisperModels")
     }
 
-    /// Vrai si Whisper et son modèle sont présents dans l'app.
-    static var isAvailable: Bool {
-        #if canImport(whisper)
-        return modelURL != nil
-        #else
-        return false
-        #endif
-    }
-
-    /// Charge le modèle en arrière-plan (quelques secondes la première fois).
-    func prepare() {
+    /// Charge le modèle en arrière-plan et confirme que le contexte est utilisable.
+    func prepare(completion: @escaping (Bool) -> Void) {
         queue.async { [weak self] in
-            _ = self?.loadIfNeeded()
+            let loaded = self?.loadIfNeeded() ?? false
+            DispatchQueue.main.async { completion(loaded) }
         }
     }
 
