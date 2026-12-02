@@ -71,9 +71,18 @@ final class VisionAOfficeScene {
         let mesh = boxes[key] ?? MeshResource.generateBox(size: [w, h, d], cornerRadius: round)
         boxes[key] = mesh
         let tint = color(rgb, alpha: alpha)
-        let material: RealityKit.Material = lit
-            ? SimpleMaterial(color: tint, roughness: 0.78, isMetallic: false)
-            : UnlitMaterial(color: tint)
+        let material: RealityKit.Material
+        if alpha < 1 {
+            var glass = PhysicallyBasedMaterial()
+            glass.baseColor = .init(tint: color(rgb))
+            glass.roughness = 0.1
+            glass.blending = .transparent(opacity: .init(floatLiteral: Float(alpha)))
+            material = glass
+        } else if lit {
+            material = SimpleMaterial(color: tint, roughness: 0.78, isMetallic: false)
+        } else {
+            material = UnlitMaterial(color: tint)
+        }
         let entity = ModelEntity(mesh: mesh, materials: [material])
         entity.position = [x, y + h / 2, z]
         parent.addChild(entity)
@@ -398,10 +407,13 @@ final class VisionAOfficeScene {
         if boss {
             let ring = cylinder(head, 0.214, 0.035, 0xffcf3f, 0, 0.59, 0)
             ring.scale.z = 0.85
+            let pointMesh = MeshResource.generateCone(height: 0.16, radius: 0.06)
+            let pointMaterial = SimpleMaterial(color: color(0xffcf3f), roughness: 0.35, isMetallic: true)
             for point in 0..<5 {
                 let angle = Float(point) * 2 * .pi / 5
-                let spike = box(head, 0.10, 0.10, 0.06, 0xffcf3f, cos(angle) * 0.19, 0.62, sin(angle) * 0.16)
-                spike.orientation = simd_quatf(angle: .pi / 4, axis: [0, 0, 1])
+                let spike = ModelEntity(mesh: pointMesh, materials: [pointMaterial])
+                spike.position = [cos(angle) * 0.2, 0.66, sin(angle) * 0.17]
+                head.addChild(spike)
             }
         }
         return Robot(layout: agent, root: root, body: body, limbs: limbs, eyes: eyes, mouth: mouth, phase: Float(index))

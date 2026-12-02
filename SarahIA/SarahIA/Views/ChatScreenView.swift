@@ -108,10 +108,7 @@ public struct ChatScreenView: View {
                     .padding(.horizontal, 12)
                     .padding(.bottom, 8)
 
-                if showsVisionA {
-                    VisionAOfficeView(viewModel: viewModel)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
+                ZStack {
                     MessageList(
                         messages: viewModel.messages,
                         isTyping: viewModel.isTyping,
@@ -142,6 +139,14 @@ public struct ChatScreenView: View {
                         }
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .opacity(showsVisionA ? 0 : 1)
+                    .allowsHitTesting(!showsVisionA)
+                    .accessibilityHidden(showsVisionA)
+
+                    if showsVisionA {
+                        VisionAOfficeView(viewModel: viewModel)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                 }
             }
         }
@@ -404,6 +409,7 @@ public struct ChatScreenView: View {
     private func viewButton(_ title: String, showsOffice: Bool) -> some View {
         let isSelected = showsVisionA == showsOffice
         return Button {
+            if showsOffice { keyboard.dismiss() }
             showsVisionA = showsOffice
         } label: {
             Text(title)

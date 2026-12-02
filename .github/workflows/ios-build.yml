@@ -25,7 +25,7 @@ on:
 jobs:
   build:
     if: github.event_name == 'push' || inputs.confirm_release == 'yes'
-    runs-on: macos-latest  # xcode-27 ne trouve plus de Mac depuis le build #12
+    runs-on: ${{ github.ref == 'refs/heads/vision-a-native-integration' && 'macos-26-intel' || 'macos-latest' }}
     timeout-minutes: 90
     permissions:
       contents: write
