@@ -38,11 +38,16 @@ final class VisionAOfficeScene {
     }
 
     func positionCamera(aspect: Float, zoom: Float, azimuth: Float) {
-        let distance = 31 / max(0.52, min(1, aspect)) / zoom
-        camera.look(at: [0, 0.45, 0], from: [
-            sin(azimuth) * distance * 0.68,
-            distance * 0.78,
-            cos(azimuth) * distance * 0.68
+        let portrait = aspect < 1 / 1.1
+        let distance = portrait
+            ? min(56, 32 / max(0.42, aspect))
+            : max(22, 26 * min(1.4, 1.6 / aspect))
+        let heading = portrait ? azimuth - .pi / 2 : azimuth
+        let reach = distance * (portrait ? 0.55 : 0.68) / zoom
+        camera.look(at: [0, 0.45, 0.5], from: [
+            sin(heading) * reach,
+            distance * (portrait ? 0.84 : 0.78) / zoom,
+            0.5 + cos(heading) * reach
         ], relativeTo: nil)
     }
 

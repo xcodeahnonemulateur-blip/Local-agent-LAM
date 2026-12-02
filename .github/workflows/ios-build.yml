@@ -105,6 +105,10 @@ jobs:
           ! grep -A100 'public func generateLocalCodeDocument' SarahIA/SarahIA/Services/AIService.swift | grep -q 'LocalNeuralIntelligenceEngine.shared.generateLocalResponse'
           echo 'Raphaël real Qwen3 GGUF + architecture → code → quality review → WebKit repair pipeline verified'
 
+      - name: Run Yohan routing regression on Vision A
+        if: github.ref == 'refs/heads/vision-a-native-integration'
+        run: python3 .github/scripts/test_yohan_translation.py
+
       - name: Build llama.cpp v0.4.1 XCFramework
         run: |
           set -euo pipefail
