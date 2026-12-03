@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 
@@ -32,9 +33,13 @@ state_replacement = '''    public var onSpeechStarted: (() -> Void)?
 if "websiteGuideSequenceTexts" not in voice:
     voice = replace_once(voice, state_marker, state_replacement, "voice sequence state")
 
-speak_marker = '''    /// Énonciation vocale dédiée pour l'agent ciblé avec timbre Siri personnalisé
-    public func speak(text: String, as agent: AgentPersona, rate: Float = AVSpeechUtteranceDefaultSpeechRate) {
-'''
+# Anchor on the Swift declaration, not the wording of its documentation.
+# Include any doc-comment lines so they still document speak(text:as:rate:).
+speak_marker = re.compile(
+    r"(?m)^(?:    ///[^\n]*\n)*"
+    r"    public func speak\(text: String, as agent: AgentPersona, "
+    r"rate: Float = AVSpeechUtteranceDefaultSpeechRate\) \{\n"
+)
 sequence_helpers = '''    private func clearWebsiteGuideSequence() {
         websiteGuideSequenceTexts = []
         websiteGuideSequenceAgent = nil
@@ -122,7 +127,11 @@ sequence_helpers = '''    private func clearWebsiteGuideSequence() {
 
 '''
 if "public func speakSequence(" not in voice:
-    voice = replace_once(voice, speak_marker, sequence_helpers + speak_marker, "voice speak marker")
+    matches = list(speak_marker.finditer(voice))
+    if len(matches) != 1:
+        raise SystemExit(f"Expected one voice speak declaration, found {len(matches)}")
+    at = matches[0].start()
+    voice = voice[:at] + sequence_helpers + voice[at:]
 
 # Explicit stop must cancel any pending card sequence.
 stop_marker = '''    public func stop() {
