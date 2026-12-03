@@ -13,6 +13,7 @@ public struct MessageBar: View {
     @Binding var activeAgent: AgentType
     var isRecording: Bool
     var isProcessing: Bool
+    var usesVisionPalette: Bool
     var onOpenPhotoLibrary: () -> Void
     var onOpenCamera: () -> Void
     var onOpenFile: () -> Void
@@ -33,6 +34,7 @@ public struct MessageBar: View {
         activeAgent: Binding<AgentType>,
         isRecording: Bool,
         isProcessing: Bool = false,
+        usesVisionPalette: Bool = false,
         onOpenPhotoLibrary: @escaping () -> Void = {},
         onOpenCamera: @escaping () -> Void = {},
         onOpenFile: @escaping () -> Void = {},
@@ -47,6 +49,7 @@ public struct MessageBar: View {
         self._activeAgent = activeAgent
         self.isRecording = isRecording
         self.isProcessing = isProcessing
+        self.usesVisionPalette = usesVisionPalette
         self.onOpenPhotoLibrary = onOpenPhotoLibrary
         self.onOpenCamera = onOpenCamera
         self.onOpenFile = onOpenFile
@@ -214,7 +217,7 @@ public struct MessageBar: View {
             }
         } label: {
             ZStack {
-                Circle().fill(Color.white.opacity(0.07))
+                Circle().fill(Color(red: 0.29, green: 0.17, blue: 0.25))
                 Circle().stroke(Color.white.opacity(0.12), lineWidth: 0.8)
                 Image(systemName: "plus")
                     .font(.system(size: 19, weight: .semibold))
@@ -245,7 +248,7 @@ public struct MessageBar: View {
         } label: {
             ZStack {
                 Circle()
-                    .fill(activeAgent.themeColor.opacity(0.92))
+                    .fill(usesVisionPalette ? Color(red: 0.80, green: 0.47, blue: 0.56) : activeAgent.themeColor.opacity(0.92))
                 Circle()
                     .stroke(
                         Color.white.opacity(0.26),

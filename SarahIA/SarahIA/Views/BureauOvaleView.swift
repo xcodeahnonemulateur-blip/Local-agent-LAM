@@ -3,7 +3,7 @@ import SceneKit
 import UIKit
 
 /// Bureau ovale natif (SceneKit, sans page web).
-/// Au centre : une bulle vitrée avec Sarah derrière un grand bureau en noyer massif, façon plateau télé.
+/// Au centre : une bulle vitrée avec Sarah derrière un bureau vert avec deux écrans.
 /// Autour : l'open space avec le poste de chaque agent.
 /// La scène suit le chat : message reçu par Sarah, agent qui réfléchit, agent qui vient la voir puis repart.
 ///
@@ -19,6 +19,7 @@ struct BureauOvaleView: UIViewRepresentable {
     @ObservedObject var viewModel: ChatViewModel
     /// Le bureau reste dans l'écran (préparé à l'ouverture de l'app) ; il ne s'anime que s'il est visible.
     var isVisible: Bool = true
+    var focusesSarah: Bool = false
 
     func makeCoordinator() -> OfficeDirector { OfficeDirector(viewModel: viewModel) }
 
@@ -30,6 +31,7 @@ struct BureauOvaleView: UIViewRepresentable {
 
     func updateUIView(_ view: SCNView, context: Context) {
         context.coordinator.setVisible(isVisible, in: view)
+        context.coordinator.setSarahFocus(focusesSarah)
         context.coordinator.update()
     }
 
@@ -76,6 +78,7 @@ final class OfficeDirector {
     private var clock: Timer?
     private var isVisible = false
     private var isBuilt = false
+    private var focusesSarah = false
 
     // Caméra : toujours centrée sur le bureau de Sarah. On tourne à gauche/droite,
     // la hauteur est limitée (jamais par-dessous) et le zoom ne peut pas rapetisser le bureau.
@@ -86,7 +89,7 @@ final class OfficeDirector {
     private let defaultYaw: Float = 0
     private let defaultPitch: Float = 0.73
     private let pitchRange: ClosedRange<Float> = 0.38...1.2
-    private let zoomRange: ClosedRange<Double> = 0.45...1.0   // 1.0 = tout le bureau visible, jamais plus petit
+    private let zoomRange: ClosedRange<Double> = 0.20...1.0   // 1.0 = tout le bureau visible, jamais plus petit
     private var yaw: Float = 0
     private var pitch: Float = 0.73
     private var zoom: Double = 1.0
@@ -114,8 +117,7 @@ final class OfficeDirector {
 
     func install(in view: SCNView) {
         view.scene = scene
-        // Gris clair, plus reposant pour les yeux, sur tout l'écran.
-        view.backgroundColor = UIColor(red: 0.86, green: 0.87, blue: 0.88, alpha: 1)
+        view.backgroundColor = UIColor(red: 0.49, green: 0.47, blue: 0.50, alpha: 1)
         view.antialiasingMode = .multisampling2X
         view.allowsCameraControl = false
         // Caché au départ : la scène ne s'anime (30 images/s) que lorsque le bureau est affiché.
@@ -160,13 +162,20 @@ final class OfficeDirector {
     }
 
     private func resetCamera() {
-        yaw = defaultYaw
-        pitch = defaultPitch
-        zoom = 1.0
+        yaw = focusesSarah ? 2.04 : defaultYaw
+        pitch = focusesSarah ? 0.73 : defaultPitch
+        zoom = focusesSarah ? 0.29 : 1.0
         SCNTransaction.begin()
         SCNTransaction.animationDuration = 0.35
+        cameraRig.position = focusesSarah ? SCNVector3(0, 0.63, -0.25) : SCNVector3(0, 0.6, 0.4)
         applyCamera()
         SCNTransaction.commit()
+    }
+
+    func setSarahFocus(_ focused: Bool) {
+        guard focused != focusesSarah else { return }
+        focusesSarah = focused
+        resetCamera()
     }
 
     private func installGestures(on view: SCNView) {
@@ -220,7 +229,7 @@ final class OfficeDirector {
         homeYaw[.sarah] = 0
 
         for agent in AgentType.allCases {
-            let robot = makeRobot(for: agent)
+            let robot = agent == .sarah ? makeSeatedSarah() : makeRobot(for: agent)
             robot.position = homes[agent] ?? SCNVector3Zero
             robot.eulerAngles.y = homeYaw[agent] ?? 0
             scene.rootNode.addChildNode(robot)
@@ -265,6 +274,8 @@ final class OfficeDirector {
     private func buildFloor() {
         let floor = shape(SCNCylinder(radius: 9.2, height: 0.2), concrete, at: SCNVector3(0, -0.1, 0))
         floor.castsShadow = false
+        addFloorHalo(radius: 9.2, extent: 0.78, opacity: 0.30)
+        addFloorHalo(radius: CGFloat(bubbleRadius) + 0.06, extent: 0.26, opacity: 0.22)
         // Allée en bois clair autour de la bulle.
         let walkway = shape(SCNCylinder(radius: CGFloat(corridorRadius + 0.6), height: 0.02), oak.withAlphaComponent(1), at: SCNVector3(0, 0.01, 0))
         walkway.castsShadow = false
@@ -274,6 +285,28 @@ final class OfficeDirector {
         let rug = shape(SCNCylinder(radius: 2.2, height: 0.02), studioGreen, at: SCNVector3(0, 0.045, 0.25))
         rug.scale.z = 0.7
         rug.castsShadow = false
+    }
+
+    private func addFloorHalo(radius: CGFloat, extent: CGFloat, opacity: CGFloat) {
+        let outer = radius + extent
+        let outerRatio = (radius - extent) / outer
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let texture = UIGraphicsImageRenderer(size: CGSize(width: 512, height: 512), format: format).image { context in
+            let white = UIColor.white
+            let colors = [white.withAlphaComponent(0).cgColor, white.withAlphaComponent(opacity).cgColor,
+                          white.withAlphaComponent(opacity * 0.35).cgColor, white.withAlphaComponent(0).cgColor] as CFArray
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors,
+                                         locations: [outerRatio, radius / outer, (radius + extent * 0.46) / outer, 1]) {
+                let center = CGPoint(x: 256, y: 256)
+                context.cgContext.drawRadialGradient(gradient, startCenter: center, startRadius: 0,
+                                                     endCenter: center, endRadius: 256, options: [])
+            }
+        }
+        let halo = texturePlate(texture, width: 2 * outer, height: 2 * outer, z: 0, parent: scene.rootNode)
+        halo.position.y = 0.06
+        halo.eulerAngles.x = -.pi / 2
+        halo.renderingOrder = 2
     }
 
     private func buildBubble() {
@@ -359,32 +392,213 @@ final class OfficeDirector {
     }
 
     private func buildSarahDesk() {
-        // Corps en noyer massif, plateau plus foncé qui déborde, façade verte et bande lumineuse.
-        arcNode(inner: 1.35, outer: 2.0, height: 0.78, base: 0.04, color: walnut)
-        arcNode(inner: 1.28, outer: 2.1, height: 0.08, base: 0.82, color: walnutDark)
-        arcNode(inner: 2.0, outer: 2.04, height: 0.5, base: 0.2, color: studioGreen)
-        arcNode(inner: 2.04, outer: 2.06, height: 0.04, base: 0.1, color: glowGreen, glow: true)
+        let green = UIColor(red: 0.045, green: 0.34, blue: 0.24, alpha: 1)
+        let silver = UIColor(white: 0.72, alpha: 1)
+        let z = sarahHome.z
+        // Le plateau laisse libre l'intérieur de l'arc pour le fauteuil et les jambes.
+        arcNode(inner: 1.12, outer: 2.19, height: 0.10, base: 0.84, color: green)
+        arcNode(inner: 1.95, outer: 2.16, height: 0.80, base: 0.04, color: green)
 
-        // Écrans et micro sur le bureau.
-        for x: Float in [-0.75, 0.75] {
-            let stand = shape(SCNBox(width: 0.08, height: 0.28, length: 0.08, chamferRadius: 0.02), ink,
-                              at: SCNVector3(x, 1.04, sarahHome.z + 1.55))
-            stand.castsShadow = true
-            let screen = shape(SCNBox(width: 0.7, height: 0.42, length: 0.05, chamferRadius: 0.02), ink,
-                               at: SCNVector3(x, 1.36, sarahHome.z + 1.55))
-            screen.eulerAngles.y = x < 0 ? 0.35 : -0.35
-            emissivePlate(width: 0.62, height: 0.34, color: studioGreen, on: screen, z: -0.03, flipped: true)
+        let desk = SCNNode()
+        desk.position = sarahHome
+        scene.rootNode.addChildNode(desk)
+        let panels = makeSarahDesktopScreens()
+        // SCNPlane regarde vers +z : les deux moniteurs regardent vers Sarah (-z).
+        // Le moniteur de gauche depuis le fauteuil est donc du côté +x.
+        for (index, x) in ([Float(0.60), Float(-0.60)]).enumerated() {
+            box(0.43, 0.04, 0.33, silver, at: SCNVector3(x, 0.96, 1.63), in: desk)
+            box(0.095, 0.35, 0.08, silver, at: SCNVector3(x, 1.12, 1.72), in: desk)
+            let monitor = shape(
+                SCNBox(width: 1.18, height: 0.68, length: 0.056, chamferRadius: 0.026), ink,
+                at: SCNVector3(x, 1.47, 1.70), in: desk
+            )
+            monitor.eulerAngles.y = .pi
+            texturePlate(panels[index], width: 1.13, height: 0.63, z: 0.030, parent: monitor)
         }
-        let mic = shape(SCNCylinder(radius: 0.03, height: 0.3), brass, at: SCNVector3(0, 1.0, sarahHome.z + 1.7))
-        mic.eulerAngles.x = 0.4
 
-        // Fauteuil de Sarah.
+        box(0.61, 0.034, 0.22, silver, at: SCNVector3(0, 0.961, 1.23), in: desk)
+        addKeycaps(to: desk, y: 0.982, centerZ: 1.23, stepX: 0.051, stepZ: 0.045)
+        box(0.16, 0.065, 0.21, silver, at: SCNVector3(-0.50, 0.978, 1.25), in: desk)
+
+        let laptop = SCNNode()
+        laptop.name = "sarah.workstation.macbook"
+        laptop.position = SCNVector3(1.43, 0.96, 0.94)
+        laptop.eulerAngles.y = 1.02
+        desk.addChildNode(laptop)
+        box(0.72, 0.034, 0.46, silver, at: SCNVector3Zero, in: laptop)
+        box(0.51, 0.005, 0.17, ink, at: SCNVector3(0, 0.019, 0.065), in: laptop)
+        addKeycaps(to: laptop, y: 0.024, centerZ: 0.065, stepX: 0.044, stepZ: 0.036)
+        box(0.25, 0.004, 0.14, UIColor(white: 0.61, alpha: 1),
+            at: SCNVector3(0, 0.019, -0.126), in: laptop)
+        let hinge = SCNNode()
+        hinge.position = SCNVector3(0, 0.03, 0.20)
+        hinge.eulerAngles.x = 0.26
+        laptop.addChildNode(hinge)
+        let lid = shape(SCNBox(width: 0.72, height: 0.45, length: 0.026, chamferRadius: 0.013), silver,
+                        at: SCNVector3(0, 0.225, 0), in: hinge)
+        let display = shape(SCNPlane(width: 0.665, height: 0.40), ink, at: SCNVector3(0, 0, -0.014), in: lid)
+        display.eulerAngles.y = .pi
+        texturePlate(macBookMark(), width: 0.14, height: 0.14, z: 0.014, parent: lid)
+
         let chair = SCNNode()
-        chair.position = SCNVector3(sarahHome.x, 0, sarahHome.z - 0.55)
+        chair.name = "sarah.workstation.chair"
+        chair.position = SCNVector3(0, 0, z - 0.08)
         scene.rootNode.addChildNode(chair)
-        box(0.8, 0.14, 0.7, ink, at: SCNVector3(0, 0.5, 0), in: chair)
-        box(0.8, 1.1, 0.14, ink, at: SCNVector3(0, 1.05, -0.32), in: chair)
-        _ = shape(SCNCylinder(radius: 0.06, height: 0.45), brass, at: SCNVector3(0, 0.22, 0), in: chair)
+        let fabric = UIColor(white: 0.20, alpha: 1)
+        box(0.88, 0.14, 0.72, fabric, at: SCNVector3(0, 0.51, 0), in: chair)
+        let back = shape(SCNBox(width: 0.83, height: 0.68, length: 0.12, chamferRadius: 0.055), fabric,
+                         at: SCNVector3(0, 0.85, -0.36), in: chair)
+        back.eulerAngles.x = -0.10
+        shape(SCNCylinder(radius: 0.055, height: 0.38), silver, at: SCNVector3(0, 0.27, 0), in: chair)
+        for side: Float in [-1, 1] {
+            box(0.054, 0.24, 0.053, ink, at: SCNVector3(side * 0.44, 0.64, -0.13), in: chair)
+            box(0.12, 0.055, 0.38, fabric, at: SCNVector3(side * 0.44, 0.78, -0.06), in: chair)
+        }
+        for index in 0..<5 {
+            let angle = Float(index) * 2 * .pi / 5
+            let ray = SCNNode()
+            ray.eulerAngles.y = angle
+            chair.addChildNode(ray)
+            box(0.085, 0.055, 0.43, silver, at: SCNVector3(0, 0.125, 0.21), in: ray)
+            let wheel = shape(SCNCylinder(radius: 0.053, height: 0.063), ink,
+                              at: SCNVector3(0, 0.087, 0.40), in: ray)
+            wheel.eulerAngles.z = .pi / 2
+        }
+    }
+
+    private func addKeycaps(to parent: SCNNode, y: Float, centerZ: Float, stepX: Float, stepZ: Float) {
+        // Un seul maillage texturé par clavier, sans géométrie par touche.
+        let width = CGFloat(stepX) * 11.6
+        let height = CGFloat(stepZ) * 4.65
+        let texture = UIGraphicsImageRenderer(size: CGSize(width: 232, height: 92)).image { _ in
+            UIColor(white: 0.14, alpha: 1).setFill()
+            for row in 0..<4 {
+                for column in 0..<11 {
+                    UIBezierPath(roundedRect: CGRect(x: 8 + column * 20, y: 7 + row * 20, width: 17, height: 16),
+                                 cornerRadius: 3).fill()
+                }
+            }
+        }
+        let plate = texturePlate(texture, width: width, height: height, z: centerZ, parent: parent)
+        plate.position.y = y
+        plate.eulerAngles.x = -.pi / 2
+    }
+
+    @discardableResult
+    private func texturePlate(_ image: UIImage, width: CGFloat, height: CGFloat, z: Float, parent: SCNNode) -> SCNNode {
+        let plane = SCNPlane(width: width, height: height)
+        let material = SCNMaterial()
+        material.diffuse.contents = image
+        material.lightingModel = .constant
+        material.writesToDepthBuffer = false
+        material.blendMode = .alpha
+        plane.materials = [material]
+        let node = SCNNode(geometry: plane)
+        node.position.z = z
+        node.castsShadow = false
+        parent.addChildNode(node)
+        return node
+    }
+
+    private func makeSarahDesktopScreens() -> [UIImage] {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let wide = UIGraphicsImageRenderer(size: CGSize(width: 1152, height: 324), format: format).image { context in
+            let ctx = context.cgContext
+            let colors = [UIColor(red: 0.025, green: 0.20, blue: 0.17, alpha: 1).cgColor,
+                          UIColor(red: 0.015, green: 0.075, blue: 0.09, alpha: 1).cgColor] as CFArray
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
+                ctx.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 550, y: 324), options: [])
+            }
+            for band in 0..<3 {
+                let shift = CGFloat(band) * 23
+                let wave = UIBezierPath()
+                wave.move(to: CGPoint(x: 0, y: 172 + shift))
+                wave.addCurve(to: CGPoint(x: 644, y: 181 + shift),
+                              controlPoint1: CGPoint(x: 252, y: 322 + shift),
+                              controlPoint2: CGPoint(x: 275, y: 14 + shift))
+                wave.addCurve(to: CGPoint(x: 1152, y: 134 + shift),
+                              controlPoint1: CGPoint(x: 828, y: 280 + shift),
+                              controlPoint2: CGPoint(x: 961, y: 94 + shift))
+                wave.addLine(to: CGPoint(x: 1152, y: 324))
+                wave.addLine(to: CGPoint(x: 0, y: 324))
+                wave.close()
+                UIColor(red: 0.12, green: 0.73, blue: 0.52, alpha: 0.21 - CGFloat(band) * 0.035).setFill()
+                wave.fill()
+            }
+            // Un seul Dock, sur le moniteur principal. Les icônes sont dessinées localement.
+            let apps: [(String, UIColor)] = [
+                ("face.smiling", .systemBlue), ("safari", .systemCyan), ("message.fill", .systemGreen),
+                ("photo", .systemPink), ("music.note", .systemRed), ("gearshape.fill", .systemGray),
+                ("trash", .darkGray)
+            ]
+            UIColor.white.withAlphaComponent(0.23).setFill()
+            UIBezierPath(roundedRect: CGRect(x: 112, y: 259, width: 352, height: 53), cornerRadius: 15).fill()
+            let symbols = UIImage.SymbolConfiguration(pointSize: 24, weight: .semibold)
+            for (index, app) in apps.enumerated() {
+                let x = 123 + CGFloat(index) * 47 + (index == 6 ? 9 : 0)
+                app.1.setFill()
+                UIBezierPath(roundedRect: CGRect(x: x, y: 265, width: 38, height: 39), cornerRadius: 9).fill()
+                UIImage(systemName: app.0, withConfiguration: symbols)?
+                    .withTintColor(.white, renderingMode: .alwaysOriginal)
+                    .draw(in: CGRect(x: x + 7, y: 272, width: 24, height: 24))
+            }
+            UIColor.white.withAlphaComponent(0.35).setFill()
+            UIBezierPath(rect: CGRect(x: 404, y: 271, width: 1, height: 27)).fill()
+        }
+        guard let source = wide.cgImage else { return [wide, wide] }
+        return [0, 576].map { x in
+            source.cropping(to: CGRect(x: x, y: 0, width: 576, height: 324)).map { UIImage(cgImage: $0) } ?? wide
+        }
+    }
+
+    private func macBookMark() -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).image { _ in
+            ink.setFill()
+            let apple = UIBezierPath()
+            apple.move(to: CGPoint(x: 48, y: 19))
+            apple.addCurve(to: CGPoint(x: 32, y: 18), controlPoint1: CGPoint(x: 43, y: 14), controlPoint2: CGPoint(x: 38, y: 14))
+            apple.addCurve(to: CGPoint(x: 15, y: 18), controlPoint1: CGPoint(x: 27, y: 20), controlPoint2: CGPoint(x: 22, y: 13))
+            apple.addCurve(to: CGPoint(x: 13, y: 45), controlPoint1: CGPoint(x: 7, y: 22), controlPoint2: CGPoint(x: 7, y: 35))
+            apple.addCurve(to: CGPoint(x: 26, y: 55), controlPoint1: CGPoint(x: 17, y: 53), controlPoint2: CGPoint(x: 22, y: 58))
+            apple.addQuadCurve(to: CGPoint(x: 38, y: 55), controlPoint: CGPoint(x: 32, y: 52))
+            apple.addCurve(to: CGPoint(x: 52, y: 40), controlPoint1: CGPoint(x: 44, y: 58), controlPoint2: CGPoint(x: 49, y: 49))
+            apple.addCurve(to: CGPoint(x: 48, y: 19), controlPoint1: CGPoint(x: 42, y: 36), controlPoint2: CGPoint(x: 41, y: 25))
+            apple.close()
+            apple.fill()
+            let leaf = UIBezierPath()
+            leaf.move(to: CGPoint(x: 31, y: 15))
+            leaf.addQuadCurve(to: CGPoint(x: 42, y: 3), controlPoint: CGPoint(x: 32, y: 5))
+            leaf.addQuadCurve(to: CGPoint(x: 31, y: 15), controlPoint: CGPoint(x: 42, y: 14))
+            leaf.fill()
+        }
+    }
+
+    private func makeSeatedSarah() -> SCNNode {
+        let robot = SCNNode()
+        robot.name = AgentType.sarah.rawValue
+        let pink = UIColor(red: 0.92, green: 0.12, blue: 0.46, alpha: 1)
+        box(0.58, 0.57, 0.43, pink, at: SCNVector3(0, 0.89, 0), in: robot)
+        box(0.79, 0.59, 0.54, pink, at: SCNVector3(0, 1.47, 0.015), in: robot)
+        box(0.64, 0.34, 0.064, ink, at: SCNVector3(0, 1.47, 0.28), in: robot)
+        for side: Float in [-1, 1] {
+            let ear = shape(SCNCylinder(radius: 0.125, height: 0.09), pink,
+                            at: SCNVector3(side * 0.41, 1.45, 0.01), in: robot)
+            ear.eulerAngles.z = .pi / 2
+            box(0.09, 0.105, 0.023, .white, at: SCNVector3(side * 0.15, 1.48, 0.32), in: robot)
+            box(0.22, 0.16, 0.51, studioGreen, at: SCNVector3(side * 0.16, 0.65, 0.22), in: robot)
+            box(0.19, 0.47, 0.19, studioGreen, at: SCNVector3(side * 0.16, 0.38, 0.45), in: robot)
+            box(0.22, 0.13, 0.29, ink, at: SCNVector3(side * 0.16, 0.11, 0.50), in: robot)
+            let upperArm = shape(SCNCapsule(capRadius: 0.085, height: 0.44), pink,
+                                 at: SCNVector3(side * 0.34, 0.97, 0.19), in: robot)
+            upperArm.eulerAngles.x = -1.05
+            let forearm = shape(SCNCapsule(capRadius: 0.079, height: 0.60), pink,
+                                at: SCNVector3(side * 0.33, 0.995, 0.65), in: robot)
+            forearm.eulerAngles.x = -.pi / 2
+            box(0.16, 0.11, 0.19, ink, at: SCNVector3(side * 0.31, 0.995, 0.97), in: robot)
+        }
+        label(AgentType.sarah.displayName, on: robot, name: "name", height: 1.91)
+        return robot
     }
 
     private func buildScreenWall() {
@@ -489,15 +703,6 @@ final class OfficeDirector {
         for x: Float in [-0.17, 0.17] {
             box(0.1, 0.09, 0.04, .white, at: SCNVector3(x, 1.28, 0.31), in: robot)
             box(0.19, 0.35, 0.28, ink, at: SCNVector3(x, 0.18, 0), in: robot)
-        }
-        if agent == .sarah {
-            // Petite couronne dorée de la patronne.
-            for i in 0..<5 {
-                let a = Float(i) * 2 * .pi / 5
-                let spike = shape(SCNCone(topRadius: 0, bottomRadius: 0.06, height: 0.16), brass,
-                                  at: SCNVector3(0.2 * sin(a), 1.62, 0.17 * cos(a)), in: robot)
-                spike.castsShadow = false
-            }
         }
         label(agent.displayName, on: robot, name: "name", height: 1.78)
         return robot

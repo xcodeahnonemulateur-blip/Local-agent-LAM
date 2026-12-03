@@ -100,6 +100,8 @@ public struct ChatScreenView: View {
         }
     }
 
+    @State private var focusesSarahDesk = false
+
     public var body: some View {
         ZStack {
             modernBackground
@@ -107,7 +109,7 @@ public struct ChatScreenView: View {
             // Le bureau est toujours présent (préparé dès l'ouverture de l'app) : le bouton Vision
             // l'affiche instantanément. Il occupe tout l'écran, y compris sous les boutons du haut
             // et sous la barre de saisie, qui sont posés par-dessus.
-            BureauOvaleView(viewModel: viewModel, isVisible: viewModel.isShowingBureau)
+            BureauOvaleView(viewModel: viewModel, isVisible: viewModel.isShowingBureau, focusesSarah: focusesSarahDesk)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea()
                 .accessibilityIdentifier("sarah.vision.bureau")
@@ -121,7 +123,13 @@ public struct ChatScreenView: View {
                     .padding(.horizontal, 12)
                     .padding(.bottom, 8)
 
-                ZStack {
+                ZStack(alignment: .topTrailing) {
+                    if viewModel.isShowingBureau {
+                        sarahDeskFocusButton
+                            .padding(.trailing, 14)
+                            .padding(.top, 4)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    }
                     if !viewModel.isShowingBureau {
                     MessageList(
                         messages: viewModel.messages,
@@ -370,6 +378,7 @@ public struct ChatScreenView: View {
             activeAgent: $viewModel.activeAgent,
             isRecording: viewModel.isMicRunning,
             isProcessing: viewModel.isGeneratingResponse,
+            usesVisionPalette: viewModel.isShowingBureau,
             onOpenPhotoLibrary: {
                 keyboard.dismiss()
                 selectedPhotoItem = nil
@@ -402,6 +411,27 @@ public struct ChatScreenView: View {
         .padding(.top, 3)
         .padding(.bottom, 6)
         }
+    }
+
+    private var powderRose: Color { Color(red: 0.83, green: 0.59, blue: 0.65) }
+    private var roseMuted: Color { Color(red: 0.75, green: 0.58, blue: 0.63) }
+    private var deepPlum: Color { Color(red: 0.22, green: 0.12, blue: 0.19) }
+
+    private var sarahDeskFocusButton: some View {
+        Button {
+            HapticService.shared.buttonTap()
+            focusesSarahDesk.toggle()
+        } label: {
+            Label(focusesSarahDesk ? "Vue d’ensemble" : "Bureau de Sarah",
+                  systemImage: focusesSarahDesk ? "arrow.down.right.and.arrow.up.left" : "magnifyingglass")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(.white)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .background(Capsule().fill(deepPlum.opacity(0.9)))
+        }
+        .buttonStyle(PlainButtonStyle())
+        .accessibilityIdentifier("sarah.vision.deskFocus")
     }
 
     private var topBar: some View {
@@ -454,15 +484,16 @@ public struct ChatScreenView: View {
         } label: {
             Label(title, systemImage: icon)
                 .font(.system(size: 13, weight: .semibold, design: .rounded))
-                .foregroundColor(.white.opacity(selected ? 1 : 0.76))
+                .foregroundColor(deepPlum)
                 .padding(.horizontal, 13)
                 .frame(height: 42)
                 .background(
-                    Capsule().fill(selected ? viewModel.activeAgent.themeColor.opacity(0.38) : Color.white.opacity(0.06))
+                    Capsule().fill(selected ? powderRose : roseMuted)
                 )
                 .overlay(Capsule().stroke(Color.white.opacity(selected ? 0.24 : 0.12), lineWidth: 1))
         }
         .buttonStyle(PlainButtonStyle())
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func glassCircleButton(
@@ -474,11 +505,8 @@ public struct ChatScreenView: View {
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundColor(.white)
                 .frame(width: 44, height: 44)
-                .sarahLiquidGlass(
-                    cornerRadius: 22,
-                    tint: viewModel.activeAgent.themeColor,
-                    intensity: 0.10
-                )
+                .background(Circle().fill(viewModel.isShowingBureau ? deepPlum : deepPlum.opacity(0.85)))
+                .overlay(Circle().strokeBorder(roseMuted.opacity(0.65), lineWidth: 1))
         }
         .buttonStyle(ScaleBounceButtonStyle())
     }
