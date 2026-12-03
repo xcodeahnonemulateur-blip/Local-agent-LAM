@@ -1,0 +1,61 @@
+name: Publier sur l'App Store
+
+# Publication sans Mac et sans navigateur, par l'API officielle App Store Connect.
+# Lancement (assistant IA ou humain) :
+#   gh workflow run publish-app-store.yml -f version=3.1.1 -f build=1214 -f whats_new="…" -f confirm=PUBLIER
+# Sans confirm=PUBLIER : essai complet, rien n'est modifié ni soumis.
+# Apple vérifie toujours la version ; elle sort automatiquement sur l'App Store dès qu'Apple la valide.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Numéro de version (ex. 3.1.1)"
+        required: true
+      build:
+        description: "Numéro de build TestFlight (vide = le plus récent de cette version)"
+        required: false
+        default: ""
+      whats_new:
+        description: "Texte « Nouveautés » affiché sur l'App Store"
+        required: false
+        default: "Améliorations et corrections."
+      confirm:
+        description: "Écrire PUBLIER pour soumettre réellement (sinon : essai)"
+        required: false
+        default: "essai"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publication-app-store
+  cancel-in-progress: false
+
+jobs:
+  publier:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+      VERSION: ${{ inputs.version }}
+      BUILD: ${{ inputs.build }}
+      WHATS_NEW: ${{ inputs.whats_new }}
+      CONFIRM: ${{ inputs.confirm }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Vérifier la clé App Store Connect
+        run: |
+          set -euo pipefail
+          for NAME in APP_STORE_CONNECT_KEY_ID APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_PRIVATE_KEY; do
+            [ -n "$(printenv "$NAME")" ] || { echo "::error::Secret GitHub manquant : $NAME"; exit 1; }
+          done
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Outils
+        run: pip install --quiet "pyjwt[crypto]==2.10.1" "requests==2.32.3"
+      - name: Publier
+        run: python .github/scripts/publish_app_store.py
