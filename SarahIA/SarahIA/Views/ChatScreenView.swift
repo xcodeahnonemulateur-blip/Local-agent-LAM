@@ -154,6 +154,8 @@ public struct ChatScreenView: View {
                     }
                 }
             }
+            // En Vision, la liste est vide : garder la barre ancrée en haut.
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             composerDock
