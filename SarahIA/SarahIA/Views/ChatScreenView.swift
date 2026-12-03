@@ -108,14 +108,19 @@ public struct ChatScreenView: View {
                     .padding(.horizontal, 12)
                     .padding(.bottom, 8)
 
-                if isShowingBureau {
+                ZStack {
+                    if isShowingBureau || viewModel.bureauWebsiteRequest != nil {
                     BureauOvaleView(viewModel: viewModel)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .accessibilityIdentifier("sarah.vision.bureau")
-                } else {
+                        .opacity(isShowingBureau ? 1 : 0)
+                        .accessibilityHidden(!isShowingBureau)
+                        .allowsHitTesting(isShowingBureau)
+                    }
+                    if !isShowingBureau {
                     MessageList(
                         messages: viewModel.messages,
-                        isTyping: viewModel.isTyping,
+                        isTyping: viewModel.isTyping || viewModel.bureauWebsiteRequest != nil,
                         isKeyboardVisible: keyboard.isVisible,
                         onToggleSpeech: { message in
                             viewModel.toggleSpeechForMessage(message.content)
@@ -143,11 +148,12 @@ public struct ChatScreenView: View {
                         }
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                 }
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !isShowingBureau { composerDock }
+            composerDock
         }
         .photosPicker(
             isPresented: $isShowingPhotoPicker,
@@ -190,7 +196,14 @@ public struct ChatScreenView: View {
                 presentContinuousTranslation()
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            viewModel.officeVisitActive = false
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            viewModel.enterOfficeVisit()
+        }
         .onAppear {
+            viewModel.enterOfficeVisit()
             if LiveTranslationSession.shared.isActive && LiveTranslationSession.shared.microphoneSource == .watch && !isShowingLiveTranslation {
                 presentContinuousTranslation()
             }
@@ -368,7 +381,12 @@ public struct ChatScreenView: View {
             onToggleMic: { viewModel.toggleMicrophone() },
             onOpenVoiceOrb: {
                 keyboard.dismiss()
-                viewModel.isShowingVoiceOrbModal = true
+                if isShowingBureau {
+                    viewModel.activeAgent = .sarah
+                    viewModel.startVoiceConversation()
+                } else {
+                    viewModel.isShowingVoiceOrbModal = true
+                }
             },
             onOpenVAICoding: {
                 viewModel.isShowingVAICodingStudio = true
@@ -498,7 +516,7 @@ public struct WebsiteBrief {
         )
         let creationWords = [
             "site internet", "site web", "site e-commerce", "site ecommerce",
-            "genere un site", "creer un site", "creation de site",
+            "cree-moi un site", "cree un site", "genere un site", "creer un site", "creation de site",
             "fabrique un site", "faire un site", "lance un site"
         ]
         return creationWords.contains { normalized.contains($0) } || isRefinementRequest(text)
@@ -1735,4 +1753,3 @@ private struct SarahCameraPicker: UIViewControllerRepresentable {
         }
     }
 }
-
