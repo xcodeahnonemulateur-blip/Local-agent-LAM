@@ -342,11 +342,11 @@ public struct SidebarView: View {
                     Image(systemName: "square.and.pencil")
                         .font(.system(size: 18, weight: .semibold))
 
-                    Text("Chat")
+                    Text("Nouveau chat")
                         .font(.system(size: 17, weight: .bold))
                 }
                 .foregroundColor(.white)
-                .padding(.horizontal, 22)
+                .padding(.horizontal, 16)
                 .frame(height: circleSize)
                 .background(
                     Capsule(style: .continuous)
