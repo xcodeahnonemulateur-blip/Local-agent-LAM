@@ -991,6 +991,28 @@ private struct VoiceAndSpeechSettingsView: View {
                 }
             }
 
+            Section {
+                ForEach(AgentType.allCases) { agent in
+                    NavigationLink(destination: AgentVoicePickerView(agent: agent)) {
+                        HStack(spacing: 12) {
+                            Image(systemName: agent.iconName)
+                                .foregroundColor(agent.themeColor)
+                                .frame(width: 24)
+                            Text(settingsDisplayName(for: agent))
+                            Spacer()
+                            Text(AgentVoicePickerView.currentVoiceLabel(for: agent))
+                                .font(.footnote)
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+            } header: {
+                Text("Voix de chaque agent")
+            } footer: {
+                Text("Choisissez une voix française (France, Canada, Belgique, Suisse) pour chaque agent. Le choix est appliqué tout de suite.")
+            }
+
             Section("Parole") {
                 settingSlider(
                     title: "Vitesse de parole",
@@ -1048,6 +1070,154 @@ private struct VoiceAndSpeechSettingsView: View {
                 .tint(.sarahCyan)
         }
         .padding(.vertical, 2)
+    }
+}
+
+/// Choix de la voix d'un agent parmi toutes les voix françaises installées sur l'iPhone
+/// (y compris les voix Siri qu'Apple rend disponibles aux apps).
+@available(iOS 15.0, *)
+private struct AgentVoicePickerView: View {
+    let agent: AgentType
+    @State private var chosenID: String?
+    @State private var voices: [AVSpeechSynthesisVoice] = []
+
+    private struct Region: Identifiable {
+        let code: String
+        let title: String
+        var id: String { code }
+    }
+
+    private static let regions: [Region] = [
+        Region(code: "fr-FR", title: "France"), Region(code: "fr-CA", title: "Canada"),
+        Region(code: "fr-BE", title: "Belgique"), Region(code: "fr-CH", title: "Suisse")
+    ]
+
+    static func currentVoiceLabel(for agent: AgentType) -> String {
+        guard let id = AgentVoiceManager.shared.chosenVoiceIdentifier(for: agent),
+              let voice = AVSpeechSynthesisVoice(identifier: id) else { return "Automatique" }
+        return voice.name
+    }
+
+    var body: some View {
+        List {
+            Section {
+                Button {
+                    select(nil)
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Automatique").foregroundColor(.primary)
+                            Text("Sarah choisit la plus belle voix disponible")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        Spacer()
+                        if chosenID == nil {
+                            Image(systemName: "checkmark").foregroundColor(.sarahCyan)
+                        }
+                    }
+                }
+            }
+
+            ForEach(Self.regions) { region in
+                let regionVoices = voices.filter { normalized($0.language) == region.code.lowercased() }
+                if !regionVoices.isEmpty {
+                    Section(region.title) {
+                        ForEach(regionVoices, id: \.identifier) { voice in
+                            voiceRow(voice)
+                        }
+                    }
+                }
+            }
+
+            let others = voices.filter { voice in !Self.regions.contains { $0.code.lowercased() == normalized(voice.language) } }
+            if !others.isEmpty {
+                Section("Autres voix françaises") {
+                    ForEach(others, id: \.identifier) { voice in
+                        voiceRow(voice)
+                    }
+                }
+            }
+
+            Section {
+                Text("Pour ajouter des voix (dont les voix Siri, Premium et Améliorées) : Réglages de l'iPhone › Accessibilité › Contenu énoncé › Voix › Français. Revenez ensuite ici : la liste se met à jour toute seule.")
+                    .font(.footnote)
+                    .foregroundColor(.secondary)
+            }
+        }
+        .listStyle(InsetGroupedListStyle())
+        .navigationTitle("Voix de \(settingsDisplayName(for: agent))")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear(perform: reload)
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in reload() }
+    }
+
+    private func voiceRow(_ voice: AVSpeechSynthesisVoice) -> some View {
+        HStack(spacing: 12) {
+            Button {
+                select(voice.identifier)
+            } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(voice.name).foregroundColor(.primary)
+                        Text(details(for: voice))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    Spacer()
+                    if chosenID == voice.identifier {
+                        Image(systemName: "checkmark").foregroundColor(.sarahCyan)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PlainButtonStyle())
+
+            Button {
+                AgentVoiceManager.shared.preview(voiceIdentifier: voice.identifier, for: agent, text: settingsTestPhrase(for: agent))
+            } label: {
+                Image(systemName: "play.circle.fill")
+                    .font(.title2)
+                    .foregroundColor(agent.themeColor)
+            }
+            .buttonStyle(PlainButtonStyle())
+            .accessibilityLabel("Écouter \(voice.name)")
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func details(for voice: AVSpeechSynthesisVoice) -> String {
+        var parts: [String] = []
+        switch voice.gender {
+        case .female: parts.append("Femme")
+        case .male: parts.append("Homme")
+        default: break
+        }
+        // 3 = Premium (iOS 16+), 2 = Améliorée, 1 = Standard : valeurs brutes pour rester compatible.
+        switch voice.quality.rawValue {
+        case 3...: parts.append("Premium")
+        case 2: parts.append("Améliorée")
+        default: parts.append("Standard")
+        }
+        if voice.identifier.lowercased().contains("siri") { parts.append("Siri") }
+        return parts.joined(separator: " · ")
+    }
+
+    private func normalized(_ language: String) -> String {
+        language.replacingOccurrences(of: "_", with: "-").lowercased()
+    }
+
+    private func reload() {
+        voices = AgentVoiceManager.shared.installedFrenchVoices()
+        chosenID = AgentVoiceManager.shared.chosenVoiceIdentifier(for: agent)
+    }
+
+    private func select(_ identifier: String?) {
+        AgentVoiceManager.shared.setChosenVoice(identifier, for: agent)
+        chosenID = identifier
+        if let identifier {
+            AgentVoiceManager.shared.preview(voiceIdentifier: identifier, for: agent, text: settingsTestPhrase(for: agent))
+        }
     }
 }
 
