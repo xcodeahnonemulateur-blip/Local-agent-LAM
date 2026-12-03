@@ -16,7 +16,6 @@ public struct ChatScreenView: View {
     @Binding var isShowingSettings: Bool
 
     @State private var isShowingActionSheet = false
-    @State private var isShowingBureau = false
     @State private var isShowingLiveTranslation = false
     @State private var isShowingPhotoPicker = false
     @State private var selectedPhotoItem: PhotosPickerItem? = nil
@@ -105,13 +104,13 @@ public struct ChatScreenView: View {
             // Le bureau est toujours présent (préparé dès l'ouverture de l'app) : le bouton Vision
             // l'affiche instantanément. Il occupe tout l'écran, y compris sous les boutons du haut
             // et sous la barre de saisie, qui sont posés par-dessus.
-            BureauOvaleView(viewModel: viewModel, isVisible: isShowingBureau)
+            BureauOvaleView(viewModel: viewModel, isVisible: viewModel.isShowingBureau)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea()
                 .accessibilityIdentifier("sarah.vision.bureau")
-                .opacity(isShowingBureau ? 1 : 0)
-                .accessibilityHidden(!isShowingBureau)
-                .allowsHitTesting(isShowingBureau)
+                .opacity(viewModel.isShowingBureau ? 1 : 0)
+                .accessibilityHidden(!viewModel.isShowingBureau)
+                .allowsHitTesting(viewModel.isShowingBureau)
 
             VStack(spacing: 0) {
                 topBar
@@ -120,7 +119,7 @@ public struct ChatScreenView: View {
                     .padding(.bottom, 8)
 
                 ZStack {
-                    if !isShowingBureau {
+                    if !viewModel.isShowingBureau {
                     MessageList(
                         messages: viewModel.messages,
                         isTyping: viewModel.isTyping || viewModel.bureauWebsiteRequest != nil,
@@ -421,19 +420,19 @@ public struct ChatScreenView: View {
                 headerModeButton(
                     title: "Vision",
                     icon: "eye.fill",
-                    selected: isShowingBureau
+                    selected: viewModel.isShowingBureau
                 ) {
                     keyboard.dismiss()
-                    isShowingBureau = true
+                    viewModel.isShowingBureau = true
                 }
                 .accessibilityIdentifier("sarah.mode.vision")
 
                 headerModeButton(
                     title: "Chat",
                     icon: "bubble.left.and.bubble.right.fill",
-                    selected: !isShowingBureau
+                    selected: !viewModel.isShowingBureau
                 ) {
-                    isShowingBureau = false
+                    viewModel.isShowingBureau = false
                 }
                 .accessibilityIdentifier("sarah.mode.chat")
             }
