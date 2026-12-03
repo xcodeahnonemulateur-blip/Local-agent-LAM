@@ -1,0 +1,52 @@
+name: LAM Vision 3D beta - Codemagic
+on:
+  push:
+    branches: ['release/lam-vision-testflight-20261203']
+    paths: ['.github/workflows/lam-vision-testflight.yml']
+permissions:
+  contents: read
+jobs:
+  lancer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Lancer la compilation Codemagic avec les secrets GitHub
+        env:
+          CM_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_DISTRIBUTION_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_P12_BASE64 }}
+          APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD }}
+          APPLE_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+          APPLE_WATCH_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_WATCH_PROVISIONING_PROFILE_BASE64 }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CM_TOKEN" ]; then echo "::error::Secret CODEMAGIC_API_TOKEN manquant"; exit 1; fi
+          for NAME in APPLE_TEAM_ID APPLE_DISTRIBUTION_CERTIFICATE_P12_BASE64 APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD \
+                      APPLE_PROVISIONING_PROFILE_BASE64 APPLE_WATCH_PROVISIONING_PROFILE_BASE64 \
+                      APP_STORE_CONNECT_KEY_ID APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_PRIVATE_KEY; do
+            if [ -z "${!NAME}" ]; then echo "::error::Secret GitHub manquant : $NAME"; exit 1; fi
+          done
+          BODY=$(jq -n \
+            --arg app '6b0f1f7564213f4882e31ac5' \
+            --arg wf 'ios-testflight' \
+            --arg br "${GITHUB_REF_NAME}" \
+            '{appId:$app, workflowId:$wf, branch:$br, environment:{variables:{
+               APPLE_TEAM_ID:env.APPLE_TEAM_ID,
+               APPLE_DISTRIBUTION_CERTIFICATE_P12_BASE64:env.APPLE_DISTRIBUTION_CERTIFICATE_P12_BASE64,
+               APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD:env.APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD,
+               APPLE_PROVISIONING_PROFILE_BASE64:env.APPLE_PROVISIONING_PROFILE_BASE64,
+               APPLE_WATCH_PROVISIONING_PROFILE_BASE64:env.APPLE_WATCH_PROVISIONING_PROFILE_BASE64,
+               APP_STORE_CONNECT_KEY_ID:env.APP_STORE_CONNECT_KEY_ID,
+               APP_STORE_CONNECT_ISSUER_ID:env.APP_STORE_CONNECT_ISSUER_ID,
+               APP_STORE_CONNECT_PRIVATE_KEY:env.APP_STORE_CONNECT_PRIVATE_KEY}}}')
+          RESP=$(curl -sS -w '\n%{http_code}' -X POST https://api.codemagic.io/builds \
+            -H "Content-Type: application/json" -H "x-auth-token: $CM_TOKEN" --data-binary @- <<<"$BODY")
+          CODE=$(tail -n1 <<<"$RESP")
+          OUT=$(sed '$d' <<<"$RESP")
+          echo "Réponse Codemagic ($CODE) : $OUT"
+          [ "$CODE" -lt 300 ]
+          BUILD_ID=$(jq -r '.buildId // empty' <<<"$OUT")
+          echo "Compilation Codemagic lancée : https://codemagic.io/app/6b0f1f7564213f4882e31ac5/build/$BUILD_ID" | tee -a "$GITHUB_STEP_SUMMARY"
