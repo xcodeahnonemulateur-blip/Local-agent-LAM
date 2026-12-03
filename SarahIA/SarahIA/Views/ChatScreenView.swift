@@ -109,14 +109,14 @@ public struct ChatScreenView: View {
                     .padding(.bottom, 8)
 
                 ZStack {
-                    if isShowingBureau || viewModel.bureauWebsiteRequest != nil {
-                    BureauOvaleView(viewModel: viewModel)
+                    // Le bureau est toujours présent (préparé dès l'ouverture de l'app) :
+                    // le bouton Vision l'affiche instantanément, sans chargement.
+                    BureauOvaleView(viewModel: viewModel, isVisible: isShowingBureau)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .accessibilityIdentifier("sarah.vision.bureau")
                         .opacity(isShowingBureau ? 1 : 0)
                         .accessibilityHidden(!isShowingBureau)
                         .allowsHitTesting(isShowingBureau)
-                    }
                     if !isShowingBureau {
                     MessageList(
                         messages: viewModel.messages,
@@ -381,12 +381,8 @@ public struct ChatScreenView: View {
             onToggleMic: { viewModel.toggleMicrophone() },
             onOpenVoiceOrb: {
                 keyboard.dismiss()
-                if isShowingBureau {
-                    viewModel.activeAgent = .sarah
-                    viewModel.startVoiceConversation()
-                } else {
-                    viewModel.isShowingVoiceOrbModal = true
-                }
+                // Même barre de chat dans le Chat et dans le Bureau.
+                viewModel.isShowingVoiceOrbModal = true
             },
             onOpenVAICoding: {
                 viewModel.isShowingVAICodingStudio = true
