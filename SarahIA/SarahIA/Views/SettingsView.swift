@@ -80,7 +80,6 @@ public struct SettingsView: View {
                                 destination: VoiceAndSpeechSettingsView(
                                     viewModel: viewModel,
                                     speechRate: $speechRate,
-                                    speechPitch: $speechPitch,
                                     vadSensitivity: $vadSensitivity
                                 ),
                                 icon: "waveform",
@@ -974,7 +973,6 @@ private struct ConnectionsSettingsView: View {
 private struct VoiceAndSpeechSettingsView: View {
     @ObservedObject var viewModel: ChatViewModel
     @Binding var speechRate: Double
-    @Binding var speechPitch: Double
     @Binding var vadSensitivity: Double
 
     var body: some View {
@@ -1023,13 +1021,9 @@ private struct VoiceAndSpeechSettingsView: View {
                     step: 0.01
                 )
 
-                settingSlider(
-                    title: "Hauteur de la voix",
-                    value: String(format: "%.2f", speechPitch),
-                    binding: $speechPitch,
-                    range: 0.80...1.20,
-                    step: 0.01
-                )
+                Text("La voix Apple conserve sa hauteur naturelle.")
+                    .font(.footnote)
+                    .foregroundColor(.secondary)
             }
 
             Section("Microphone") {
@@ -1094,9 +1088,10 @@ private struct AgentVoicePickerView: View {
     ]
 
     static func currentVoiceLabel(for agent: AgentType) -> String {
-        guard let id = AgentVoiceManager.shared.chosenVoiceIdentifier(for: agent),
-              let voice = AVSpeechSynthesisVoice(identifier: id) else { return "Automatique" }
-        return voice.name
+        let manager = AgentVoiceManager.shared
+        guard let id = manager.chosenVoiceIdentifier(for: agent) else { return "Automatique" }
+        return manager.installedFrenchVoices().first(where: { $0.identifier == id })?.name
+            ?? "Voix non installée"
     }
 
     var body: some View {
@@ -1108,7 +1103,7 @@ private struct AgentVoicePickerView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Automatique").foregroundColor(.primary)
-                            Text("Sarah choisit la plus belle voix disponible")
+                            Text("Voix Apple disponible, qualité Premium ou Améliorée si possible")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }
@@ -1122,10 +1117,16 @@ private struct AgentVoicePickerView: View {
 
             ForEach(Self.regions) { region in
                 let regionVoices = voices.filter { normalized($0.language) == region.code.lowercased() }
-                if !regionVoices.isEmpty {
+                if !regionVoices.isEmpty || region.code == "fr-FR" || region.code == "fr-CA" {
                     Section(region.title) {
-                        ForEach(regionVoices, id: \.identifier) { voice in
-                            voiceRow(voice)
+                        if regionVoices.isEmpty {
+                            Text("Aucune voix Apple disponible pour cette région sur cet iPhone.")
+                                .font(.footnote)
+                                .foregroundColor(.secondary)
+                        } else {
+                            ForEach(regionVoices, id: \.identifier) { voice in
+                                voiceRow(voice)
+                            }
                         }
                     }
                 }
@@ -1141,7 +1142,7 @@ private struct AgentVoicePickerView: View {
             }
 
             Section {
-                Text("Pour ajouter des voix (dont les voix Siri, Premium et Améliorées) : Réglages de l'iPhone › Accessibilité › Contenu énoncé › Voix › Français. Revenez ensuite ici : la liste se met à jour toute seule.")
+                Text("Pour ajouter une voix : Réglages de l’iPhone › Accessibilité › Contenu énoncé › Voix › Français. Téléchargez une voix Premium ou Améliorée, puis revenez ici. LAM ne peut utiliser que les voix qu’iOS fournit aux applications ; ce n’est pas toujours la voix choisie pour l’assistant Siri.")
                     .font(.footnote)
                     .foregroundColor(.secondary)
             }
@@ -1200,7 +1201,6 @@ private struct AgentVoicePickerView: View {
         case 2: parts.append("Améliorée")
         default: parts.append("Standard")
         }
-        if voice.identifier.lowercased().contains("siri") { parts.append("Siri") }
         return parts.joined(separator: " · ")
     }
 
@@ -2019,7 +2019,7 @@ private struct AboutSettingsView: View {
             }
 
             Section("Voix") {
-                Text("Sarah IA utilise les voix Apple disponibles sur cet iPhone. Pour bénéficier de la voix choisie, ouvrez Réglages iPhone > Siri > Voix, choisissez la variation voulue, puis laissez le téléchargement se terminer avant de revenir dans Sarah IA.")
+                Text("Sarah IA utilise les voix de synthèse qu’iOS rend accessibles. Dans les réglages d’accessibilité de l’iPhone, téléchargez les voix françaises souhaitées, puis choisissez-les dans Voix et parole.")
                     .font(.footnote)
                     .foregroundColor(.secondary)
             }
