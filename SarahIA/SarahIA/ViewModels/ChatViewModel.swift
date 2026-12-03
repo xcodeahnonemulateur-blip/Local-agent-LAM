@@ -46,6 +46,7 @@ public final class ChatViewModel: ObservableObject {
     @Published public var isVoiceMicrophoneMuted: Bool = false
     
     // MARK: - Navigation, Studio VAI Coding & Voice Orb
+    @Published var isShowingBureau = false
     @Published public var isDrawerOpen: Bool = false
     @Published public var drawerProgress: CGFloat = 0.0
     @Published public var searchQuery: String = ""
@@ -345,7 +346,10 @@ public final class ChatViewModel: ObservableObject {
     }
     
     public func startNewChat(silently: Bool = false) {
-        if !silently { haptics.buttonTap() }
+        if !silently {
+            haptics.buttonTap()
+            isShowingBureau = false
+        }
         voiceManager.stop()
         AIProgressiveScheduler.shared.cancelAllTasks()
         let newSessionId = UUID()
@@ -369,6 +373,7 @@ public final class ChatViewModel: ObservableObject {
         voiceManager.stop()
         AIProgressiveScheduler.shared.cancelAllTasks()
         currentConversationId = conv.id
+        isShowingBureau = false
         messages = conv.messages
         appMode = .text
         isDrawerOpen = false
