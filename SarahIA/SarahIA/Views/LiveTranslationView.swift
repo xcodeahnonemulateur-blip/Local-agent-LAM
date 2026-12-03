@@ -1,3 +1,5 @@
+import AVFoundation
+import Combine
 import SwiftUI
 import UIKit
 
@@ -5,19 +7,26 @@ import UIKit
 @available(iOS 16.2, *)
 public struct LiveTranslationView: View {
     @ObservedObject private var session = LiveTranslationSession.shared
-    @ObservedObject private var watch = SarahWatchBridge.shared
     @Environment(\.dismiss) private var dismiss
     @State private var showSettings = false
     @State private var showKeyboardNotice = false
 
     public init() {}
 
-    private var items: [LiveTranscriptItem] { session.items.filter { $0.isSpeech } }
-    private var french: String {
+    private var pair: LiveLanguagePair { session.languagePair }
+    private var items: [LiveTranscriptItem] {
+        session.items.filter {
+            $0.isSpeech && $0.originalLanguage == pair.sourceLanguage && $0.targetLanguage == pair.targetLanguage
+        }
+    }
+    private var translatedText: String {
         items.map(\.translatedText).filter { !$0.isEmpty }.joined(separator: " ")
     }
-    private var hebrew: String {
+    private var originalText: String {
         items.map(\.originalText).filter { !$0.isEmpty }.joined(separator: " ")
+    }
+    private func direction(for code: String) -> LayoutDirection {
+        LiveLanguagePair.isRightToLeft(code) ? .rightToLeft : .leftToRight
     }
 
     public var body: some View {
@@ -26,15 +35,15 @@ public struct LiveTranslationView: View {
             VStack(spacing: 0) {
                 header.frame(height: landscape ? 42 : 58)
                 VStack(spacing: 0) {
-                    panel(label: "🇫🇷  FRANÇAIS", content: french,
+                    panel(label: "\(pair.targetFlag)  \(pair.targetName.uppercased())", content: translatedText,
                           placeholder: "La traduction s'affichera ici",
                           color: Color(red: 0.008, green: 0.02, blue: 0.075),
-                          direction: .leftToRight)
+                          direction: direction(for: pair.targetLanguage))
                     Rectangle().fill(Color.cyan).frame(height: 1)
-                    panel(label: "🇮🇱  HÉBREU", content: hebrew,
-                          placeholder: "הטקסט יופיע כאן",
+                    panel(label: "\(pair.sourceFlag)  \(pair.sourceName.uppercased())", content: originalText,
+                          placeholder: pair.sourceLanguage == "he" ? "הטקסט יופיע כאן" : "Le texte entendu s’affichera ici",
                           color: Color(red: 0.015, green: 0.21, blue: 0.63),
-                          direction: .rightToLeft)
+                          direction: direction(for: pair.sourceLanguage))
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 16))
                 footer.frame(height: landscape ? 54 : 74)
@@ -52,25 +61,8 @@ public struct LiveTranslationView: View {
             SarahTranslationOrientation.setLive(false)
         }
         .sheet(isPresented: $showSettings) {
-            NavigationStack {
-                Form {
-                    LabeledContent("Microphone", value: session.microphoneSource.rawValue)
-                    LabeledContent("Apple Watch", value: watch.isWatchInstalled
-                                   ? (watch.isWatchReachable ? "Connectée" : "Non joignable")
-                                   : "Non détectée")
-                    LabeledContent("Reconnaissance", value: session.recognitionModeLabel)
-                    Toggle("Lire le français", isOn: Binding(
-                        get: { session.languagePair.isVoiceEnabled },
-                        set: { _ in session.toggleVoice() }))
-                    Button("Inverser les langues") { session.swapLanguages() }
-                    Button("Effacer la transcription") { session.clearTranscript() }
-                }
-                .navigationTitle("Translate Live")
-                .toolbar { ToolbarItem(placement: .confirmationAction) {
-                    Button("Fermer") { showSettings = false }
-                }}
-            }
-            .presentationDetents([.medium])
+            LiveTranslationSettingsView()
+                .presentationDetents([.medium, .large])
         }
         .alert("Clavier", isPresented: $showKeyboardNotice) {
             Button("OK", role: .cancel) {}
@@ -109,6 +101,7 @@ public struct LiveTranslationView: View {
                     .frame(width: 32, height: 32)
                     .background(Circle().fill(Color.white.opacity(0.12)))
             }
+            .accessibilityLabel("Réglages de Translate Live")
         }
         .foregroundStyle(.white)
     }
@@ -178,6 +171,232 @@ public struct LiveTranslationView: View {
                     .lineLimit(2).offset(y: -22)
             }
         }
+    }
+}
+
+@available(iOS 16.2, *)
+private struct LiveTranslationSettingsView: View {
+    private enum Device: String, CaseIterable {
+        case phone, headphones, watch
+    }
+
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var session = LiveTranslationSession.shared
+    @ObservedObject private var watch = SarahWatchBridge.shared
+    @State private var route = AVAudioSession.sharedInstance().currentRoute
+    @State private var lastWatchLevelAt = Date.distantPast
+    @State private var watchLevel: Float = 0
+    @State private var voiceSelection = ""
+    @State private var voices: [AVSpeechSynthesisVoice] = []
+    private let languages = ["he", "fr", "en"]
+
+    private var pair: LiveLanguagePair { session.languagePair }
+    private var headphoneOutput: AVAudioSessionPortDescription? {
+        route.outputs.first {
+            [.headphones, .bluetoothA2DP, .bluetoothHFP, .bluetoothLE].contains($0.portType)
+        }
+    }
+    private var isAirPodsOutput: Bool {
+        guard let headphoneOutput else { return false }
+        let name = headphoneOutput.portName
+        return name.localizedCaseInsensitiveContains("AirPods") || AirPodsTranslationSupport.connectedName != nil
+    }
+    private var activeDevice: Device? {
+        guard session.isActive else { return nil }
+        if session.microphoneSource == .watch { return .watch }
+        return session.headphonesOnly ? .headphones : .phone
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Appareils") {
+                    ForEach(Device.allCases, id: \.self) { device in
+                        deviceRow(device)
+                    }
+                    if activeDevice == .watch {
+                        watchMicrophoneMeter
+                    }
+                    if session.isActive {
+                        LabeledContent("Micro utilisé", value: session.microphoneSource == .watch
+                                       ? "Apple Watch" : (route.inputs.first?.portName ?? "iPhone"))
+                        LabeledContent("Sortie audio", value: route.outputs.isEmpty ? "Indisponible" : route.outputs.map(\.portName).joined(separator: ", "))
+                    }
+                    LabeledContent("Reconnaissance", value: session.recognitionModeLabel)
+                    if let error = session.lastError {
+                        Text(error).font(.footnote).foregroundStyle(.orange)
+                    }
+                }
+
+                Section("Langues") {
+                    languagePicker("Langue parlée", isSource: true)
+                    languagePicker("Traduire en", isSource: false)
+                    Button {
+                        session.swapLanguages()
+                    } label: {
+                        Label("Inverser les langues", systemImage: "arrow.left.arrow.right")
+                    }
+                }
+
+                Section("Voix") {
+                    Toggle("Lire la traduction à voix haute", isOn: Binding(
+                        get: { session.languagePair.isVoiceEnabled },
+                        set: { enabled in
+                            if enabled != session.languagePair.isVoiceEnabled { session.toggleVoice() }
+                        }))
+                    Picker("Voix de lecture", selection: Binding(
+                        get: { voiceSelection },
+                        set: { id in
+                            LiveSpeechTranslationPipeline.saveVoice(id: id, for: pair.targetLanguage)
+                            voiceSelection = LiveSpeechTranslationPipeline.selectedVoiceID(for: pair.targetLanguage)
+                        })) {
+                        Text("Automatique").tag("")
+                        ForEach(voices, id: \.identifier) { voice in
+                            Text(voiceLabel(voice)).tag(voice.identifier)
+                        }
+                    }
+                    Text("Voix de \(pair.targetName.lowercased()) disponibles sur cet iPhone. Certaines voix s’ajoutent dans Réglages → Accessibilité.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section {
+                    Button("Effacer la transcription", role: .destructive) { session.clearTranscript() }
+                }
+            }
+            .navigationTitle("Translate Live")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) {
+                Button("Fermer") { dismiss() }
+            }}
+        }
+        .onAppear(perform: refreshVoices)
+        .onChange(of: pair.targetLanguage) { _ in refreshVoices() }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)
+            .receive(on: RunLoop.main)) { _ in
+            route = AVAudioSession.sharedInstance().currentRoute
+        }
+        .onReceive(session.$micEnergy.dropFirst()) { level in
+            guard session.isActive, session.microphoneSource == .watch, !session.isMuted else { return }
+            watchLevel = level
+            lastWatchLevelAt = Date()
+        }
+        .onChange(of: activeDevice) { _ in lastWatchLevelAt = .distantPast }
+        .onChange(of: session.isMuted) { muted in
+            if muted { lastWatchLevelAt = .distantPast }
+        }
+    }
+
+    private func deviceRow(_ device: Device) -> some View {
+        let title: String
+        let detail: String
+        let symbol: String
+        let available: Bool
+        switch device {
+        case .phone:
+            title = "iPhone"
+            detail = "Utiliser le micro de l’iPhone"
+            symbol = "iphone"
+            available = true
+        case .headphones:
+            title = isAirPodsOutput ? "AirPods" : "AirPods / écouteurs"
+            detail = headphoneOutput.map { "Sortie audio : \($0.portName)" } ?? "Aucun écouteur sur la sortie audio"
+            symbol = isAirPodsOutput || headphoneOutput == nil ? "airpodspro" : "headphones"
+            available = headphoneOutput != nil
+        case .watch:
+            title = "Apple Watch"
+            detail = !watch.isWatchInstalled ? "Non détectée"
+                : watch.isWatchReachable ? "Joignable"
+                : "Jumelée, liaison non disponible pour le moment"
+            symbol = "applewatch"
+            available = watch.isWatchInstalled && watch.isWatchReachable
+        }
+        return Button {
+            selectDevice(device)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: symbol)
+                    .font(.title2)
+                    .frame(width: 38)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.body.weight(.medium))
+                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 4)
+                if activeDevice == device {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.green)
+                }
+            }
+            .frame(minHeight: 44)
+        }
+        .buttonStyle(.plain)
+        .disabled(!available && activeDevice != device)
+        .accessibilityAddTraits(activeDevice == device ? .isSelected : [])
+    }
+
+    private var watchMicrophoneMeter: some View {
+        TimelineView(.periodic(from: .now, by: 0.25)) { context in
+            let recent = !session.isMuted && context.date.timeIntervalSince(lastWatchLevelAt) < 1
+            let level = recent ? min(max(Double(watchLevel), 0), 1) : 0
+            VStack(alignment: .leading, spacing: 6) {
+                ProgressView(value: level) {
+                    Label("Micro de la montre", systemImage: "waveform")
+                }
+                Text(session.isMuted ? "Micro coupé" : (recent ? "Signal reçu sur l’iPhone" : "En attente d’audio"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func selectDevice(_ device: Device) {
+        guard activeDevice != device else { return }
+        let voiceEnabled = pair.isVoiceEnabled
+        if device == .watch {
+            guard watch.isWatchInstalled, watch.isWatchReachable else { return }
+            session.stop()
+            if !watch.requestStart() {
+                session.setWatchError("Apple Watch non joignable. Ouvre LAM sur la montre puis réessaie.")
+            }
+        } else {
+            guard device == .phone || headphoneOutput != nil else { return }
+            session.stop()
+            session.startPhone(voiceEnabled: voiceEnabled, headphonesOnly: device == .headphones)
+        }
+    }
+
+    private func languagePicker(_ title: String, isSource: Bool) -> some View {
+        Picker(title, selection: Binding(
+            get: { isSource ? pair.sourceLanguage : pair.targetLanguage },
+            set: { code in
+                var next = pair
+                if isSource {
+                    if code == next.targetLanguage { next.targetLanguage = next.sourceLanguage }
+                    next.sourceLanguage = code
+                } else {
+                    if code == next.sourceLanguage { next.sourceLanguage = next.targetLanguage }
+                    next.targetLanguage = code
+                }
+                if next != pair { session.setLanguages(next) }
+            })) {
+            ForEach(languages, id: \.self) { code in
+                Text("\(LiveLanguagePair.flag(for: code))  \(LiveLanguagePair.name(for: code))").tag(code)
+            }
+        }
+    }
+
+    private func refreshVoices() {
+        let code = pair.targetLanguage
+        voices = LiveSpeechTranslationPipeline.systemVoices(for: code)
+        voiceSelection = LiveSpeechTranslationPipeline.selectedVoiceID(for: code)
+    }
+
+    private func voiceLabel(_ voice: AVSpeechSynthesisVoice) -> String {
+        let region = Locale(identifier: "fr").localizedString(forIdentifier: voice.language) ?? voice.language
+        let quality = voice.quality == .premium ? " · Premium" : (voice.quality == .enhanced ? " · Améliorée" : "")
+        let timbre = voice.gender == .female ? " · Féminine" : (voice.gender == .male ? " · Masculine" : "")
+        return "\(voice.name) · \(region)\(timbre)\(quality)"
     }
 }
 

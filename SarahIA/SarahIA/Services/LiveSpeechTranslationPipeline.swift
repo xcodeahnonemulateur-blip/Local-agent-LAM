@@ -36,6 +36,9 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
 
     public private(set) var currentRecognitionMode: RecognitionMode = .unavailable
 
+    // Read on the main queue by the Watch start handshake, not on the audio thread.
+    var isRecognitionReady: Bool { isPipelineRunning && currentRecognitionMode != .unavailable }
+
     // MARK: - Réglages de réactivité
 
     /// Silence après lequel la phrase est considérée comme terminée.
@@ -163,6 +166,7 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         pipelineEpoch += 1
         let wasRunning = isPipelineRunning
         isPipelineRunning = false
+        currentRecognitionMode = .unavailable
         silenceTimer?.invalidate()
         silenceTimer = nil
         pendingPartialText = nil
@@ -699,7 +703,7 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
     private func speak(_ text: String, language: String) {
         guard currentLanguagePair.isVoiceEnabled,
               (!LiveTranslationSession.shared.headphonesOnly || LiveTranslationSession.headphonesConnected),
-              !text.isEmpty, text != "…" else {
+              !text.isEmpty, text != "…", let voice = bestVoice(for: language) else {
             resumeListening()
             return
         }
@@ -707,9 +711,9 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         setMicSuspended(true)
 
         let utterance = MultiAgentVoiceManager.shared.makeUtterance(text: text)
-        utterance.voice = bestVoice(for: language)
+        utterance.voice = voice
         utterance.rate = 0.52
-        utterance.pitchMultiplier = 1.05
+        utterance.pitchMultiplier = 1.0
         utterance.volume = 1.0
 
         if speechSynthesizer.isSpeaking {
@@ -746,16 +750,49 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
     }
 
     /// Voix de meilleure qualité installée pour la langue (Premium > Améliorée > Standard).
+    private static func voicePreferenceKey(_ code: String) -> String {
+        "sarah.translateLive.voice." + code
+    }
+
+    /// The public iOS catalog only. This does not read or select Siri’s private voice.
+    static func systemVoices(for code: String) -> [AVSpeechSynthesisVoice] {
+        AVSpeechSynthesisVoice.speechVoices()
+            .filter { $0.language.split(separator: "-").first?.lowercased() == code.lowercased() }
+            .sorted {
+                if $0.quality != $1.quality { return $0.quality.rawValue > $1.quality.rawValue }
+                if $0.language != $1.language { return $0.language < $1.language }
+                if $0.name != $1.name { return $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+                return $0.identifier < $1.identifier
+            }
+    }
+
+    static func selectedVoiceID(for code: String) -> String {
+        guard let id = UserDefaults.standard.string(forKey: voicePreferenceKey(code)),
+              systemVoices(for: code).contains(where: { $0.identifier == id }) else { return "" }
+        return id
+    }
+
+    static func saveVoice(id: String, for code: String) {
+        let key = voicePreferenceKey(code)
+        if id.isEmpty {
+            UserDefaults.standard.removeObject(forKey: key)
+        } else if systemVoices(for: code).contains(where: { $0.identifier == id }) {
+            UserDefaults.standard.set(id, forKey: key)
+        }
+    }
+
     private func bestVoice(for language: String) -> AVSpeechSynthesisVoice? {
         let localeCode = localeIdentifier(for: language)
-        let prefix = String(localeCode.prefix(2))
-        let candidates = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix(prefix) }
-        let exact = candidates.filter { $0.language == localeCode }
-        let pool = exact.isEmpty ? candidates : exact
-        if let best = pool.max(by: { $0.quality.rawValue < $1.quality.rawValue }) {
-            return best
+        let voices = Self.systemVoices(for: language)
+        if let id = UserDefaults.standard.string(forKey: Self.voicePreferenceKey(language)),
+           let selected = voices.first(where: { $0.identifier == id }) {
+            return selected
         }
-        return AVSpeechSynthesisVoice(language: localeCode) ?? AVSpeechSynthesisVoice(language: "fr-FR")
+        // Prefer the best quality before region: e.g. a better fr-CA voice over a basic fr-FR voice.
+        if let first = voices.first {
+            return voices.first(where: { $0.quality == first.quality && $0.language == localeCode }) ?? first
+        }
+        return AVSpeechSynthesisVoice(language: localeCode)
     }
 
     public func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {

@@ -737,14 +737,16 @@ public final class ChatViewModel: ObservableObject {
         isVoiceMicrophoneMuted = false
         isBargeInMonitorActive = false
 
-        // Couper d'abord la synthèse, puis la capture micro. Dans l'ordre inverse,
-        // la session AVAudioSession pouvait rester active si Sarah parlait encore.
-        if stopSpeech {
-            voiceManager.stop()
+        // La session Watch a déjà arrêté les moteurs du chat avant d'activer sa sortie.
+        // Réinitialiser l'état du chat sans désactiver l'AVAudioSession de Translate Live.
+        let liveTranslation = LiveTranslationSession.shared
+        if !liveTranslation.isActive || liveTranslation.microphoneSource != .watch {
+            if stopSpeech {
+                voiceManager.stop()
+            }
+            WhisperSpeechRecognizer.shared.stopListening()
+            AudioSessionManager.shared.endContinuousVoiceSession()
         }
-
-        WhisperSpeechRecognizer.shared.stopListening()
-        AudioSessionManager.shared.endContinuousVoiceSession()
 
         isMicRunning = false
         micInputLevel = 0.0

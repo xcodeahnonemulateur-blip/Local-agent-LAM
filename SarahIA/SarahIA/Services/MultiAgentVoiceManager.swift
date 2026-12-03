@@ -4,7 +4,7 @@ import AVFoundation
 import UIKit
 #endif
 
-// MARK: - Gestionnaire Audio & Synthèse Vocale Apple Siri Multi-Agents
+// MARK: - Gestionnaire Audio & Voix système Apple Multi-Agents
 public final class AgentVoiceManager: NSObject, AVSpeechSynthesizerDelegate {
     public static let shared = AgentVoiceManager()
     
@@ -15,7 +15,7 @@ public final class AgentVoiceManager: NSObject, AVSpeechSynthesizerDelegate {
     public var onSpeechFinished: (() -> Void)?
     private var pendingSpeechBlock: (() -> Void)? = nil
     
-    // Cache de voix résolues et garanties 100% uniques et distinctes par agent
+    // Cache des voix système disponibles pour les agents.
     private var agentVoices: [AgentType: AVSpeechSynthesisVoice] = [:]
     
     public override init() {
@@ -46,128 +46,43 @@ public final class AgentVoiceManager: NSObject, AVSpeechSynthesizerDelegate {
         resolveAllDistinctVoices()
     }
     
-    /// Résolution et assignation stricte d'une voix iOS francophone unique pour chaque agent (zéro doublon).
-    /// Les voix désignées par l'utilisateur sont recherchées par identifiant
-    /// disponible sur l'iPhone, jamais par position dans une liste mutable.
+    /// Choisit uniquement des voix énumérées par l’API publique d’Apple.
+    /// Les choix manuels passent avant l’attribution automatique, y compris pour Sarah.
     private func resolveAllDistinctVoices() {
-        let allVoices = AVSpeechSynthesisVoice.speechVoices()
-        var usedIdentifiers = Set<String>()
-        
-        // Liste ordonnée de tous les agents pour l'attribution
+        let frenchVoices = installedFrenchVoices()
+        let byIdentifier = Dictionary(frenchVoices.map { ($0.identifier, $0) }, uniquingKeysWith: { first, _ in first })
         let orderedAgents: [AgentType] = [.sarah, .nathan, .esther, .tom, .yohan, .ethel]
-        
-        // Voix francophones disponibles sur le système (France, Canada, Belgique, Suisse)
-        // Les voix gadget sont exclues ; les meilleures qualités passent en premier.
-        let frenchVoices = allVoices.filter {
-            $0.language.replacingOccurrences(of: "_", with: "-").hasPrefix("fr") && !Self.isNoveltyVoice($0)
-        }.sorted { $0.quality.rawValue > $1.quality.rawValue }
-        
+        var usedIdentifiers = Set<String>()
+
         for agent in orderedAgents {
-            var selectedVoice: AVSpeechSynthesisVoice? = nil
+            guard let identifier = chosenVoiceIdentifier(for: agent),
+                  let chosen = byIdentifier[identifier] else { continue }
+            agentVoices[agent] = chosen
+            usedIdentifiers.insert(chosen.identifier)
+        }
 
-            // 0. Voix choisie par le propriétaire dans Réglages › Voix et parole.
-            // Elle passe avant tout le reste (même si un autre agent a la même voix).
-            if let chosenID = chosenVoiceIdentifier(for: agent),
-               let chosen = AVSpeechSynthesisVoice(identifier: chosenID) {
-                selectedVoice = chosen
-            }
-
-            // Sarah est résolue d'abord par timbre féminin explicite. On évite
-            // ainsi qu'un fallback `fr-FR` choisisse une voix masculine.
-            if agent == .sarah {
-                selectedVoice = bestSarahFemaleVoice(from: allVoices)
-            }
-
-            // 1. Voix Apple demandée pour cet agent. Sarah et Nathan ont chacun
-            // leur propre identifiant : ils ne dépendent donc pas du réglage
-            // global actuellement affiché dans Siri.
-            for identifier in agent.preferredSpeechVoiceIdentifiers where selectedVoice == nil {
-                if let directVoice = AVSpeechSynthesisVoice(identifier: identifier),
-                   !usedIdentifiers.contains(directVoice.identifier) {
-                    selectedVoice = directVoice
+        for agent in orderedAgents where agentVoices[agent] == nil {
+            let wantsFemale = agent == .sarah || agent == .ethel
+            let gender: AVSpeechSynthesisVoiceGender = wantsFemale ? .female : .male
+            // Sarah privilégie le français du Canada ; les autres agents, la France.
+            let locale = agent == .sarah ? "fr-CA" : "fr-FR"
+            let localeCode = normalizedLanguageCode(locale)
+            let selected = frenchVoices.min { lhs, rhs in
+                func rank(_ voice: AVSpeechSynthesisVoice) -> (Int, Int, Int, Int) {
+                    let genderRank = voice.gender == gender ? 0 : (voice.gender == .unspecified ? 1 : 2)
+                    return (genderRank,
+                            normalizedLanguageCode(voice.language) == localeCode ? 0 : 1,
+                            -Int(voice.quality.rawValue),
+                            usedIdentifiers.contains(voice.identifier) ? 1 : 0)
                 }
+                return rank(lhs) < rank(rhs)
             }
-            
-            // 2. Essai par version enhanced
-            if selectedVoice == nil {
-                for identifier in agent.preferredSpeechVoiceIdentifiers {
-                    let enhancedId = identifier.replacingOccurrences(of: "compact", with: "enhanced")
-                    if let enhancedVoice = AVSpeechSynthesisVoice(identifier: enhancedId),
-                       !usedIdentifiers.contains(enhancedVoice.identifier) {
-                        selectedVoice = enhancedVoice
-                        break
-                    }
-                }
-            }
-
-            // Si la voix demandée n'est pas encore téléchargée, iOS fournit une
-            // voix France par défaut pour que Sarah reste utilisable. L'écran
-            // À propos indique comment télécharger les voix souhaitées.
-            if selectedVoice == nil,
-               agent == .nathan,
-               let systemFrenchVoice = AVSpeechSynthesisVoice(language: agent.localeCode),
-               normalizedLanguageCode(systemFrenchVoice.language) == "fr-fr",
-               !usedIdentifiers.contains(systemFrenchVoice.identifier) {
-                selectedVoice = systemFrenchVoice
-            }
-            
-            // 3. Essai par noms ciblés de timbres vocaux Siri distincts
-            if selectedVoice == nil {
-                let targetNames: [String]
-                switch agent {
-                case .sarah:  targetNames = ["amélie", "amelie", "marie", "audrey"]
-                case .nathan: targetNames = ["thomas", "nicolas", "lucas", "paul"]
-                case .esther: targetNames = ["audrey", "celine", "céline", "aurelie", "aurélie", "claire"]
-                case .tom:    targetNames = ["rémi", "remi", "alain", "pierre", "antoine"]
-                case .yohan:  targetNames = ["jean", "felix", "félix", "nicolas"]
-                case .ethel:  targetNames = ["chantal", "juliette", "hortense", "geneviève", "genevieve"]
-                }
-                
-                for name in targetNames {
-                    if let match = frenchVoices.first(where: {
-                        !usedIdentifiers.contains($0.identifier) &&
-                        ($0.name.localizedCaseInsensitiveContains(name) || $0.identifier.localizedCaseInsensitiveContains(name))
-                    }) {
-                        selectedVoice = match
-                        break
-                    }
-                }
-            }
-            
-            // 4. Attribution d'une voix francophone libre non encore utilisée
-            if selectedVoice == nil {
-                let isFemale = (agent == .sarah || agent == .esther || agent == .ethel)
-                let maleKeywords = ["thomas", "nicolas", "paul", "antoine", "remi", "alain", "jean", "felix"]
-                
-                let freeVoices = frenchVoices.filter { !usedIdentifiers.contains($0.identifier) }
-                if let matchGender = freeVoices.first(where: { voice in
-                    let lower = voice.name.lowercased()
-                    let isMale = maleKeywords.contains(where: { lower.contains($0) })
-                    return isFemale ? !isMale : isMale
-                }) {
-                    selectedVoice = matchGender
-                } else if let anyFree = freeVoices.first {
-                    selectedVoice = anyFree
-                }
-            }
-            
-            // 5. Fallback garanti. Sarah réessaie explicitement une voix
-            // féminine avant le fallback de langue générique.
-            let finalVoice: AVSpeechSynthesisVoice
-            if agent == .sarah {
-                finalVoice = selectedVoice
-                    ?? bestSarahFemaleVoice(from: allVoices)
-                    ?? AVSpeechSynthesisVoice(identifier: agent.speechIdentifier)
-                    ?? AVSpeechSynthesisVoice(language: "fr-FR")
-                    ?? AVSpeechSynthesisVoice()
-            } else {
-                finalVoice = selectedVoice
-                    ?? AVSpeechSynthesisVoice(language: agent.localeCode)
-                    ?? AVSpeechSynthesisVoice(language: "fr-FR")
-                    ?? AVSpeechSynthesisVoice()
-            }
-            agentVoices[agent] = finalVoice
-            usedIdentifiers.insert(finalVoice.identifier)
+            let voice = selected
+                ?? AVSpeechSynthesisVoice(language: locale)
+                ?? AVSpeechSynthesisVoice(language: "fr-FR")
+                ?? AVSpeechSynthesisVoice()
+            agentVoices[agent] = voice
+            usedIdentifiers.insert(voice.identifier)
         }
     }
 
@@ -195,28 +110,25 @@ public final class AgentVoiceManager: NSObject, AVSpeechSynthesizerDelegate {
     /// Pour en avoir plus : Réglages iPhone › Accessibilité › Contenu énoncé › Voix › Français.
     public func installedFrenchVoices() -> [AVSpeechSynthesisVoice] {
         AVSpeechSynthesisVoice.speechVoices()
-            .filter { normalizedLanguageCode($0.language).hasPrefix("fr") }
+            .filter {
+                let language = normalizedLanguageCode($0.language)
+                return (language == "fr" || language.hasPrefix("fr-")) && !Self.isNoveltyVoice($0)
+            }
             .sorted {
                 if $0.quality.rawValue != $1.quality.rawValue { return $0.quality.rawValue > $1.quality.rawValue }
                 return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
             }
     }
 
-    /// Fait écouter une voix précise avec la hauteur et la vitesse de l'agent.
-    public func preview(voiceIdentifier: String, for agent: AgentType, text: String) {
+    /// Fait écouter le timbre Apple sans transformer sa hauteur ou son débit.
+    public func preview(voiceIdentifier: String, for _: AgentType, text: String) {
+        guard let voice = installedFrenchVoices().first(where: { $0.identifier == voiceIdentifier }) else { return }
         stop()
         pendingSpeechBlock = nil
         AudioSessionManager.shared.configurePlaybackSession()
         let utterance = makeUtterance(text: text)
-        utterance.voice = AVSpeechSynthesisVoice(identifier: voiceIdentifier)
-        switch agent {
-        case .sarah:  utterance.pitchMultiplier = 1.00; utterance.rate = 0.48
-        case .nathan: utterance.pitchMultiplier = 0.95; utterance.rate = 0.53
-        case .esther: utterance.pitchMultiplier = 1.12; utterance.rate = 0.49
-        case .tom:    utterance.pitchMultiplier = 0.84; utterance.rate = 0.46
-        case .yohan:  utterance.pitchMultiplier = 0.91; utterance.rate = 0.50
-        case .ethel:  utterance.pitchMultiplier = 1.18; utterance.rate = 0.48
-        }
+        utterance.voice = voice
+        utterance.rate = AVSpeechUtteranceDefaultSpeechRate
         currentSpokenText = text
         synthesizer.speak(utterance)
     }
@@ -227,74 +139,28 @@ public final class AgentVoiceManager: NSObject, AVSpeechSynthesizerDelegate {
             .lowercased()
     }
 
-    /// Choisit une voix française explicitement féminine pour Sarah.
-    /// `AVSpeechSynthesisVoice(language:)` n'est jamais utilisé en premier pour
-    /// Sarah car iOS peut retourner une voix masculine selon les voix installées.
-    private func bestSarahFemaleVoice(from voices: [AVSpeechSynthesisVoice]) -> AVSpeechSynthesisVoice? {
-        let femaleTokens = [
-            "amelie", "amélie", "audrey", "marie", "celine", "céline",
-            "aurelie", "aurélie", "julie", "virginie", "chantal", "female"
-        ]
-        let maleTokens = [
-            "thomas", "nicolas", "paul", "antoine", "remi", "rémi",
-            "alain", "jean", "felix", "félix", "male"
-        ]
-
-        let french = voices.filter {
-            normalizedLanguageCode($0.language).hasPrefix("fr-") ||
-            normalizedLanguageCode($0.language) == "fr"
-        }
-
-        let candidates = french.filter { voice in
-            let fingerprint = (voice.name + " " + voice.identifier).lowercased()
-            let isExplicitMale = maleTokens.contains { fingerprint.contains($0) }
-            let isExplicitFemale = femaleTokens.contains { fingerprint.contains($0) }
-            return !isExplicitMale && isExplicitFemale && !Self.isNoveltyVoice(voice)
-        }
-
-        // Ordre de préférence : qualité (premium > améliorée > compacte), puis voix de France,
-        // puis voix Siri. Amélie (accent québécois) n'est plus favorisée.
-        return candidates.max { lhs, rhs in
-            func score(_ voice: AVSpeechSynthesisVoice) -> Int {
-                let fingerprint = (voice.name + " " + voice.identifier).lowercased()
-                var value = Int(voice.quality.rawValue) * 1000
-                if normalizedLanguageCode(voice.language) == "fr-fr" { value += 300 }
-                if fingerprint.contains("siri") { value += 60 }
-                if fingerprint.contains("premium") { value += 40 }
-                if fingerprint.contains("enhanced") { value += 20 }
-                if fingerprint.contains("audrey") || fingerprint.contains("aurelie") || fingerprint.contains("aurélie") { value += 10 }
-                return value
-            }
-            return score(lhs) < score(rhs)
-        }
-    }
-
     /// Voix « gadget » d'iOS (Eloquence et voix amusantes) : robotiques, jamais utilisées pour les agents.
     static func isNoveltyVoice(_ voice: AVSpeechSynthesisVoice) -> Bool {
+        if #available(iOS 17.0, macOS 14.0, *) {
+            if voice.voiceTraits.contains(.isNoveltyVoice) || voice.voiceTraits.contains(.isPersonalVoice) {
+                return true
+            }
+        }
         let fingerprint = (voice.name + " " + voice.identifier).lowercased()
         let novelty = ["eloquence", "grandma", "grandpa", "eddy", "flo", "reed", "rocko", "sandy", "shelley",
                        "novelty", "bubbles", "bells", "boing", "jester", "organ", "whisper", "zarvox", "trinoids",
                        "superstar", "wobble", "bahh", "albert", "cellos", "deranged", "hysterical", "bad news", "good news"]
-        return novelty.contains { fingerprint.contains($0) }
+        let words = Set(fingerprint.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty })
+        return novelty.contains { $0.contains(" ") ? fingerprint.contains($0) : words.contains($0) }
     }
 
-    /// Exposé pour les anciens écrans TTS : ils doivent utiliser exactement le
-    /// même timbre féminin que le mode vocal principal.
+    /// Même voix choisie dans les réglages pour tous les écrans de Sarah.
     public func getSarahVoice() -> AVSpeechSynthesisVoice {
-        if let cached = agentVoices[.sarah] { return cached }
-        if let female = bestSarahFemaleVoice(from: AVSpeechSynthesisVoice.speechVoices()) {
-            agentVoices[.sarah] = female
-            return female
-        }
-        if let amelie = AVSpeechSynthesisVoice(identifier: AgentType.sarah.speechIdentifier) {
-            agentVoices[.sarah] = amelie
-            return amelie
-        }
-        // Ultime secours uniquement si aucune voix féminine française n'est
-        // installée sur l'appareil. Le cache sera recalculé au retour dans l'app.
-        return AVSpeechSynthesisVoice(language: "fr-FR") ?? AVSpeechSynthesisVoice()
+        if let voice = agentVoices[.sarah] { return voice }
+        resolveAllDistinctVoices()
+        return agentVoices[.sarah] ?? AVSpeechSynthesisVoice(language: "fr-CA") ?? AVSpeechSynthesisVoice()
     }
-    
+
     /// Résout la voix de synthèse Apple associée à l'agent.
     /// Le nom historique est conservé pour compatibilité ; une app tierce n'a pas
     /// d'API publique pour lire l'identifiant interne de la voix de l'assistant Siri.
@@ -363,7 +229,7 @@ public final class AgentVoiceManager: NSObject, AVSpeechSynthesizerDelegate {
         return AVSpeechUtterance(attributedString: attributedText)
     }
     
-    /// Énonciation vocale dédiée pour l'agent ciblé avec timbre Siri personnalisé
+    /// Énonciation vocale avec le timbre système de l’agent.
     public func speak(text: String, as agent: AgentPersona, rate: Float = AVSpeechUtteranceDefaultSpeechRate) {
         // Hors mode vocal continu, on conserve le comportement mono-source.
         // En mode vocal continu, Whisper reste volontairement en écoute afin que
@@ -383,28 +249,9 @@ public final class AgentVoiceManager: NSObject, AVSpeechSynthesizerDelegate {
         let resolvedVoice = getSiriVoice(for: agent) ?? AVSpeechSynthesisVoice(language: "fr-FR")
         utterance.voice = resolvedVoice
         
-        // Timbres, vitesses et hauteurs de tonalité authentiques et distincts pour chaque agent
-        switch agent {
-        case .sarah:
-            utterance.pitchMultiplier = 1.00
-            utterance.rate = 0.48
-        case .nathan:
-            utterance.pitchMultiplier = 0.95
-            utterance.rate = 0.53
-        case .esther:
-            utterance.pitchMultiplier = 1.12
-            utterance.rate = 0.49
-        case .tom:
-            utterance.pitchMultiplier = 0.84
-            utterance.rate = 0.46
-        case .yohan:
-            utterance.pitchMultiplier = 0.91
-            utterance.rate = 0.50
-        case .ethel:
-            utterance.pitchMultiplier = 1.18
-            utterance.rate = 0.48
-        }
-        
+        // Conserver la hauteur d’origine de la voix Apple.
+        utterance.rate = rate
+
         utterance.volume = 1.0
         if agent == .sarah {
             utterance.preUtteranceDelay = 0.02
@@ -443,14 +290,6 @@ public final class AgentVoiceManager: NSObject, AVSpeechSynthesizerDelegate {
             let agentUtterance = self.makeUtterance(text: cleanAgent)
             agentUtterance.voice = self.getSiriVoice(for: targetAgent)
             agentUtterance.rate = AVSpeechUtteranceDefaultSpeechRate
-            switch targetAgent {
-            case .sarah:  agentUtterance.pitchMultiplier = 1.00; agentUtterance.rate = 0.48
-            case .nathan: agentUtterance.pitchMultiplier = 0.96
-            case .esther: agentUtterance.pitchMultiplier = 1.05
-            case .tom:    agentUtterance.pitchMultiplier = 0.92
-            case .yohan:  agentUtterance.pitchMultiplier = 0.90
-            case .ethel:  agentUtterance.pitchMultiplier = 1.03
-            }
             self.currentSpokenText = cleanAgent
             self.synthesizer.speak(agentUtterance)
         }
@@ -458,14 +297,6 @@ public final class AgentVoiceManager: NSObject, AVSpeechSynthesizerDelegate {
         let sourceUtterance = makeUtterance(text: cleanTransition)
         sourceUtterance.voice = getSiriVoice(for: sourceAgent)
         sourceUtterance.rate = AVSpeechUtteranceDefaultSpeechRate
-        switch sourceAgent {
-        case .sarah:  sourceUtterance.pitchMultiplier = 1.00; sourceUtterance.rate = 0.48
-        case .nathan: sourceUtterance.pitchMultiplier = 0.96
-        case .esther: sourceUtterance.pitchMultiplier = 1.05
-        case .tom:    sourceUtterance.pitchMultiplier = 0.92
-        case .yohan:  sourceUtterance.pitchMultiplier = 0.90
-        case .ethel:  sourceUtterance.pitchMultiplier = 1.03
-        }
         currentSpokenText = cleanTransition
         synthesizer.speak(sourceUtterance)
     }
