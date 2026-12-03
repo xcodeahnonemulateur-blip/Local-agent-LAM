@@ -267,7 +267,7 @@ public struct ChatScreenView: View {
                     },
                     .default(Text("🎙️ Mode vocal Sarah")) {
                         keyboard.dismiss()
-                        viewModel.isShowingVoiceOrbModal = true
+                        viewModel.requestVoiceModeFromButton()
                     },
                     .cancel(Text("Fermer"))
                 ]
@@ -398,7 +398,7 @@ public struct ChatScreenView: View {
             onOpenVoiceOrb: {
                 keyboard.dismiss()
                 // Même barre de chat dans le Chat et dans le Bureau.
-                viewModel.isShowingVoiceOrbModal = true
+                viewModel.requestVoiceModeFromButton()
             },
             onOpenVAICoding: {
                 viewModel.isShowingVAICodingStudio = true

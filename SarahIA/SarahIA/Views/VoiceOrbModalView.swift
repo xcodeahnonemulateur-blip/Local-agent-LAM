@@ -128,11 +128,7 @@ public struct VoiceOrbModalView: View {
         .onAppear {
             pulse = true
             drift = true
-            // Rouvrir depuis le mini-orbe ne doit ni couper la parole de Sarah,
-            // ni sortir d'une pause micro volontaire.
-            if !viewModel.isContinuousConversationActive {
-                viewModel.startVoiceConversation()
-            }
+            viewModel.consumeRequestedVoiceStart()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
             // Sarah ne doit jamais conserver une route audio active quand
@@ -387,8 +383,8 @@ public struct VoiceOrbModalView: View {
             // Toucher l'orbe pendant l'écoute NE coupe jamais le micro.
             // Le bouton micro dédié gère explicitement la sourdine.
             HapticService.shared.buttonTap()
-            if !viewModel.isContinuousConversationActive || viewModel.isVoiceMicrophoneMuted {
-                viewModel.startVoiceConversation()
+            if viewModel.isContinuousConversationActive && viewModel.isVoiceMicrophoneMuted {
+                viewModel.toggleMicrophone()
             }
         }
     }

@@ -80,7 +80,12 @@ require("isModelLoading" in whisper, "État de chargement Whisper asynchrone pr�
 require("inferenceQueue.async" in whisper, "Chargement/inférence Whisper hors main thread")
 require("prepareModelInBackgroundIfNeeded" in whisper, "Préparation Whisper non bloquante utilisée")
 require("wantsRecordingAfterModelLoad" in whisper, "Demande micro conservée pendant le chargement du modèle")
-require("viewModel.startVoiceConversation()" in voice_orb, "Écran vocal démarre réellement la conversation")
+require("viewModel.consumeRequestedVoiceStart()" in voice_orb, "L’orbe ne consomme qu’une demande vocale explicite")
+require("guard didRequestVoiceStart else { return }" in view_model, "Pas de micro sans demande vocale préalable")
+require(view_model.count("startVoiceConversation()") == 2, "Un seul point d’entrée pour démarrer la capture vocale")
+require('case "voice":' not in content, "Un lien externe ne lance pas le mode vocal")
+require(re.search(r"onOpenVoiceOrb: \{[^}]*viewModel\.requestVoiceModeFromButton\(\)", chat), "Le bouton waveform autorise le démarrage")
+require("guard isContinuousConversationActive else { return }" in view_model, "Le bouton micro ne peut pas créer de session")
 require("onOpenVoiceOrb()" in bar, "Bouton waveform relié à l'ouverture du mode vocal")
 
 start_recording = re.search(

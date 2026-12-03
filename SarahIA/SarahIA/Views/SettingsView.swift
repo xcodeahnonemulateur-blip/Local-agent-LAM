@@ -12,6 +12,7 @@ import SarayaDesktopBridge
 public struct SettingsView: View {
     @Environment(\.presentationMode) var presentationMode
     @ObservedObject var viewModel: ChatViewModel
+    let onTestVoice: () -> Void
     
     @State private var speechRate: Double = 0.52
     @State private var speechPitch: Double = 1.05
@@ -25,8 +26,9 @@ public struct SettingsView: View {
     @State private var isGitHubConnected: Bool = false
     @State private var isGoogleConnected: Bool = false
     
-    public init(viewModel: ChatViewModel) {
+    public init(viewModel: ChatViewModel, onTestVoice: @escaping () -> Void) {
         self.viewModel = viewModel
+        self.onTestVoice = onTestVoice
     }
 
     /// Accueil des réglages : sombre, compact et cohérent avec le menu latéral.
@@ -101,7 +103,7 @@ public struct SettingsView: View {
                             settingsDivider
 
                             settingsLink(
-                                destination: SarahEngineSettingsView(viewModel: viewModel),
+                                destination: SarahEngineSettingsView(viewModel: viewModel, onTestVoice: onTestVoice),
                                 icon: "sparkles",
                                 tint: .pink,
                                 title: "Sarah Engine",
@@ -1750,6 +1752,7 @@ private struct TranslationEngineSettingsCard: View {
 @available(iOS 15.0, *)
 private struct SarahEngineSettingsView: View {
     @ObservedObject var viewModel: ChatViewModel
+    let onTestVoice: () -> Void
     @StateObject private var engineInstaller = SarahEnginePackInstaller.shared
     @State private var showInstaller = false
 
@@ -1847,7 +1850,7 @@ private struct SarahEngineSettingsView: View {
 
                     Button {
                         HapticService.shared.buttonTap()
-                        viewModel.isShowingVoiceOrbModal = true
+                        onTestVoice()
                     } label: {
                         HStack {
                             Image(systemName: "waveform.circle.fill")

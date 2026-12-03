@@ -13,6 +13,7 @@ import Darwin
 public struct ContentView: View {
     @StateObject private var viewModel = ChatViewModel()
     @State private var isShowingSettings = false
+    @State private var didRequestVoiceTestFromSettings = false
     @StateObject private var engine = SarahEnginePackInstaller.shared
     @State private var showEngineInstaller = false
     @State private var isShowingStartupAnimation = true
@@ -77,8 +78,15 @@ public struct ContentView: View {
         .sheet(isPresented: $viewModel.isShowingVoiceOrbModal) {
             voiceSheetContent
         }
-        .sheet(isPresented: $isShowingSettings) {
-            SettingsView(viewModel: viewModel)
+        .sheet(isPresented: $isShowingSettings, onDismiss: {
+            guard didRequestVoiceTestFromSettings else { return }
+            didRequestVoiceTestFromSettings = false
+            viewModel.requestVoiceModeFromButton()
+        }) {
+            SettingsView(viewModel: viewModel, onTestVoice: {
+                didRequestVoiceTestFromSettings = true
+                isShowingSettings = false
+            })
         }
         .sheet(isPresented: $showEngineInstaller) {
             SarahEngineInstallerView(engine: engine)
@@ -118,6 +126,8 @@ public struct ContentView: View {
         // La voix continue fonctionne dans le mini-orbe tant que l'application
         // reste au premier plan. En arrière-plan on rend le micro à iOS.
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            didRequestVoiceTestFromSettings = false
+            viewModel.isShowingVoiceOrbModal = false
             if viewModel.isContinuousConversationActive {
                 viewModel.stopVoiceConversation()
             }
@@ -125,11 +135,6 @@ public struct ContentView: View {
         .onChange(of: isShowingSettings) { isPresented in
             if isPresented {
                 viewModel.closeDrawer()
-            }
-        }
-        .onChange(of: viewModel.isShowingVoiceOrbModal) { isPresented in
-            if isPresented {
-                viewModel.activeAgent = .sarah
             }
         }
         .onReceive(
@@ -140,10 +145,6 @@ public struct ContentView: View {
             guard let host = notification.object as? String else { return }
 
             switch host {
-            case "voice":
-                viewModel.activeAgent = .sarah
-                viewModel.closeDrawer()
-                viewModel.isShowingVoiceOrbModal = true
             case "chat":
                 viewModel.stopVoiceConversation()
                 viewModel.isShowingVoiceOrbModal = false

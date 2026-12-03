@@ -51,7 +51,12 @@ public final class ChatViewModel: ObservableObject {
     @Published public var drawerProgress: CGFloat = 0.0
     @Published public var searchQuery: String = ""
     @Published public var isSearchActive: Bool = false
-    @Published public var isShowingVoiceOrbModal: Bool = false
+    @Published public var isShowingVoiceOrbModal: Bool = false {
+        didSet {
+            if !isShowingVoiceOrbModal { didRequestVoiceStart = false }
+        }
+    }
+    private var didRequestVoiceStart = false
     @Published public var isShowingVAICodingStudio: Bool = false
     struct BureauWebsiteRequest {
         let startedAt = Date()
@@ -589,8 +594,10 @@ public final class ChatViewModel: ObservableObject {
                 WhisperSpeechRecognizer.shared.stopListening()
                 self.isMicRunning = false
                 self.voiceStatus = .starting
+                let session = self.voiceSessionGeneration
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) {
-                    guard self.isContinuousConversationActive,
+                    guard self.voiceSessionGeneration == session,
+                          self.isContinuousConversationActive,
                           !self.isVoiceMicrophoneMuted,
                           !self.voiceManager.isSpeaking else { return }
                     WhisperSpeechRecognizer.shared.startListening(
@@ -638,7 +645,29 @@ public final class ChatViewModel: ObservableObject {
         }
     }
 
+    // Called only by the explicit voice buttons, never by navigation.
+    func requestVoiceModeFromButton() {
+        guard !LiveTranslationSession.shared.isActive else { return }
+        if !isContinuousConversationActive {
+            didRequestVoiceStart = true
+        }
+        activeAgent = .sarah
+        isShowingVoiceOrbModal = true
+    }
+
+    // Presenting or recreating a SwiftUI sheet cannot arm the microphone by itself.
+    func consumeRequestedVoiceStart() {
+        guard didRequestVoiceStart else { return }
+        didRequestVoiceStart = false
+        guard isShowingVoiceOrbModal,
+              UIApplication.shared.applicationState == .active,
+              !isContinuousConversationActive,
+              !LiveTranslationSession.shared.isActive else { return }
+        startVoiceConversation()
+    }
+
     public func toggleMicrophone() {
+        guard isContinuousConversationActive else { return }
         ensureVoicePipelinePrepared()
         haptics.buttonTap()
 
@@ -663,10 +692,6 @@ public final class ChatViewModel: ObservableObject {
         }
 
         isVoiceMicrophoneMuted = false
-        if !isContinuousConversationActive {
-            startVoiceConversation()
-            return
-        }
         AudioSessionManager.shared.restoreContinuousVoiceSessionIfNeeded()
         if WhisperService.shared.isTranscribing || WhisperService.shared.isModelLoading {
             voiceStatus = .starting
@@ -683,31 +708,8 @@ public final class ChatViewModel: ObservableObject {
             : (isMicRunning ? .listening(level: micInputLevel) : .starting)
     }
 
-    /// Le premier appui ouvre le mode vocal et arme le microphone. Les
-    /// réapparitions SwiftUI et les appuis sur l'orbe ne redémarrent pas le moteur.
-    public func startVoiceConversation() {
+    private func startVoiceConversation() {
         ensureVoicePipelinePrepared()
-        if isContinuousConversationActive {
-            if isVoiceMicrophoneMuted {
-                toggleMicrophone()
-            } else if WhisperService.shared.lastError != nil {
-                // Un modèle ou moteur audio en erreur peut être relancé au
-                // premier appui, sans fermer toute la feuille vocale.
-                WhisperSpeechRecognizer.shared.startListening(
-                    autoFinalizeOnSilence: true,
-                    preserveActiveSpeech: true
-                )
-                isMicRunning = WhisperSpeechRecognizer.shared.isListening
-                voiceStatus = isMicRunning ? .listening(level: micInputLevel) : .starting
-            } else if !WhisperSpeechRecognizer.shared.isListening &&
-                      !WhisperService.shared.isTranscribing &&
-                      !WhisperService.shared.isModelLoading &&
-                      !voiceManager.isSpeaking && !isTyping {
-                scheduleVoiceListeningRecovery(after: 0.05)
-            }
-            return
-        }
-
         voiceSessionGeneration = UUID()
         voiceManager.stop()
         isContinuousConversationActive = true
@@ -732,6 +734,7 @@ public final class ChatViewModel: ObservableObject {
     /// Cette méthode doit être appelée à chaque fermeture de l'écran vocal,
     /// même si Sarah est en train de parler et que le micro est déjà arrêté.
     public func stopVoiceConversation(stopSpeech: Bool = true) {
+        didRequestVoiceStart = false
         voiceSessionGeneration = UUID()
         isContinuousConversationActive = false
         isVoiceMicrophoneMuted = false
