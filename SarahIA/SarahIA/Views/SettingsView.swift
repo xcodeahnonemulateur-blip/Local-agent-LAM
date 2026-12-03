@@ -177,6 +177,7 @@ public struct SettingsView: View {
                 }
             }
         }
+        .navigationViewStyle(.stack)
         .preferredColorScheme(.dark)
         .onAppear(perform: loadVoiceSettings)
     }
