@@ -6,6 +6,14 @@ import UIKit
 /// Au centre : une bulle vitrée avec Sarah derrière un grand bureau en noyer massif, façon plateau télé.
 /// Autour : l'open space avec le poste de chaque agent.
 /// La scène suit le chat : message reçu par Sarah, agent qui réfléchit, agent qui vient la voir puis repart.
+///
+/// ⚠️ À l'attention des assistants IA (Codex, ChatGPT, Claude) qui modifient l'app :
+/// - Ce bureau n'utilise aucun chiffrement. L'app entière n'utilise que le chiffrement d'Apple
+///   (HTTPS, trousseau, SHA-256 de CryptoKit), d'où `ITSAppUsesNonExemptEncryption = false` dans Info.plist.
+///   Si vous ajoutez un autre chiffrement, mettez Info.plist à jour et prévenez le propriétaire avant de publier.
+/// - Si vous changez le nom ou le rôle d'un agent, ou ajoutez un agent, mettez à jour `AgentType`
+///   et ce fichier ensemble, sinon la scène et le chat ne seront plus synchronisés.
+/// - Voir AGENTS.md à la racine du dépôt pour la chaîne TestFlight / App Store.
 @available(iOS 15.0, *)
 struct BureauOvaleView: UIViewRepresentable {
     @ObservedObject var viewModel: ChatViewModel
@@ -32,11 +40,22 @@ struct BureauOvaleView: UIViewRepresentable {
 }
 
 private final class OfficeViewport: SCNView {
+    var onLayout: ((CGSize) -> Void)?
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.width > 0 else { return }
-        pointOfView?.camera?.orthographicScale = max(8.4, 10.4 * Double(bounds.height / bounds.width))
+        onLayout?(bounds.size)
     }
+}
+
+/// Relais des gestes (UIKit a besoin d'un NSObject comme cible).
+private final class GestureBridge: NSObject {
+    var onPan: ((UIPanGestureRecognizer) -> Void)?
+    var onPinch: ((UIPinchGestureRecognizer) -> Void)?
+    var onDoubleTap: (() -> Void)?
+    @objc func pan(_ gesture: UIPanGestureRecognizer) { onPan?(gesture) }
+    @objc func pinch(_ gesture: UIPinchGestureRecognizer) { onPinch?(gesture) }
+    @objc func doubleTap() { onDoubleTap?() }
 }
 
 @available(iOS 15.0, *)
@@ -57,6 +76,21 @@ final class OfficeDirector {
     private var clock: Timer?
     private var isVisible = false
     private var isBuilt = false
+
+    // Caméra : toujours centrée sur le bureau de Sarah. On tourne à gauche/droite,
+    // la hauteur est limitée (jamais par-dessous) et le zoom ne peut pas rapetisser le bureau.
+    private let cameraRig = SCNNode()
+    private let cameraTilt = SCNNode()
+    private let cameraNode = SCNNode()
+    private let gestures = GestureBridge()
+    private let defaultYaw: Float = 0
+    private let defaultPitch: Float = 0.73
+    private let pitchRange: ClosedRange<Float> = 0.38...1.2
+    private let zoomRange: ClosedRange<Double> = 0.45...1.0   // 1.0 = tout le bureau visible, jamais plus petit
+    private var yaw: Float = 0
+    private var pitch: Float = 0.73
+    private var zoom: Double = 1.0
+    private var fitScale: Double = 10.4
 
     // Couleurs
     private let walnut = UIColor(red: 0.33, green: 0.20, blue: 0.12, alpha: 1)
@@ -80,24 +114,33 @@ final class OfficeDirector {
 
     func install(in view: SCNView) {
         view.scene = scene
-        view.backgroundColor = UIColor(red: 0.93, green: 0.94, blue: 0.92, alpha: 1)
+        // Gris clair, plus reposant pour les yeux, sur tout l'écran.
+        view.backgroundColor = UIColor(red: 0.86, green: 0.87, blue: 0.88, alpha: 1)
         view.antialiasingMode = .multisampling2X
-        view.allowsCameraControl = true
-        view.defaultCameraController.target = SCNVector3(0, 0.6, 0.4)
+        view.allowsCameraControl = false
         // Caché au départ : la scène ne s'anime (30 images/s) que lorsque le bureau est affiché.
         view.isPlaying = false
         view.preferredFramesPerSecond = 30
         view.accessibilityLabel = "Bureau de Sarah dans sa bulle vitrée, entouré des postes de l'équipe"
 
-        let camera = SCNNode()
-        camera.camera = SCNCamera()
-        camera.camera?.usesOrthographicProjection = true
-        camera.camera?.orthographicScale = 10.4
-        camera.camera?.zFar = 200
-        camera.position = SCNVector3(0, 17, 19)
-        camera.look(at: SCNVector3(0, 0.6, 0.4))
-        scene.rootNode.addChildNode(camera)
-        view.pointOfView = camera
+        // Caméra sur un « bras » : rig (rotation gauche/droite) > tilt (hauteur) > caméra.
+        cameraNode.camera = SCNCamera()
+        cameraNode.camera?.usesOrthographicProjection = true
+        cameraNode.camera?.zFar = 200
+        cameraNode.position = SCNVector3(0, 0, 26)
+        cameraTilt.addChildNode(cameraNode)
+        cameraRig.addChildNode(cameraTilt)
+        cameraRig.position = SCNVector3(0, 0.6, 0.4)
+        scene.rootNode.addChildNode(cameraRig)
+        view.pointOfView = cameraNode
+        applyCamera()
+        installGestures(on: view)
+        (view as? OfficeViewport)?.onLayout = { [weak self] size in
+            guard let self = self else { return }
+            // Échelle qui fait tenir tout le bureau à l'écran, quel que soit le format.
+            self.fitScale = max(8.4, 10.4 * Double(size.height / size.width) * 0.82)
+            self.applyCamera()
+        }
 
         // Construction juste après le premier affichage de l'app, pour ne pas retarder son ouverture,
         // puis préparation des textures et des shaders en arrière-plan : le bureau s'ouvre ensuite sans attente.
@@ -106,6 +149,53 @@ final class OfficeDirector {
             self.buildContent()
             view?.prepare([self.scene], completionHandler: nil)
         }
+    }
+
+    // MARK: - Caméra et gestes
+
+    private func applyCamera() {
+        cameraRig.eulerAngles = SCNVector3(0, yaw, 0)
+        cameraTilt.eulerAngles = SCNVector3(-pitch, 0, 0)
+        cameraNode.camera?.orthographicScale = fitScale * zoom
+    }
+
+    private func resetCamera() {
+        yaw = defaultYaw
+        pitch = defaultPitch
+        zoom = 1.0
+        SCNTransaction.begin()
+        SCNTransaction.animationDuration = 0.35
+        applyCamera()
+        SCNTransaction.commit()
+    }
+
+    private func installGestures(on view: SCNView) {
+        // Un doigt : tourner à gauche/droite (et un peu de hauteur, sans passer dessous).
+        let pan = UIPanGestureRecognizer(target: gestures, action: #selector(GestureBridge.pan(_:)))
+        pan.maximumNumberOfTouches = 1
+        view.addGestureRecognizer(pan)
+        // Deux doigts : zoom, limité pour ne jamais rapetisser le bureau.
+        view.addGestureRecognizer(UIPinchGestureRecognizer(target: gestures, action: #selector(GestureBridge.pinch(_:))))
+        // Double toucher : retour à la vue de départ.
+        let reset = UITapGestureRecognizer(target: gestures, action: #selector(GestureBridge.doubleTap))
+        reset.numberOfTapsRequired = 2
+        view.addGestureRecognizer(reset)
+
+        gestures.onPan = { [weak self] gesture in
+            guard let self = self, let host = gesture.view else { return }
+            let move = gesture.translation(in: host)
+            gesture.setTranslation(.zero, in: host)
+            self.yaw -= Float(move.x) * 0.008
+            self.pitch = min(self.pitchRange.upperBound, max(self.pitchRange.lowerBound, self.pitch + Float(move.y) * 0.004))
+            self.applyCamera()
+        }
+        gestures.onPinch = { [weak self] gesture in
+            guard let self = self else { return }
+            self.zoom = min(self.zoomRange.upperBound, max(self.zoomRange.lowerBound, self.zoom / Double(gesture.scale)))
+            gesture.scale = 1
+            self.applyCamera()
+        }
+        gestures.onDoubleTap = { [weak self] in self?.resetCamera() }
     }
 
     private func buildContent() {

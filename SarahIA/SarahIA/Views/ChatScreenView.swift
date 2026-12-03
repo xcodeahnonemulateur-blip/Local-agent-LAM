@@ -102,6 +102,17 @@ public struct ChatScreenView: View {
         ZStack {
             modernBackground
 
+            // Le bureau est toujours présent (préparé dès l'ouverture de l'app) : le bouton Vision
+            // l'affiche instantanément. Il occupe tout l'écran, y compris sous les boutons du haut
+            // et sous la barre de saisie, qui sont posés par-dessus.
+            BureauOvaleView(viewModel: viewModel, isVisible: isShowingBureau)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .ignoresSafeArea()
+                .accessibilityIdentifier("sarah.vision.bureau")
+                .opacity(isShowingBureau ? 1 : 0)
+                .accessibilityHidden(!isShowingBureau)
+                .allowsHitTesting(isShowingBureau)
+
             VStack(spacing: 0) {
                 topBar
                     .padding(.top, 6)
@@ -109,14 +120,6 @@ public struct ChatScreenView: View {
                     .padding(.bottom, 8)
 
                 ZStack {
-                    // Le bureau est toujours présent (préparé dès l'ouverture de l'app) :
-                    // le bouton Vision l'affiche instantanément, sans chargement.
-                    BureauOvaleView(viewModel: viewModel, isVisible: isShowingBureau)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .accessibilityIdentifier("sarah.vision.bureau")
-                        .opacity(isShowingBureau ? 1 : 0)
-                        .accessibilityHidden(!isShowingBureau)
-                        .allowsHitTesting(isShowingBureau)
                     if !isShowingBureau {
                     MessageList(
                         messages: viewModel.messages,
