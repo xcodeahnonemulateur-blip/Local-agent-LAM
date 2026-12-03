@@ -1,0 +1,32 @@
+name: Statut App Store
+
+# Lecture seule : dit si la version est en attente, en vérification, acceptée ou refusée par Apple,
+# et l'état des derniers builds TestFlight. Rien n'est modifié.
+# Lancement : gh workflow run app-store-status.yml   puis   gh run view --log  (ou lire le récapitulatif)
+# Il tourne aussi tout seul toutes les heures ; le dernier récapitulatif donne donc toujours l'état récent.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 * * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  statut:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Outils
+        run: pip install --quiet "pyjwt[crypto]==2.10.1" "requests==2.32.3"
+      - name: Statut chez Apple
+        run: python .github/scripts/app_store_status.py
