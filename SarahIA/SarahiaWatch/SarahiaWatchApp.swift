@@ -200,6 +200,14 @@ private struct WatchListeningView: View {
 
     @State private var showTranscript = false
 
+    private func languageLabel(_ code: String) -> (flag: String, name: String) {
+        switch code {
+        case "fr": return ("🇫🇷", "Français")
+        case "en": return ("🇬🇧", "Anglais")
+        default: return ("🇮🇱", "Hébreu")
+        }
+    }
+
     private var translatePanel: some View {
         GeometryReader { geo in
             let compact = geo.size.width < 170 || geo.size.height < 210
@@ -214,10 +222,10 @@ private struct WatchListeningView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                     HStack(spacing: 4) {
-                        languagePill("🇮🇱", "Hébreu")
+                        languagePill(languageLabel(link.sourceLanguage).flag, languageLabel(link.sourceLanguage).name)
                         Image(systemName: "arrow.right")
                             .font(.system(size: 10, weight: .semibold)).foregroundStyle(.cyan)
-                        languagePill("🇫🇷", "Français")
+                        languagePill(languageLabel(link.targetLanguage).flag, languageLabel(link.targetLanguage).name)
                     }
                     ReactiveListeningOrb(level: link.inputLevel,
                                          listening: link.isRecording && link.activeMode == "translate")
@@ -225,7 +233,7 @@ private struct WatchListeningView: View {
                         .padding(.vertical, 3)
                     HStack(spacing: 4) {
                         Image(systemName: "waveform").foregroundStyle(.cyan)
-                        Text(link.isStarting ? "Connexion iPhone…" : (!link.reachable ? "iPhone indisponible" : (link.isRecording ? "J’écoute…" : "Prêt à écouter")))
+                        Text(link.isWaitingForStart ? "Connexion iPhone…" : (!link.reachable ? "iPhone indisponible" : (link.isRecording ? "J’écoute…" : "Prêt à écouter")))
                             .foregroundStyle(link.reachable ? Color.white : Color.orange)
                         Image(systemName: "waveform").foregroundStyle(.cyan)
                     }
@@ -235,6 +243,7 @@ private struct WatchListeningView: View {
                     VStack(spacing: 4) {
                         Text(link.frenchText.isEmpty ? "La traduction apparaît ici" : link.frenchText)
                             .font(.system(size: compact ? 12 : 14, weight: .semibold))
+                            .environment(\.layoutDirection, link.targetLanguage == "he" ? .rightToLeft : .leftToRight)
                             .foregroundStyle(link.frenchText.isEmpty ? Color.secondary : Color.white)
                             .lineLimit(2)
                             .frame(maxWidth: .infinity)
@@ -244,7 +253,7 @@ private struct WatchListeningView: View {
                                 .font(.system(size: compact ? 11 : 13))
                                 .foregroundStyle(.cyan)
                                 .lineLimit(2)
-                                .environment(\.layoutDirection, .rightToLeft)
+                                .environment(\.layoutDirection, link.sourceLanguage == "he" ? .rightToLeft : .leftToRight)
                                 .frame(maxWidth: .infinity)
                         }
                     }
@@ -255,7 +264,7 @@ private struct WatchListeningView: View {
                             .fill(LinearGradient(colors: [Color(red: 0.06, green: 0.16, blue: 0.34), Color(red: 0.02, green: 0.04, blue: 0.12)], startPoint: .top, endPoint: .bottom))
                             .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.cyan.opacity(0.45), lineWidth: 0.8) }
                     }
-                    if !link.isRecording && link.message != "Prêt à écouter" && link.message != "Micro arrêté" {
+                    if link.message != "Prêt à écouter" && link.message != "Micro arrêté" && link.message != "Micro Apple Watch actif" {
                         Text(link.message).font(.system(size: 10)).foregroundStyle(.orange).multilineTextAlignment(.center)
                     }
                     HStack(spacing: 2) {
@@ -270,13 +279,13 @@ private struct WatchListeningView: View {
                         .accessibilityLabel("Afficher la traduction complète")
                         Spacer(minLength: 0)
                         Button {
-                            if link.isRecording || link.isStarting { link.stop() }
+                            if link.isRecording || link.isWaitingForStart { link.stop() }
                             else { link.start(mode: "translate") }
                         } label: {
                             VStack(spacing: 1) {
-                                Image(systemName: (link.isRecording || link.isStarting) ? "stop.fill" : "mic.fill")
+                                Image(systemName: (link.isRecording || link.isWaitingForStart) ? "stop.fill" : "mic.fill")
                                     .font(.system(size: link.isRecording ? 18 : 15, weight: .semibold))
-                                if !link.isRecording {
+                                if !link.isRecording && !link.isWaitingForStart {
                                     Text("LIVE").font(.system(size: 8, weight: .bold))
                                 }
                             }
@@ -288,7 +297,7 @@ private struct WatchListeningView: View {
                                 }
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(link.isRecording ? "STOP" : "LIVE : démarrer le micro")
+                        .accessibilityLabel((link.isRecording || link.isWaitingForStart) ? "STOP" : "LIVE : démarrer le micro")
                         Spacer(minLength: 0)
                         Button { link.togglePhoneVoice() } label: {
                             Image(systemName: link.phoneVoiceEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
@@ -318,7 +327,7 @@ private struct WatchListeningView: View {
                     if !link.recognizedText.isEmpty {
                         Divider()
                         Text(link.recognizedText).foregroundStyle(.cyan)
-                            .environment(\.layoutDirection, .rightToLeft)
+                            .environment(\.layoutDirection, link.sourceLanguage == "he" ? .rightToLeft : .leftToRight)
                     }
                 }.frame(maxWidth: .infinity).padding(5)
             }
@@ -464,12 +473,22 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
     private var tapInstalled = false
     private var sessionStartedAt = Date.distantPast
     private let pendingAudio = DispatchSemaphore(value: 4)
-    private var pendingStartMode: String?
+    @Published private var pendingStartMode: String?
+    var isWaitingForStart: Bool { pendingStartMode != nil }
+    @Published private(set) var sourceLanguage = "he"
+    @Published private(set) var targetLanguage = "fr"
     @Published private(set) var isStarting = false
     private var startEpoch = 0
     private var retryStart: DispatchWorkItem?
     private var startDeadline = Date.distantPast
     private var queuedStartNotice = false
+    private var startNoticeAccepted = false
+    private var queuedStartTransfer: WCSessionUserInfoTransfer?
+    private var audioInterrupted = false
+    private var nextRecoveryAt: TimeInterval = 0
+    // Access only from sendQueue.
+    private var packetSessionID = UUID()
+    private var lastInputAt: TimeInterval = 0
     private let outstandingPackets = DispatchSemaphore(value: 3)
     private var lastLevelUpdate = ProcessInfo.processInfo.systemUptime
 
@@ -496,9 +515,27 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         let center = NotificationCenter.default
         let session = AVAudioSession.sharedInstance()
         audioObservers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: session, queue: .main) { [weak self] note in
-            guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-                  AVAudioSession.InterruptionType(rawValue: raw) == .ended else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self?.recoverCaptureIfNeeded() }
+            guard let self, self.isRecording, self.mode == "translate",
+                  let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+            switch type {
+            case .began:
+                self.audioInterrupted = true
+                self.inputLevel = 0
+                self.message = "Micro interrompu par watchOS…"
+            case .ended:
+                let rawOptions = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+                guard AVAudioSession.InterruptionOptions(rawValue: rawOptions).contains(.shouldResume) else {
+                    self.stop()
+                    self.message = "Micro interrompu. Appuie sur LIVE pour reprendre."
+                    return
+                }
+                self.audioInterrupted = false
+                self.nextRecoveryAt = 0
+                self.recoverCaptureIfNeeded(force: true)
+            @unknown default:
+                break
+            }
         })
         audioObservers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: audioEngine, queue: .main) { [weak self] _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self?.recoverCaptureIfNeeded() }
@@ -509,9 +546,14 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     /// Relance le micro de la traduction s'il s'est arrêté tout seul (jamais après un Stop volontaire).
-    private func recoverCaptureIfNeeded() {
-        guard isRecording, mode == "translate", !audioEngine.isRunning else { return }
-        startAudioCapture(mode: "translate")
+    private func recoverCaptureIfNeeded(force: Bool = false) {
+        guard isRecording, mode == "translate", !audioInterrupted else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let lastInput = sendQueue.sync { lastInputAt }
+        guard force || (now >= nextRecoveryAt && (!audioEngine.isRunning || now - lastInput > 4)) else { return }
+        nextRecoveryAt = now + 3
+        if audioEngine.isRunning { audioEngine.stop() }
+        startAudioCapture(mode: "translate", recovering: true)
     }
 
     private func startWatchdog() {
@@ -526,7 +568,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     func start(mode: String) {
-        guard !isRecording, !isStarting else { return }
+        guard !isRecording, !isStarting, pendingStartMode == nil else { return }
         self.mode = mode
         sessionStartedAt = Date()
         recognizedText = ""
@@ -537,8 +579,15 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         }
         pendingStartMode = mode
         queuedStartNotice = false
+        startNoticeAccepted = false
+        audioInterrupted = false
+        nextRecoveryAt = 0
         startEpoch &+= 1
-        startDeadline = Date().addingTimeInterval(60)
+        startDeadline = Date().addingTimeInterval(120)
+        sendQueue.sync {
+            packetSessionID = UUID()
+            backlog.removeAll()
+        }
         attemptPendingStart()
     }
 
@@ -552,19 +601,8 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
             return
         }
         guard WCSession.default.activationState == .activated, WCSession.default.isReachable else {
-            if mode == "translate", !queuedStartNotice, WCSession.default.activationState == .activated {
-                queuedStartNotice = true
-                let epoch = startEpoch
-                let info: [String: Any] = ["type": "watch.start", "mode": mode, "voice": phoneVoiceEnabled, "requestedAt": Date().timeIntervalSince1970]
-                SarahWatchPushRelay.requestStart { [weak self] accepted in
-                    DispatchQueue.main.async {
-                        guard let self, self.startEpoch == epoch, self.pendingStartMode != nil else { return }
-                        if accepted { self.message = "Notification push demandée. Ouvre l’iPhone." }
-                        else if WCSession.default.activationState == .activated { WCSession.default.transferUserInfo(info) }
-                    }
-                }
-            }
-            message = "Connexion à l’iPhone…"
+            if mode == "translate" { requestOpenNotice() }
+            if !startNoticeAccepted { message = "Connexion à l’iPhone…" }
             scheduleStartRetry()
             return
         }
@@ -572,10 +610,11 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         isStarting = true
         let epoch = startEpoch
         if mode == "translate" {
-            WCSession.default.sendMessage(["type": "watch.start", "mode": mode, "voice": phoneVoiceEnabled],
+            WCSession.default.sendMessage(translationStartPayload,
                 replyHandler: { [weak self] reply in
                     DispatchQueue.main.async {
                         guard let self, self.startEpoch == epoch, self.pendingStartMode != nil else { return }
+                        self.updateLanguages(from: reply)
                         if reply["ready"] as? Bool == true {
                             self.requestCapturePermission(mode: mode, epoch: epoch)
                         } else {
@@ -589,11 +628,38 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
                         guard let self, self.startEpoch == epoch, self.pendingStartMode != nil else { return }
                         self.isStarting = false
                         self.message = "Réveil de l’iPhone…"
+                        self.requestOpenNotice()
                         self.scheduleStartRetry()
                     }
                 })
         } else {
             requestCapturePermission(mode: mode, epoch: epoch)
+        }
+    }
+
+    private var translationStartPayload: [String: Any] {
+        ["type": "watch.start", "mode": "translate", "voice": phoneVoiceEnabled,
+         "requestedAt": sessionStartedAt.timeIntervalSince1970]
+    }
+
+    private func requestOpenNotice() {
+        guard !queuedStartNotice, pendingStartMode == "translate",
+              WCSession.default.activationState == .activated else { return }
+        queuedStartNotice = true
+        let epoch = startEpoch
+        let info = translationStartPayload
+        // Push contains no audio, uses only the configured optional relay.
+        SarahWatchPushRelay.requestStart { [weak self] accepted in
+            DispatchQueue.main.async {
+                guard let self, self.startEpoch == epoch, self.pendingStartMode != nil else { return }
+                self.startNoticeAccepted = accepted
+                if accepted {
+                    self.message = "Notification demandée. Vérifie ton iPhone."
+                } else if WCSession.default.activationState == .activated {
+                    self.queuedStartTransfer = WCSession.default.transferUserInfo(info)
+                    self.message = "Demande en attente. Ouvre LAM sur l’iPhone si besoin."
+                }
+            }
         }
     }
 
@@ -633,7 +699,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         }
     }
 
-    private func startAudioCapture(mode: String) {
+    private func startAudioCapture(mode: String, recovering: Bool = false) {
         do {
             let session = AVAudioSession.sharedInstance()
             // Translate Live only records on the watch; the iPhone plays the translation.
@@ -650,11 +716,14 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
                 throw NSError(domain: "SarahiaWatch", code: 1,
                               userInfo: [NSLocalizedDescriptionKey: "Format du micro indisponible"])
             }
-            sendQueue.sync { audioConverter = converter }
+            sendQueue.sync {
+                audioConverter = converter
+                lastInputAt = ProcessInfo.processInfo.systemUptime
+            }
             if tapInstalled { input.removeTap(onBus: 0); tapInstalled = false }
             input.installTap(onBus: 0, bufferSize: 2048, format: inputFormat) { [weak self] buffer, _ in
                 // The engine owns the tap buffer; copy before leaving its callback.
-                guard let self, buffer.frameLength > 0, WCSession.default.activationState == .activated,
+                guard let self, buffer.frameLength > 0,
                       self.pendingAudio.wait(timeout: .now()) == .success else { return }
                 guard let copy = AVAudioPCMBuffer(pcmFormat: buffer.format,
                                                   frameCapacity: buffer.frameLength) else {
@@ -678,6 +747,8 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
             audioEngine.prepare()
             try audioEngine.start()
             pendingStartMode = nil
+            queuedStartTransfer?.cancel()
+            queuedStartTransfer = nil
             isStarting = false
             isRecording = true
             message = "Micro Apple Watch actif"
@@ -691,7 +762,8 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         } catch {
             pendingStartMode = nil
             isStarting = false
-            isRecording = false
+            // Keep the user-requested session alive across temporary route failures.
+            isRecording = recovering
             inputLevel = 0
             if audioEngine.isRunning { audioEngine.stop() }
             if tapInstalled { audioEngine.inputNode.removeTap(onBus: 0); tapInstalled = false }
@@ -702,8 +774,8 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     private func transmit(_ source: AVAudioPCMBuffer, to format: AVAudioFormat) {
-        guard WCSession.default.activationState == .activated,
-              let converter = audioConverter, converter.inputFormat.isEqual(source.format) else { return }
+        guard let converter = audioConverter, converter.inputFormat.isEqual(source.format) else { return }
+        lastInputAt = ProcessInfo.processInfo.systemUptime
         let ratio = format.sampleRate / source.format.sampleRate
         let capacity = AVAudioFrameCount(ceil(Double(source.frameLength) * ratio) + 64)
         guard let dest = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else { return }
@@ -728,7 +800,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
             lastLevelUpdate = now
             let level = min(1, sqrt(sum / Double(sampleCount)) * 10)
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.isRecording else { return }
+                guard let self, self.isRecording, !self.audioInterrupted else { return }
                 self.inputLevel = self.inputLevel * 0.25 + level * 0.75
             }
         }
@@ -749,6 +821,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         while !backlog.isEmpty, WCSession.default.activationState == .activated, WCSession.default.isReachable,
               outstandingPackets.wait(timeout: .now()) == .success {
             let packet = backlog.removeFirst()
+            let packetSession = packetSessionID
             let slots = outstandingPackets
             WCSession.default.sendMessageData(packet, replyHandler: { _ in
                 slots.signal()
@@ -757,11 +830,13 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
                 guard let self else { return }
                 // Paquet non livré : on le remet en tête pour le renvoyer, rien n'est perdu.
                 self.sendQueue.async {
+                    guard self.packetSessionID == packetSession else { return }
                     self.backlog.insert(packet, at: 0)
                     if self.backlog.count > self.maxBacklogPackets { self.backlog.removeLast() }
                 }
                 DispatchQueue.main.async {
-                    guard self.isRecording else { return }
+                    guard self.isRecording, !self.audioInterrupted,
+                          self.sendQueue.sync(execute: { self.packetSessionID == packetSession }) else { return }
                     self.message = "Liaison momentanément indisponible… la traduction continue"
                 }
             })
@@ -773,12 +848,20 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         retryStart?.cancel()
         retryStart = nil
         pendingStartMode = nil
+        queuedStartTransfer?.cancel()
+        queuedStartTransfer = nil
         isStarting = false
         watchdog?.invalidate()
         watchdog = nil
+        audioInterrupted = false
+        nextRecoveryAt = 0
         if audioEngine.isRunning { audioEngine.stop() }
         if tapInstalled { audioEngine.inputNode.removeTap(onBus: 0); tapInstalled = false }
-        sendQueue.sync { audioConverter = nil; backlog.removeAll() }
+        sendQueue.sync {
+            audioConverter = nil
+            backlog.removeAll()
+            packetSessionID = UUID()
+        }
          isRecording = false
         inputLevel = 0
         try? AVAudioSession.sharedInstance().setActive(false)
@@ -815,11 +898,11 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     func didBecomeActive() {
-        guard isRecording, !audioEngine.isRunning else { return }
+        guard isRecording else { return }
         // Only recover an existing user-requested session; never start a stopped one.
         if mode == "translate" {
-            startAudioCapture(mode: mode)
-        } else {
+            recoverCaptureIfNeeded()
+        } else if !audioEngine.isRunning {
             stop()
             message = "Micro interrompu. Appuie pour reprendre."
         }
@@ -851,11 +934,11 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
                     return
                 }
                 // Keep the microphone session active; only live transport may be paused.
-                self.message = "Liaison momentanément indisponible…"
-            } else if self.mode == "translate" {
+                if !self.audioInterrupted { self.message = "Liaison momentanément indisponible…" }
+            } else if self.mode == "translate", !self.audioInterrupted {
                 // No stop/start cycle on a reachability change (e.g. wrist down/up).
                 self.message = "Micro Apple Watch actif"
-                if !self.audioEngine.isRunning { self.startAudioCapture(mode: "translate") }
+                self.recoverCaptureIfNeeded()
                 self.sendQueue.async { self.flushBacklog() }
             }
         }
@@ -872,6 +955,16 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         DispatchQueue.main.async { self.applyPhoneStop(userInfo) }
     }
 
+    private func updateLanguages(from payload: [String: Any]) {
+        let supported = ["he", "fr", "en"]
+        if let source = payload["sourceLanguage"] as? String, supported.contains(source) {
+            sourceLanguage = source
+        }
+        if let target = payload["targetLanguage"] as? String, supported.contains(target) {
+            targetLanguage = target
+        }
+    }
+
     func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
         DispatchQueue.main.async {
             switch message["type"] as? String {
@@ -880,6 +973,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
             case "iphone.stop":
                 self.applyPhoneStop(message)
             case "phone.transcript":
+                self.updateLanguages(from: message)
                 self.recognizedText = message["he"] as? String ?? ""
                 self.frenchText = message["fr"] as? String ?? ""
             case "phone.status":
