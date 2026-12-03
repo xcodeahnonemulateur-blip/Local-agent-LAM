@@ -2,6 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- Chiffrement (export) : l'app n'utilise QUE le chiffrement d'Apple (HTTPS, trousseau, CryptoKit SHA-256).
+	     false = TestFlight et l'App Store ne posent plus la question à chaque version.
+	     Si un chiffrement maison ou une bibliothèque de chiffrement est ajouté, revoir cette valeur. -->
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>CFBundleDevelopmentRegion</key>
