@@ -57,9 +57,10 @@ public final class AgentVoiceManager: NSObject, AVSpeechSynthesizerDelegate {
         let orderedAgents: [AgentType] = [.sarah, .nathan, .esther, .tom, .yohan, .ethel]
         
         // Voix francophones disponibles sur le système (France, Canada, Belgique, Suisse)
+        // Les voix gadget sont exclues ; les meilleures qualités passent en premier.
         let frenchVoices = allVoices.filter {
-            $0.language.replacingOccurrences(of: "_", with: "-").hasPrefix("fr")
-        }
+            $0.language.replacingOccurrences(of: "_", with: "-").hasPrefix("fr") && !Self.isNoveltyVoice($0)
+        }.sorted { $0.quality.rawValue > $1.quality.rawValue }
         
         for agent in orderedAgents {
             var selectedVoice: AVSpeechSynthesisVoice? = nil
@@ -191,22 +192,33 @@ public final class AgentVoiceManager: NSObject, AVSpeechSynthesizerDelegate {
             let fingerprint = (voice.name + " " + voice.identifier).lowercased()
             let isExplicitMale = maleTokens.contains { fingerprint.contains($0) }
             let isExplicitFemale = femaleTokens.contains { fingerprint.contains($0) }
-            return !isExplicitMale && isExplicitFemale
+            return !isExplicitMale && isExplicitFemale && !Self.isNoveltyVoice(voice)
         }
 
+        // Ordre de préférence : qualité (premium > améliorée > compacte), puis voix de France,
+        // puis voix Siri. Amélie (accent québécois) n'est plus favorisée.
         return candidates.max { lhs, rhs in
             func score(_ voice: AVSpeechSynthesisVoice) -> Int {
                 let fingerprint = (voice.name + " " + voice.identifier).lowercased()
-                var value = Int(voice.quality.rawValue) * 100
-                if normalizedLanguageCode(voice.language) == "fr-fr" { value += 80 }
-                if fingerprint.contains("amelie") || fingerprint.contains("amélie") { value += 60 }
-                if fingerprint.contains("siri") { value += 20 }
-                if fingerprint.contains("premium") { value += 30 }
+                var value = Int(voice.quality.rawValue) * 1000
+                if normalizedLanguageCode(voice.language) == "fr-fr" { value += 300 }
+                if fingerprint.contains("siri") { value += 60 }
+                if fingerprint.contains("premium") { value += 40 }
                 if fingerprint.contains("enhanced") { value += 20 }
+                if fingerprint.contains("audrey") || fingerprint.contains("aurelie") || fingerprint.contains("aurélie") { value += 10 }
                 return value
             }
             return score(lhs) < score(rhs)
         }
+    }
+
+    /// Voix « gadget » d'iOS (Eloquence et voix amusantes) : robotiques, jamais utilisées pour les agents.
+    static func isNoveltyVoice(_ voice: AVSpeechSynthesisVoice) -> Bool {
+        let fingerprint = (voice.name + " " + voice.identifier).lowercased()
+        let novelty = ["eloquence", "grandma", "grandpa", "eddy", "flo", "reed", "rocko", "sandy", "shelley",
+                       "novelty", "bubbles", "bells", "boing", "jester", "organ", "whisper", "zarvox", "trinoids",
+                       "superstar", "wobble", "bahh", "albert", "cellos", "deranged", "hysterical", "bad news", "good news"]
+        return novelty.contains { fingerprint.contains($0) }
     }
 
     /// Exposé pour les anciens écrans TTS : ils doivent utiliser exactement le
