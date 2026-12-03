@@ -1,6 +1,7 @@
 import Foundation
 import AVFoundation
 import Combine
+import UserNotifications
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -41,6 +42,10 @@ public final class LiveTranslationSession: ObservableObject {
     private let muteLock = NSLock()
     private var audioThreadMuted = false
 
+    /// Vrai quand l'écran est éteint ou que l'app est passée derrière une autre.
+    private var isInBackground = false
+    private static let lockScreenNotificationID = "sarah.live.translation"
+
     private init() {
         pipeline.onTranscriptItemUpdated = { [weak self] item in
             self?.upsert(item)
@@ -48,6 +53,81 @@ public final class LiveTranslationSession: ObservableObject {
         pipeline.onAudioEnergyLevel = { [weak self] level in
             self?.micEnergy = level
         }
+        observeScreenAndAudioEvents()
+    }
+
+    // MARK: - Écran éteint / arrière-plan
+    // La traduction doit continuer écran éteint (mode d'arrière-plan « audio » dans Info.plist).
+    // iOS interdit la puce graphique (GPU) en arrière-plan : Whisper passe alors sur le processeur.
+    // Si iOS coupe le micro (appel, Siri, changement d'écouteurs), on le relance tout seul.
+    // Chaque phrase traduite écran éteint s'affiche dans une notification sur l'écran verrouillé.
+
+    private func observeScreenAndAudioEvents() {
+        #if canImport(UIKit)
+        let center = NotificationCenter.default
+        center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.isInBackground = true
+            LiveWhisperTranscriber.setAppInBackground(true)
+            self.keepAudioRunning()
+        }
+        center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.isInBackground = false
+            LiveWhisperTranscriber.setAppInBackground(false)
+            self.keepAudioRunning()
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.lockScreenNotificationID])
+        }
+        center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+            guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  AVAudioSession.InterruptionType(rawValue: raw) == .ended else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self?.keepAudioRunning() }
+        }
+        center.addObserver(forName: .AVAudioEngineConfigurationChange, object: audioEngine, queue: .main) { [weak self] _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self?.keepAudioRunning() }
+        }
+        center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self, self.isActive, self.microphoneSource == .iphone else { return }
+            self.stopAudioEngine()
+            self.configureAudioSession()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.keepAudioRunning() }
+        }
+        #endif
+    }
+
+    /// Relance la session audio et le micro iPhone s'ils se sont arrêtés pendant une traduction.
+    private func keepAudioRunning() {
+        guard isActive else { return }
+        if microphoneSource == .watch {
+            try? AVAudioSession.sharedInstance().setActive(true)
+            return
+        }
+        if !audioEngine.isRunning {
+            configureAudioSession()
+            if startAudioEngine() {
+                lastError = nil
+            }
+        } else {
+            try? AVAudioSession.sharedInstance().setActive(true, options: .notifyOthersOnDeactivation)
+        }
+    }
+
+    /// Affiche la dernière phrase traduite sur l'écran verrouillé (une seule notification, mise à jour).
+    private func showOnLockScreen(_ item: LiveTranscriptItem) {
+        let translated = item.translatedText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isInBackground, item.isSpeech, item.isFinal, !translated.isEmpty, translated != "…" else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "\(languagePair.sourceFlag) → \(languagePair.targetFlag)  Traduction en direct"
+        content.body = translated
+        content.subtitle = item.originalText
+        content.threadIdentifier = Self.lockScreenNotificationID
+        content.sound = nil
+        if #available(iOS 15.0, *) {
+            content.interruptionLevel = .active
+            content.relevanceScore = 1.0
+        }
+        let request = UNNotificationRequest(identifier: Self.lockScreenNotificationID, content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
     }
 
     /// Moteur de reconnaissance actuellement utilisé (« Apple » ou « Whisper (hors ligne) »).
@@ -111,6 +191,7 @@ public final class LiveTranslationSession: ObservableObject {
                 self.lastError = "Écouteurs déconnectés : traduction en texte uniquement."
             }
             guard self.startAudioEngine() else { return }
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { _, _ in }
             self.pipeline.startPipeline(with: self.languagePair)
             self.isActive = true
             #if canImport(UIKit)
@@ -198,6 +279,7 @@ public final class LiveTranslationSession: ObservableObject {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         isActive = false
         micEnergy = 0
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.lockScreenNotificationID])
         #if canImport(UIKit)
         UIApplication.shared.isIdleTimerDisabled = false
         #endif
@@ -254,6 +336,7 @@ public final class LiveTranslationSession: ObservableObject {
                 SarahWatchBridge.shared.sendStatus(item.originalText)
             }
         }
+        showOnLockScreen(item)
         if let index = items.firstIndex(where: { $0.id == item.id }) {
             items[index] = item
         } else {

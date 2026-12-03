@@ -854,6 +854,27 @@ final class LiveWhisperTranscriber {
     private let lock = NSLock()
     private var busy = false
     private var context: OpaquePointer?
+    /// Le modèle chargé utilise-t-il la puce graphique (GPU) ?
+    private var contextUsesGPU = false
+    /// Vrai si le GPU a refusé de charger le modèle : inutile de réessayer.
+    private var gpuUnavailable = false
+
+    // iOS refuse le GPU quand l'écran est éteint : on recharge alors Whisper sur le processeur,
+    // puis de nouveau sur le GPU quand l'app revient au premier plan.
+    private static let backgroundLock = NSLock()
+    private static var appInBackground = false
+
+    static func setAppInBackground(_ value: Bool) {
+        backgroundLock.lock()
+        appInBackground = value
+        backgroundLock.unlock()
+    }
+
+    private static var isAppInBackground: Bool {
+        backgroundLock.lock()
+        defer { backgroundLock.unlock() }
+        return appInBackground
+    }
 
     private static var modelURL: URL? {
         SarahEnginePackInstaller.speechURL ?? Bundle.main.url(forResource: "ggml-base", withExtension: "bin", subdirectory: "WhisperModels")
@@ -913,7 +934,19 @@ final class LiveWhisperTranscriber {
 
     private func loadIfNeeded() -> Bool {
         #if canImport(whisper)
-        if context != nil { return true }
+        let background = Self.isAppInBackground
+        if let loaded = context {
+            #if targetEnvironment(simulator)
+            return true
+            #else
+            // Écran éteint avec un modèle GPU → recharger sur processeur.
+            // Retour au premier plan avec un modèle processeur → recharger sur GPU (plus rapide).
+            let mustSwitch = (background && contextUsesGPU) || (!background && !contextUsesGPU && !gpuUnavailable)
+            if !mustSwitch { return true }
+            whisper_free(loaded)
+            context = nil
+            #endif
+        }
         guard let url = Self.modelURL else { return false }
 
         func load(useGPU: Bool, flashAttention: Bool) -> OpaquePointer? {
@@ -926,9 +959,17 @@ final class LiveWhisperTranscriber {
         #if targetEnvironment(simulator)
         context = load(useGPU: false, flashAttention: false)
         #else
-        context = load(useGPU: true, flashAttention: true)
-            ?? load(useGPU: true, flashAttention: false)
-            ?? load(useGPU: false, flashAttention: false)
+        if background {
+            context = load(useGPU: false, flashAttention: false)
+            contextUsesGPU = false
+        } else if let gpu = load(useGPU: true, flashAttention: true) ?? load(useGPU: true, flashAttention: false) {
+            context = gpu
+            contextUsesGPU = true
+        } else {
+            context = load(useGPU: false, flashAttention: false)
+            contextUsesGPU = false
+            gpuUnavailable = true
+        }
         #endif
         return context != nil
         #else
