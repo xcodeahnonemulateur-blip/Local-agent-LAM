@@ -65,6 +65,13 @@ public final class AgentVoiceManager: NSObject, AVSpeechSynthesizerDelegate {
         for agent in orderedAgents {
             var selectedVoice: AVSpeechSynthesisVoice? = nil
 
+            // 0. Voix choisie par le propriétaire dans Réglages › Voix et parole.
+            // Elle passe avant tout le reste (même si un autre agent a la même voix).
+            if let chosenID = chosenVoiceIdentifier(for: agent),
+               let chosen = AVSpeechSynthesisVoice(identifier: chosenID) {
+                selectedVoice = chosen
+            }
+
             // Sarah est résolue d'abord par timbre féminin explicite. On évite
             // ainsi qu'un fallback `fr-FR` choisisse une voix masculine.
             if agent == .sarah {
@@ -162,6 +169,56 @@ public final class AgentVoiceManager: NSObject, AVSpeechSynthesizerDelegate {
             agentVoices[agent] = finalVoice
             usedIdentifiers.insert(finalVoice.identifier)
         }
+    }
+
+    // MARK: - Choix de voix par agent (Réglages › Voix et parole)
+
+    private static func choiceKey(for agent: AgentType) -> String { "sarah.voice.choice." + agent.rawValue }
+
+    /// Identifiant de la voix choisie à la main pour cet agent, ou nil si « Automatique ».
+    public func chosenVoiceIdentifier(for agent: AgentType) -> String? {
+        UserDefaults.standard.string(forKey: Self.choiceKey(for: agent))
+    }
+
+    /// Enregistre la voix choisie (nil = revenir au choix automatique) et l'applique tout de suite.
+    public func setChosenVoice(_ identifier: String?, for agent: AgentType) {
+        if let identifier {
+            UserDefaults.standard.set(identifier, forKey: Self.choiceKey(for: agent))
+        } else {
+            UserDefaults.standard.removeObject(forKey: Self.choiceKey(for: agent))
+        }
+        refreshSystemVoiceSelection()
+    }
+
+    /// Toutes les voix françaises installées sur l'iPhone (France, Canada, Belgique, Suisse),
+    /// y compris les voix Siri qu'Apple met à disposition des apps. Les meilleures qualités d'abord.
+    /// Pour en avoir plus : Réglages iPhone › Accessibilité › Contenu énoncé › Voix › Français.
+    public func installedFrenchVoices() -> [AVSpeechSynthesisVoice] {
+        AVSpeechSynthesisVoice.speechVoices()
+            .filter { normalizedLanguageCode($0.language).hasPrefix("fr") }
+            .sorted {
+                if $0.quality.rawValue != $1.quality.rawValue { return $0.quality.rawValue > $1.quality.rawValue }
+                return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+            }
+    }
+
+    /// Fait écouter une voix précise avec la hauteur et la vitesse de l'agent.
+    public func preview(voiceIdentifier: String, for agent: AgentType, text: String) {
+        stop()
+        pendingSpeechBlock = nil
+        AudioSessionManager.shared.configurePlaybackSession()
+        let utterance = makeUtterance(text: text)
+        utterance.voice = AVSpeechSynthesisVoice(identifier: voiceIdentifier)
+        switch agent {
+        case .sarah:  utterance.pitchMultiplier = 1.00; utterance.rate = 0.48
+        case .nathan: utterance.pitchMultiplier = 0.95; utterance.rate = 0.53
+        case .esther: utterance.pitchMultiplier = 1.12; utterance.rate = 0.49
+        case .tom:    utterance.pitchMultiplier = 0.84; utterance.rate = 0.46
+        case .yohan:  utterance.pitchMultiplier = 0.91; utterance.rate = 0.50
+        case .ethel:  utterance.pitchMultiplier = 1.18; utterance.rate = 0.48
+        }
+        currentSpokenText = text
+        synthesizer.speak(utterance)
     }
 
     private func normalizedLanguageCode(_ language: String) -> String {
