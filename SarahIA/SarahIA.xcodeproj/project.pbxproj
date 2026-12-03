@@ -8,7 +8,6 @@
 
 /* Begin PBXBuildFile section */
 		C202612020001000000000001 /* BureauOvaleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C202612020002000000000001 /* BureauOvaleView.swift */; };
-		C202612020001000000000002 /* BureauOvale in Resources */ = {isa = PBXBuildFile; fileRef = C202612020002000000000002 /* BureauOvale */; };
 		A1B2C3D40001000100000001 /* SarahIAApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000001 /* SarahIAApp.swift */; };
 		A1B2C3D40001000100000002 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000002 /* ContentView.swift */; };
 		A1B2C3D40001000100000003 /* Message.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000003 /* Message.swift */; };
@@ -119,7 +118,6 @@ D1000000000000000000000D /* PBXContainerItemProxy */ = {isa = PBXContainerItemPr
 /* End PBXContainerItemProxy section */
 /* Begin PBXFileReference section */
 		C202612020002000000000001 /* BureauOvaleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BureauOvaleView.swift; sourceTree = "<group>"; };
-		C202612020002000000000002 /* BureauOvale */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Resources/BureauOvale; sourceTree = "<group>"; };
 		A1B2C3D40002000100000001 /* SarahIAApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SarahIAApp.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000003 /* Message.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Message.swift; sourceTree = "<group>"; };
@@ -255,7 +253,6 @@ D10000000000000000000007 /* SarahiaWatch */,
 				A1B2C3D40004000100000005 /* Views */,
 				A1B2C3D40004000100000006 /* ViewModels */,
 				A1B2C3D4000200010000000B /* Assets.xcassets */,
-				C202612020002000000000002 /* BureauOvale */,
 				A1B2C3D4000200010000000D /* LaunchScreen.storyboard */,
 				D10000000000000000000015 /* PrivacyInfo.xcprivacy */,
 				A1B2C3D4000200010000000A /* Info.plist */,
@@ -469,7 +466,6 @@ D1000000000000000000000C /* Resources Watch */ = {isa = PBXResourcesBuildPhase; 
 				A1B2C3D4000100010000000B /* Assets.xcassets in Resources */,
 				A1B2C3D4000100010000000D /* LaunchScreen.storyboard in Resources */,
 				D10000000000000000000014 /* PrivacyInfo.xcprivacy in Resources */,
-				C202612020001000000000002 /* BureauOvale in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -887,4 +883,3 @@ D10000000000000000000011 /* Build configuration list for PBXNativeTarget "Sarahi
 	};
 	rootObject = A1B2C3D40006000100000001 /* Project object */;
 }
-

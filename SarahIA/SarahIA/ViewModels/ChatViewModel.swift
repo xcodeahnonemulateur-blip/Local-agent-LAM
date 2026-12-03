@@ -29,7 +29,9 @@ public final class ChatViewModel: ObservableObject {
     @Published public var activeAgent: AgentType = .sarah
     @Published public var appMode: AppMode = .text
     @Published public var conversations: [Conversation] = []
-    @Published public var currentConversationId: UUID? = nil
+    @Published public var currentConversationId: UUID? = nil {
+        didSet { if oldValue != currentConversationId { bureauWebsiteRequest = nil } }
+    }
     @Published public var messages: [Message] = []
     @Published public var inputText: String = ""
     @Published public var isTyping: Bool = false
@@ -50,6 +52,56 @@ public final class ChatViewModel: ObservableObject {
     @Published public var isSearchActive: Bool = false
     @Published public var isShowingVoiceOrbModal: Bool = false
     @Published public var isShowingVAICodingStudio: Bool = false
+    struct BureauWebsiteRequest {
+        let startedAt = Date()
+        let messageID: UUID
+        let text: String
+    }
+    @Published var bureauWebsiteRequest: BureauWebsiteRequest?
+
+    var officeVisitActive = false
+    @Published private(set) var officeMeetingEnd: Date?
+
+    func enterOfficeVisit() {
+        guard !officeVisitActive else { return }
+        officeVisitActive = true
+        let now = Date()
+        let defaults = UserDefaults.standard
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: now)
+        let previous = defaults.object(forKey: "officeMeetingStart") as? Date
+        if let previous, previous.addingTimeInterval(300) > now {
+            scheduleMeetingEnd(previous.addingTimeInterval(300))
+            return
+        }
+        officeMeetingEnd = nil
+        if let previous, let next = calendar.date(byAdding: .day, value: 3, to: calendar.startOfDay(for: previous)), today < next { return }
+        if defaults.object(forKey: "officeVisitDay") as? Date != today {
+            defaults.set(today, forKey: "officeVisitDay")
+            defaults.set(Int.random(in: 2...4), forKey: "officeMeetingVisit")
+            defaults.set(0, forKey: "officeVisitCount")
+        }
+        let count = defaults.integer(forKey: "officeVisitCount") + 1
+        defaults.set(count, forKey: "officeVisitCount")
+        guard count >= defaults.integer(forKey: "officeMeetingVisit"), !isTyping,
+              bureauWebsiteRequest == nil, !isShowingWebsiteBuilder,
+              !isContinuousConversationActive, !LiveTranslationSession.shared.isActive else { return }
+        defaults.set(now, forKey: "officeMeetingStart")
+        scheduleMeetingEnd(now.addingTimeInterval(300))
+    }
+
+    private func scheduleMeetingEnd(_ end: Date) {
+        officeMeetingEnd = end
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, end.timeIntervalSinceNow)) { [weak self] in
+            if self?.officeMeetingEnd == end { self?.officeMeetingEnd = nil }
+        }
+    }
+
+    func finishWebsiteHandoff(_ id: UUID) {
+        guard bureauWebsiteRequest?.messageID == id else { return }
+        bureauWebsiteRequest = nil
+        isShowingWebsiteBuilder = true
+    }
     @Published public var isShowingWebsiteBuilder: Bool = false
     @Published public var websiteVoiceCommand: String = ""
     @Published public var websiteVoiceCommandSequence: Int = 0
@@ -762,9 +814,19 @@ public final class ChatViewModel: ObservableObject {
             return
         }
 
+        if let end = officeMeetingEnd, end > Date() {
+            let minutes = Int(ceil(end.timeIntervalSinceNow / 60))
+            let notice = "⌛ Nous sommes en réunion. Reviens dans " + String(max(1, minutes)) + (minutes > 1 ? " minutes." : " minute.")
+            activeAgent = .sarah
+            appendMessage(Message(content: notice, isFromUser: false))
+            if isContinuousConversationActive { speakMessage(notice) }
+            return
+        }
+
         // Raphaël ouvre un vrai brief de création au lieu d'envoyer une réponse générique.
         // Le même parcours sert aussi à reprendre et améliorer la dernière maquette créée.
         if WebsiteBrief.shouldOpenBuilder(for: text) {
+            bureauWebsiteRequest = BureauWebsiteRequest(messageID: userMessage.id, text: text)
             let isRefinement = WebsiteBrief.isRefinementRequest(text) && websiteDraft != nil
             withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
                 activeAgent = .esther
@@ -775,7 +837,6 @@ public final class ChatViewModel: ObservableObject {
             appendMessage(Message(content: guidance, isFromUser: false))
             voiceStatus = .idle
             isTyping = false
-            isShowingWebsiteBuilder = true
             return
         }
         
@@ -997,7 +1058,9 @@ public final class ChatViewModel: ObservableObject {
 
     private func appendMessage(_ msg: Message) {
         ensureConversation(withFirstMessage: msg.content)
-        messages.append(msg)
+        var attributed = msg
+        if !attributed.isFromUser && attributed.agentID == nil { attributed.agentID = activeAgent.rawValue }
+        messages.append(attributed)
         persistCurrentState()
         
         let convId = currentConversationId?.uuidString ?? UUID().uuidString

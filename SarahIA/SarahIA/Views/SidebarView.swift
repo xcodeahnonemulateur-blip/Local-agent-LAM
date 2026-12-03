@@ -528,4 +528,3 @@ private extension View {
             .foregroundColor(Color.white.opacity(0.88))
     }
 }
-

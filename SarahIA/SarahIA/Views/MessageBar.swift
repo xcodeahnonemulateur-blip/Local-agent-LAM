@@ -500,4 +500,3 @@ private struct LiveMicrophoneWaveform: View {
         }
     }
 }
-
