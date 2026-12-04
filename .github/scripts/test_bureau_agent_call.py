@@ -26,7 +26,7 @@ local = viewmodel.split("enum BureauAgentChatLocal {", 1)[1].split("/// ViewMode
 assert 'await engine.translateDetailed(' in local
 assert 'allowModelDownload: false' in local
 assert 'originalVoiceSession == self.voiceSessionGeneration' in handler
-assert 'sourceAgent: .sarah, agentGreeting: spoken, targetAgent: .yohan' in handler
+assert 'sourceAgent: .sarah, agentGreeting: result.spoken, targetAgent: .yohan' in handler
 assert 'startVoiceConversation' not in handler and 'startListening' not in handler
 assert 'startCapture' not in handler and 'openCamera' not in handler
 assert '"he|fr|שלום": "Bonjour"' in engine
