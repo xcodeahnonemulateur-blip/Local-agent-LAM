@@ -992,6 +992,13 @@ private struct VoiceAndSpeechSettingsView: View {
                 }
             }
 
+            Section("Français canadien") {
+                NavigationLink(destination: AgentVoicePickerView(agent: .sarah, canadianFrenchOnly: true)) {
+                    Label("Voix canadiennes de Sarah", systemImage: "waveform")
+                }
+                .accessibilityIdentifier("sarah.voice.canadianFrench")
+            }
+
             Section {
                 ForEach(AgentType.allCases) { agent in
                     NavigationLink(destination: AgentVoicePickerView(agent: agent)) {
@@ -1070,13 +1077,18 @@ private struct VoiceAndSpeechSettingsView: View {
     }
 }
 
-/// Choix de la voix d'un agent parmi toutes les voix françaises installées sur l'iPhone
-/// (y compris les voix Siri qu'Apple rend disponibles aux apps).
+/// Choix de la voix d'un agent parmi les voix de synthèse que l’iPhone fournit aux apps.
 @available(iOS 15.0, *)
 private struct AgentVoicePickerView: View {
     let agent: AgentType
+    private let canadianFrenchOnly: Bool
     @State private var chosenID: String?
     @State private var voices: [AVSpeechSynthesisVoice] = []
+
+    init(agent: AgentType, canadianFrenchOnly: Bool = false) {
+        self.agent = agent
+        self.canadianFrenchOnly = canadianFrenchOnly
+    }
 
     private struct Region: Identifiable {
         let code: String
@@ -1098,6 +1110,14 @@ private struct AgentVoicePickerView: View {
 
     var body: some View {
         List {
+            if let chosenID, !voices.contains(where: { $0.identifier == chosenID }) {
+                Section {
+                    Text("La voix choisie n’est plus disponible. Ton choix reste enregistré ; LAM utilise temporairement une autre voix.")
+                        .font(.footnote)
+                        .foregroundColor(.secondary)
+                }
+            }
+
             Section {
                 Button {
                     select(nil)
@@ -1117,12 +1137,14 @@ private struct AgentVoicePickerView: View {
                 }
             }
 
-            ForEach(Self.regions) { region in
+            ForEach(canadianFrenchOnly ? Self.regions.filter { $0.code == "fr-CA" } : Self.regions) { region in
                 let regionVoices = voices.filter { normalized($0.language) == region.code.lowercased() }
                 if !regionVoices.isEmpty || region.code == "fr-FR" || region.code == "fr-CA" {
-                    Section(region.title) {
+                    Section(region.code == "fr-CA" ? "Français (Canada)" : region.title) {
                         if regionVoices.isEmpty {
-                            Text("Aucune voix Apple disponible pour cette région sur cet iPhone.")
+                            Text(region.code == "fr-CA"
+                                 ? "Aucune voix canadienne disponible sur cet iPhone. Ajoute-en une dans les réglages d’accessibilité de l’iPhone, puis reviens ici."
+                                 : "Aucune voix disponible pour cette région sur cet iPhone.")
                                 .font(.footnote)
                                 .foregroundColor(.secondary)
                         } else {
@@ -1135,7 +1157,7 @@ private struct AgentVoicePickerView: View {
             }
 
             let others = voices.filter { voice in !Self.regions.contains { $0.code.lowercased() == normalized(voice.language) } }
-            if !others.isEmpty {
+            if !canadianFrenchOnly && !others.isEmpty {
                 Section("Autres voix françaises") {
                     ForEach(others, id: \.identifier) { voice in
                         voiceRow(voice)
@@ -1144,16 +1166,16 @@ private struct AgentVoicePickerView: View {
             }
 
             Section {
-                Text("Pour ajouter une voix : Réglages de l’iPhone › Accessibilité › Contenu énoncé › Voix › Français. Téléchargez une voix Premium ou Améliorée, puis revenez ici. LAM ne peut utiliser que les voix qu’iOS fournit aux applications ; ce n’est pas toujours la voix choisie pour l’assistant Siri.")
+                Text("Sur l’iPhone : Réglages › Accessibilité › Lire et énoncer (ou Contenu énoncé) › Voix › Français (Canada). Télécharge une voix Premium ou Améliorée si elle est proposée, puis reviens dans LAM. Cet écran affiche les voix que l’iPhone fournit aux apps, pas forcément celles de l’assistant Siri.")
                     .font(.footnote)
                     .foregroundColor(.secondary)
             }
         }
         .listStyle(InsetGroupedListStyle())
-        .navigationTitle("Voix de \(settingsDisplayName(for: agent))")
+        .navigationTitle(canadianFrenchOnly ? "Voix de Sarah · Canada" : "Voix de \(settingsDisplayName(for: agent))")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: reload)
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in reload() }
+        .onReceive(NotificationCenter.default.publisher(for: AgentVoiceManager.systemVoiceListDidChange)) { _ in reload() }
     }
 
     private func voiceRow(_ voice: AVSpeechSynthesisVoice) -> some View {
@@ -1216,7 +1238,10 @@ private struct AgentVoicePickerView: View {
     }
 
     private func select(_ identifier: String?) {
-        AgentVoiceManager.shared.setChosenVoice(identifier, for: agent)
+        guard AgentVoiceManager.shared.setChosenVoice(identifier, for: agent) else {
+            reload()
+            return
+        }
         chosenID = identifier
         if let identifier {
             AgentVoiceManager.shared.preview(voiceIdentifier: identifier, for: agent, text: settingsTestPhrase(for: agent))
