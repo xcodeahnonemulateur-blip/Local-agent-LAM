@@ -186,7 +186,8 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
 
     // MARK: - Ingestion des buffers micro (thread audio)
 
-    public func processMicrophoneBuffer(_ buffer: AVAudioPCMBuffer) {
+    @discardableResult
+    public func processMicrophoneBuffer(_ buffer: AVAudioPCMBuffer) -> Bool {
         audioLock.lock()
         let mode = _mode
         let request = _activeRequest
@@ -194,17 +195,20 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         audioLock.unlock()
 
         // Pendant que Sarah parle, on n'écoute pas : pas d'écho, pas de boucle.
-        guard !suspended else { return }
+        // A synthesis pause deliberately consumes a live packet; the Watch must not replay it.
+        guard !suspended else { return true }
 
         switch mode {
         case .apple:
-            request?.append(buffer)
+            guard let request else { return false }
+            request.append(buffer)
         case .whisper:
             appendToWhisper(buffer)
         case .unavailable:
-            break
+            return false
         }
         publishAudioEnergy(buffer: buffer)
+        return true
     }
 
     private func publishAudioEnergy(buffer: AVAudioPCMBuffer) {
