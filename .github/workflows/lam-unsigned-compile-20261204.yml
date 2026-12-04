@@ -1,5 +1,6 @@
 name: LAM iPhone et Watch - compilation sans publication
 on:
+  workflow_dispatch:
   push:
     branches: [ci/lam-unsigned-20261204]
     paths:
@@ -41,16 +42,42 @@ jobs:
           grep -q 'public func speakSequence(' SarahIA/SarahIA/Services/MultiAgentVoiceManager.swift
 
 
-      - name: Build llama.cpp v0.4.1 XCFramework
+      - name: Identify llama.cpp cache
+        id: llama
+        run: |
+          set -euo pipefail
+          key=$(bash .github/scripts/build-whisper-cached.sh --key)
+          echo "key=lam-llama-v0.4.1-ios-device-v1-$key" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache/restore@v4
+        id: llama-cache
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/llama.cpp/build-apple/llama.xcframework
+          key: ${{ steps.llama.outputs.key }}
+
+      - name: Build or restore llama.cpp v0.4.1 XCFramework
         run: |
           set -euo pipefail
           LLAMA_ROOT="$RUNNER_TEMP/llama.cpp"
+          VALID_SLICE="$LLAMA_ROOT/build-apple/llama.xcframework/ios-arm64/llama.framework/llama"
+          if [[ -s "$VALID_SLICE" && -s "$LLAMA_ROOT/build-apple/llama.xcframework/Info.plist" ]]; then
+            echo 'llama.cpp: XCFramework restored; skipping compilation.'
+            exit 0
+          fi
           rm -rf "$LLAMA_ROOT"
           git clone --depth 1 --branch v0.4.1 https://github.com/ggml-org/llama.cpp.git "$LLAMA_ROOT"
           cd "$LLAMA_ROOT"
           ./build-xcframework.sh ios-device
-          test -d build-apple/llama.xcframework
-          find build-apple/llama.xcframework -maxdepth 3 -type d -name 'llama.framework' -print
+          test -s "$VALID_SLICE"
+          test -s build-apple/llama.xcframework/Info.plist
+
+      - uses: actions/cache/save@v4
+        if: steps.llama-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/llama.cpp/build-apple/llama.xcframework
+          key: ${{ steps.llama.outputs.key }}
 
       - name: Identify Whisper cache
         id: whisper
@@ -76,15 +103,38 @@ jobs:
           path: ${{ runner.temp }}/lam-whisper-cache-v1
           key: ${{ steps.whisper.outputs.key }}
 
-      - name: Install CocoaPods dependencies (Google ML Kit)
-        working-directory: SarahIA
+      - name: Identify CocoaPods cache
+        id: pods
         run: |
           set -euo pipefail
           if ! command -v pod >/dev/null 2>&1; then
             sudo gem install cocoapods --no-document
           fi
-          pod install --repo-update
-          test -d Pods/MLKitTranslate
+          key=$(bash .github/scripts/build-whisper-cached.sh --key)
+          version=$(pod --version)
+          echo "toolchain=$key-$version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache/restore@v4
+        id: pods-cache
+        continue-on-error: true
+        with:
+          path: |
+            SarahIA/Pods
+            ~/Library/Caches/CocoaPods
+          key: lam-pods-v1-${{ steps.pods.outputs.toolchain }}-${{ hashFiles('SarahIA/Podfile', 'SarahIA/Podfile.lock') }}
+
+      - name: Integrate CocoaPods dependencies (Google ML Kit)
+        working-directory: SarahIA
+        run: bash ../.github/scripts/install-cached-cocoapods.sh
+
+      - uses: actions/cache/save@v4
+        if: steps.pods-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        with:
+          path: |
+            SarahIA/Pods
+            ~/Library/Caches/CocoaPods
+          key: ${{ steps.pods-cache.outputs.cache-primary-key }}
 
       - name: Build device app with Whisper and Qwen
         run: |
