@@ -69,6 +69,9 @@ final class OfficeDirector {
     private var homeAngle: [AgentType: Float] = [:]
     private var meetingEnd: Date?
     private var meetingSpeaker = -1
+    private var meetingNeedsReconcile = false
+    private let walkTurnDuration: TimeInterval = 0.04
+    private let walkMoveDuration: TimeInterval = 0.55
     private var handoff: UUID?
     private var lastMessage: UUID?
     private var lastUserMessage: UUID?
@@ -874,15 +877,14 @@ final class OfficeDirector {
         if !visible {
             stop()
             updateMeetingBoard(elapsed: nil)
-            meetingEnd = nil
-            meetingSpeaker = -1
-            // Inclut les agents déjà arrivés en réunion : leur action est terminée.
-            for (agent, actor) in actors {
+            // Ne réinitialise pas la réunion en masquant le rendu. Au retour, son
+            // horloge réelle détermine les places et les trajets qui restent à faire.
+            meetingNeedsReconcile = meetingEnd != nil
+            for actor in actors.values {
                 actor.removeAction(forKey: "visit")
                 actor.childNode(withName: "speech", recursively: false)?.removeFromParentNode()
-                actor.position = homes[agent] ?? actor.position
-                actor.eulerAngles = SCNVector3(0, homeYaw[agent] ?? 0, 0)
             }
+            if !meetingNeedsReconcile { placeEveryoneAtHome() }
             // Une animation annulée ne doit pas bloquer l’ouverture du brief.
             if let id = model.bureauWebsiteRequest?.messageID {
                 completeWebsiteHandoffSoon(id)
@@ -900,17 +902,23 @@ final class OfficeDirector {
         let now = Date()
         let currentMeetingEnd = model.officeMeetingEnd.flatMap { $0 > now ? $0 : nil }
         if isVisible, let end = currentMeetingEnd {
-            let elapsed = max(0, min(300, Int(300 - end.timeIntervalSince(now))))
+            let elapsedSeconds = max(0, min(300, 300 - end.timeIntervalSince(now)))
+            let elapsed = Int(elapsedSeconds)
             updateMeetingBoard(elapsed: elapsed)
-            if meetingEnd != end {
+            if meetingEnd != end || meetingNeedsReconcile {
                 meetingEnd = end
+                meetingNeedsReconcile = false
                 meetingSpeaker = -1
-                gatherForMeeting()
+                gatherForMeeting(elapsed: elapsedSeconds)
             }
             let turn = elapsed / 8
             if turn != meetingSpeaker {
-                meetingSpeaker = turn
                 let agents = AgentType.allCases
+                if meetingSpeaker >= 0 {
+                    let previousSpeaker = actors[agents[meetingSpeaker % agents.count]]
+                    previousSpeaker?.childNode(withName: "speech", recursively: false)?.removeFromParentNode()
+                }
+                meetingSpeaker = turn
                 let lines = ["On fait le point ?", "Oui, je prends la suite.", "Parfait, on avance."]
                 if let actor = actors[agents[turn % agents.count]] {
                     label(lines[turn % lines.count], on: actor, name: "speech", height: 2.25)
@@ -920,11 +928,14 @@ final class OfficeDirector {
             return
         }
         updateMeetingBoard(elapsed: nil)
-        if meetingEnd != nil {
+        if meetingEnd != nil && currentMeetingEnd == nil {
+            let endedOffscreen = !isVisible || meetingNeedsReconcile
             meetingEnd = nil
+            meetingNeedsReconcile = false
             meetingSpeaker = -1
             stop()
-            returnEveryoneHome()
+            if endedOffscreen { placeEveryoneAtHome() }
+            else { returnEveryoneHome() }
         }
 
         // 1. Le message de l'utilisateur arrive chez Sarah.
@@ -1049,8 +1060,8 @@ final class OfficeDirector {
                     self.face(node, toward: target)
                 }
             })
-            steps.append(.wait(duration: 0.04))
-            let move = SCNAction.move(to: target, duration: 0.55)
+            steps.append(.wait(duration: walkTurnDuration))
+            let move = SCNAction.move(to: target, duration: walkMoveDuration)
             let waddle = SCNAction.sequence([
                 .rotateBy(x: 0, y: 0, z: 0.08, duration: 0.14),
                 .rotateBy(x: 0, y: 0, z: -0.16, duration: 0.27),
@@ -1104,20 +1115,64 @@ final class OfficeDirector {
         actor.runAction(.sequence(steps), forKey: "visit")
     }
 
-    private func gatherForMeeting() {
+    /// Reconstruit l'entrée à son instant courant, pas à l'instant de l'ouverture de Vision.
+    private func gatherForMeeting(elapsed: TimeInterval) {
         let others = AgentType.allCases.filter { $0 != .sarah }
+        let stepDuration = walkTurnDuration + walkMoveDuration
         for (index, agent) in others.enumerated() {
-            guard let actor = actors[agent] else { continue }
+            guard let actor = actors[agent], let home = homes[agent] else { continue }
             actor.removeAction(forKey: "visit")
             actor.childNode(withName: "speech", recursively: false)?.removeFromParentNode()
             let spread = -1.1 + 2.2 * Float(index) / Float(max(1, others.count - 1))
             let seat = SCNVector3(sin(spread) * 2.55, 0, sarahHome.z + 0.95 + cos(spread) * 1.9)
+            let path = pathIntoBubble(from: agent, to: seat)
+            let stagger = Double(index) * 0.35
+            let travelled = max(0, elapsed - stagger)
+            let completedSteps = Int(travelled / stepDuration)
+            actor.eulerAngles.z = 0
+            guard completedSteps < path.count else {
+                actor.position = seat
+                face(actor, toward: sarahHome)
+                continue
+            }
+
+            let from = completedSteps == 0 ? home : path[completedSteps - 1]
+            let to = path[completedSteps]
+            let stepTime = travelled - Double(completedSteps) * stepDuration
+            let fraction = Float(max(0, min(1, (stepTime - walkTurnDuration) / walkMoveDuration)))
+            actor.position = SCNVector3(from.x + (to.x - from.x) * fraction,
+                                        from.y + (to.y - from.y) * fraction,
+                                        from.z + (to.z - from.z) * fraction)
+            let hold = max(0, stagger - elapsed) + max(0, walkTurnDuration - stepTime)
+            var steps: [SCNAction] = []
+            if hold > 0 { steps.append(.wait(duration: hold)) }
+            steps.append(.run { [weak self] node in
+                DispatchQueue.main.async {
+                    guard let self, self.isVisible else { return }
+                    self.face(node, toward: to)
+                }
+            })
+            let remainingMove = walkMoveDuration * (1 - Double(fraction))
+            if remainingMove > 0 { steps.append(.move(to: to, duration: remainingMove)) }
+            let remainingPath = Array(path.dropFirst(completedSteps + 1))
+            if !remainingPath.isEmpty { steps.append(walk(along: remainingPath)) }
             let target = sarahHome
-            actor.runAction(.sequence([
-                .wait(duration: Double(index) * 0.35),
-                walk(along: pathIntoBubble(from: agent, to: seat)),
-                .run { [weak self] node in DispatchQueue.main.async { self?.face(node, toward: target) } }
-            ]), forKey: "visit")
+            steps.append(.run { [weak self] node in
+                DispatchQueue.main.async {
+                    guard let self, self.isVisible else { return }
+                    self.face(node, toward: target)
+                }
+            })
+            actor.runAction(.sequence(steps), forKey: "visit")
+        }
+    }
+
+    private func placeEveryoneAtHome() {
+        for (agent, actor) in actors {
+            actor.removeAction(forKey: "visit")
+            actor.childNode(withName: "speech", recursively: false)?.removeFromParentNode()
+            actor.position = homes[agent] ?? actor.position
+            actor.eulerAngles = SCNVector3(0, homeYaw[agent] ?? 0, 0)
         }
     }
 

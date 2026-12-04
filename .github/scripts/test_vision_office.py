@@ -29,8 +29,26 @@ class VisionOfficeTests(unittest.TestCase):
         self.assertIn("updateMeetingBoard(elapsed: elapsed)", update)
         self.assertIn("updateMeetingBoard(elapsed: nil)", update)
         self.assertIn("updateMeetingBoard(elapsed: nil)", hidden)
-        self.assertIn("meetingEnd = nil", hidden)
+        self.assertNotIn("meetingEnd = nil", hidden)
+        self.assertIn("meetingNeedsReconcile = meetingEnd != nil", hidden)
         self.assertIn("guard isVisible, clock == nil", OFFICE)
+
+    def test_returning_to_vision_uses_wall_time_not_a_new_entrance(self):
+        update = section(OFFICE, "func update() {", "private func shortText(")
+        entrance = section(OFFICE, "private func gatherForMeeting(", "private func placeEveryoneAtHome()")
+        self.assertIn("end.timeIntervalSince(now)", update)
+        self.assertIn("meetingEnd != end || meetingNeedsReconcile", update)
+        self.assertIn("gatherForMeeting(elapsed: elapsedSeconds)", update)
+        self.assertIn("guard completedSteps < path.count else", entrance)
+        self.assertIn("actor.position = seat", entrance)
+        self.assertIn("path.dropFirst(completedSteps + 1)", entrance)
+        self.assertIn("from.x + (to.x - from.x) * fraction", entrance)
+
+    def test_meeting_ended_offscreen_skips_the_return_animation(self):
+        update = section(OFFICE, "func update() {", "private func shortText(")
+        self.assertIn("meetingEnd != nil && currentMeetingEnd == nil", update)
+        self.assertIn("let endedOffscreen = !isVisible || meetingNeedsReconcile", update)
+        self.assertIn("if endedOffscreen { placeEveryoneAtHome() }", update)
 
     def test_each_agent_has_a_desktop_and_defined_limbs(self):
         self.assertIn("buildWorkstation(for: agent", OFFICE)
