@@ -14,8 +14,8 @@ jobs:
       - name: Attendre la compilation exacte et exiger sa réussite
         env:
           GH_TOKEN: ${{ github.token }}
-          VALIDATION_RUN: '47324552638'
-          VALIDATED_SHA: '725b4e1744ba84406f3967049a81f8c8ade7d6a0'
+          VALIDATION_RUN: '47331869505'
+          VALIDATED_SHA: 'd199f1713289b72af03501c9a806a99d45ab492f'
         run: |
           set -euo pipefail
           for attempt in $(seq 1 124); do
