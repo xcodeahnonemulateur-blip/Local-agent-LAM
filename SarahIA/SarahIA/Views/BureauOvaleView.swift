@@ -19,7 +19,7 @@ struct BureauOvaleView: UIViewRepresentable {
     @ObservedObject var viewModel: ChatViewModel
     /// Le bureau reste dans l'écran (préparé à l'ouverture de l'app) ; il ne s'anime que s'il est visible.
     var isVisible: Bool = true
-    var openAgentChat: () -> Void
+    var openAgentChat: (AgentType) -> Void
 
     func makeCoordinator() -> OfficeDirector { OfficeDirector(viewModel: viewModel) }
 
@@ -51,15 +51,26 @@ private final class OfficeViewport: SCNView {
 }
 
 /// Relais des gestes (UIKit a besoin d'un NSObject comme cible).
-private final class GestureBridge: NSObject {
+private final class GestureBridge: NSObject, UIGestureRecognizerDelegate {
     var onPan: ((UIPanGestureRecognizer) -> Void)?
     var onPinch: ((UIPinchGestureRecognizer) -> Void)?
     var onDoubleTap: (() -> Void)?
     @objc func pan(_ gesture: UIPanGestureRecognizer) { onPan?(gesture) }
     @objc func pinch(_ gesture: UIPinchGestureRecognizer) { onPinch?(gesture) }
-    var onOpenAgentChat: (() -> Bool)?
+    var onOpenAgentChat: ((AgentType) -> Bool)?
+    var desktopAt: ((CGPoint) -> AgentType?)?
     var onDesktopTap: ((UITapGestureRecognizer) -> Void)?
-    @objc func openAccessibleAgentChat() -> Bool { onOpenAgentChat?() ?? false }
+    @objc func openAccessibleAgentChat() -> Bool { onOpenAgentChat?(.sarah) ?? false }
+    @objc func openAccessibleEthelAgentChat() -> Bool { onOpenAgentChat?(.ethel) ?? false }
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard let view = gestureRecognizer.view else { return false }
+        let hitsDesktop = desktopAt?(touch.location(in: view)) != nil
+        switch gestureRecognizer.name {
+        case "agent-chat-desktop": return hitsDesktop
+        case "office-camera-reset": return !hitsDesktop
+        default: return true
+        }
+    }
     @objc func desktopTap(_ gesture: UITapGestureRecognizer) { onDesktopTap?(gesture) }
     @objc func doubleTap() { onDoubleTap?() }
 }
@@ -99,7 +110,7 @@ final class OfficeDirector {
     private let cameraTilt = SCNNode()
     private let cameraNode = SCNNode()
     private let gestures = GestureBridge()
-    var openAgentChat: (() -> Void)?
+    var openAgentChat: ((AgentType) -> Void)?
     private static let agentChatHitCategory = 1 << 8
     private let defaultYaw: Float = 0
     private let defaultPitch: Float = 0.73
@@ -196,33 +207,43 @@ final class OfficeDirector {
         // Double toucher : retour à la vue de départ.
         let reset = UITapGestureRecognizer(target: gestures, action: #selector(GestureBridge.doubleTap))
         reset.numberOfTapsRequired = 2
+        reset.name = "office-camera-reset"
+        reset.delegate = gestures
         view.addGestureRecognizer(reset)
 
         let desktopTap = UITapGestureRecognizer(target: gestures, action: #selector(GestureBridge.desktopTap(_:)))
-        desktopTap.require(toFail: reset)
+        // Les zones cliquables des deux gestes sont disjointes : ne pas attendre un éventuel deuxième tap.
+        desktopTap.name = "agent-chat-desktop"
+        desktopTap.delegate = gestures
         view.addGestureRecognizer(desktopTap)
         view.isAccessibilityElement = true
         view.accessibilityCustomActions = [
             UIAccessibilityCustomAction(name: "Ouvrir Agent Chat sur le Mac de Sarah",
-                                        target: gestures, selector: #selector(GestureBridge.openAccessibleAgentChat))
+                                        target: gestures, selector: #selector(GestureBridge.openAccessibleAgentChat)),
+            UIAccessibilityCustomAction(name: "Ouvrir Agent Chat sur le Mac d’Ethel",
+                                        target: gestures, selector: #selector(GestureBridge.openAccessibleEthelAgentChat))
         ]
-        gestures.onOpenAgentChat = { [weak self] in
+        gestures.onOpenAgentChat = { [weak self] owner in
             guard let self, self.isVisible, self.isBuilt, let open = self.openAgentChat else { return false }
-            open()
+            open(owner)
             return true
         }
-        gestures.onDesktopTap = { [weak self, weak view] recognizer in
-            guard recognizer.state == .ended, let view, let self else { return }
-            let point = recognizer.location(in: view)
-            let hits = view.hitTest(point, options: [
+        gestures.desktopAt = { [weak self, weak view] point in
+            guard let self, self.isVisible, let view else { return nil }
+            let hit = view.hitTest(point, options: [
                 .categoryBitMask: Self.agentChatHitCategory,
-                .backFaceCulling: true
-            ])
-            guard hits.contains(where: {
-                $0.node.name == "sarah.workstation.agentChatIcon" ||
-                    $0.node.name == "sarah.workstation.agentChatDesktop"
-            }) else { return }
-            _ = self.gestures.onOpenAgentChat?()
+                .backFaceCulling: true,
+                .searchMode: SCNHitTestSearchMode.closest.rawValue
+            ]).first
+            guard let name = hit?.node.name else { return nil }
+            if name.hasPrefix("sarah.workstation.agentChat") { return .sarah }
+            if name.hasPrefix("ethel.workstation.agentChat") { return .ethel }
+            return nil
+        }
+        gestures.onDesktopTap = { [weak self, weak view] recognizer in
+            guard recognizer.state == .ended, let view, let self,
+                  let owner = self.gestures.desktopAt?(recognizer.location(in: view)) else { return }
+            _ = self.gestures.onOpenAgentChat?(owner)
         }
 
         gestures.onPan = { [weak self] gesture in
@@ -448,7 +469,7 @@ final class OfficeDirector {
         monitor.name = "sarah.workstation.externalMonitor"
         monitor.eulerAngles.y = .pi - 0.16
         let desktopScreen = texturePlate(desktop, width: 1.16, height: 0.65, z: 0.030, parent: monitor)
-        installAgentChatIcon(on: desktopScreen, width: 1.16, height: 0.65)
+        installAgentChatIcon(on: desktopScreen, width: 1.16, height: 0.65, owner: .sarah)
 
         box(0.61, 0.034, 0.22, silver, at: SCNVector3(0, 0.961, 1.23), in: desk)
         addKeycaps(to: desk, y: 0.982, centerZ: 1.23, stepX: 0.051, stepZ: 0.045)
@@ -472,7 +493,7 @@ final class OfficeDirector {
                         at: SCNVector3(0, 0.225, 0), in: hinge)
         let display = texturePlate(desktop, width: 0.665, height: 0.40, z: -0.014, parent: lid)
         display.eulerAngles.y = .pi
-        installAgentChatIcon(on: display, width: 0.665, height: 0.40)
+        installAgentChatIcon(on: display, width: 0.665, height: 0.40, owner: .sarah)
         texturePlate(macBookMark(), width: 0.14, height: 0.14, z: 0.014, parent: lid)
 
         let chair = SCNNode()
@@ -537,10 +558,21 @@ final class OfficeDirector {
 
     /// La surface du véritable écran simulé est aussi une cible tactile agrandie.
     /// L'icône reste attachée au plan SceneKit, y compris pendant le zoom et la rotation.
-    private func installAgentChatIcon(on desktop: SCNNode, width: CGFloat, height: CGFloat) {
-        desktop.name = "sarah.workstation.agentChatDesktop"
+    private func installAgentChatIcon(on desktop: SCNNode, width: CGFloat, height: CGFloat, owner: AgentType) {
+        let prefix = owner == .ethel ? "ethel.workstation.agentChat" : "sarah.workstation.agentChat"
+        desktop.name = prefix + "Desktop"
         desktop.categoryBitMask |= Self.agentChatHitCategory
-        let image = UIGraphicsImageRenderer(size: CGSize(width: 156, height: 148)).image { _ in
+        let icon = texturePlate(agentChatIconImage, width: width * 0.21, height: height * 0.36, z: 0.002, parent: desktop)
+        icon.name = prefix + "Icon"
+        icon.categoryBitMask |= Self.agentChatHitCategory
+        icon.position.x = -Float(width) * 0.36
+        icon.position.y = Float(height) * 0.13
+        icon.renderingOrder = 2
+    }
+
+    /// Une seule texture rose, préparée avec les bureaux, jamais à l'ouverture du module.
+    private lazy var agentChatIconImage: UIImage = {
+        UIGraphicsImageRenderer(size: CGSize(width: 156, height: 148)).image { _ in
             let tile = CGRect(x: 24, y: 1, width: 108, height: 108)
             if let icon = UIImage(named: "AgentChatDesktopIcon") {
                 icon.draw(in: tile)
@@ -553,13 +585,7 @@ final class OfficeDirector {
             }
             drawScreenText("Agent Chat", x: 14, y: 111, size: 23, color: .white)
         }
-        let icon = texturePlate(image, width: width * 0.21, height: height * 0.36, z: 0.002, parent: desktop)
-        icon.name = "sarah.workstation.agentChatIcon"
-        icon.categoryBitMask |= Self.agentChatHitCategory
-        icon.position.x = -Float(width) * 0.36
-        icon.position.y = Float(height) * 0.13
-        icon.renderingOrder = 2
-    }
+    }()
 
     /// Texture de bureau inspirée de macOS, pas un système simulé.
     private func makeDesktopScreen(for agent: AgentType) -> UIImage {
@@ -785,7 +811,10 @@ final class OfficeDirector {
         let monitor = shape(SCNBox(width: 1.06, height: 0.61, length: 0.06, chamferRadius: 0.028),
                             isRaphael ? silver : ink, at: SCNVector3(0.07, 1.24, 1.08), in: station)
         monitor.eulerAngles.y = .pi
-        texturePlate(makeDesktopScreen(for: agent), width: 1.00, height: 0.563, z: 0.032, parent: monitor)
+        let screen = texturePlate(makeDesktopScreen(for: agent), width: 1.00, height: 0.563, z: 0.032, parent: monitor)
+        if agent == .ethel {
+            installAgentChatIcon(on: screen, width: 1.00, height: 0.563, owner: .ethel)
+        }
         if isRaphael {
             monitor.name = "raphael.workstation.mac"
             let backLogo = texturePlate(macBookMark(), width: 0.18, height: 0.18, z: -0.032, parent: monitor)

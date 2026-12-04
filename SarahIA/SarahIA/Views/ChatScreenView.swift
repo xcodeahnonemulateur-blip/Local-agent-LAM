@@ -16,6 +16,7 @@ public struct ChatScreenView: View {
     @Binding var isShowingSettings: Bool
 
     @State private var isShowingAgentChat = false
+    @State private var agentChatDesktop: AgentType = .sarah
     @State private var isShowingActionSheet = false
     @State private var isShowingLiveTranslation = false
     @State private var isShowingPhotoPicker = false
@@ -109,8 +110,9 @@ public struct ChatScreenView: View {
             // Le bureau est toujours présent (préparé dès l'ouverture de l'app) : le bouton Vision
             // l'affiche instantanément. Il occupe tout l'écran, y compris sous les boutons du haut
             // et sous la barre de saisie, qui sont posés par-dessus.
-            BureauOvaleView(viewModel: viewModel, isVisible: viewModel.isShowingBureau) {
-                guard !isShowingLiveTranslation else { return }
+            BureauOvaleView(viewModel: viewModel, isVisible: viewModel.isShowingBureau) { owner in
+                guard !isShowingLiveTranslation, !isShowingAgentChat else { return }
+                agentChatDesktop = owner
                 keyboard.dismiss()
                 isShowingAgentChat = true
             }
@@ -206,7 +208,8 @@ public struct ChatScreenView: View {
             VAICodingStudioView(viewModel: viewModel)
         }
         .sheet(isPresented: $isShowingAgentChat) {
-            BureauAgentChatView(viewModel: viewModel)
+            BureauAgentChatView(viewModel: viewModel, store: viewModel.bureauAgentChatStore,
+                                desktop: agentChatDesktop)
         }
         .fullScreenCover(isPresented: $isShowingLiveTranslation) {
             LiveTranslationView()
@@ -224,6 +227,7 @@ public struct ChatScreenView: View {
             viewModel.enterOfficeVisit()
         }
         .onAppear {
+            viewModel.bureauAgentChatStore.prepareIfNeeded()
             viewModel.enterOfficeVisit()
             if LiveTranslationSession.shared.isActive && LiveTranslationSession.shared.microphoneSource == .watch && !isShowingLiveTranslation {
                 presentContinuousTranslation()
@@ -1868,20 +1872,86 @@ private struct SarahCameraPicker: UIViewControllerRepresentable {
 
 
 // MARK: - Native desktop Agent Chat
+/// One store lives with the shared ChatViewModel, not with a launcher or a sheet.
 @MainActor
-private struct BureauAgentChatView: View {
-    private struct Entry: Identifiable, Codable {
+final class BureauAgentChatStore: ObservableObject {
+    struct Entry: Identifiable, Codable, Sendable {
         var id = UUID()
         let speaker: String
         let text: String
         let fromUser: Bool
     }
 
-    private struct StoredThreads: Codable {
+    private struct StoredThreads: Codable, Sendable {
         var drafts: [String: String] = [:]
         var histories: [String: [Entry]] = [:]
     }
 
+    private static let key = "sarah.bureau.agent-chat.local.v1"
+    private let io = DispatchQueue(label: "sarah.bureau.agent-chat.persistence", qos: .utility)
+    @Published private var threads = StoredThreads()
+    @Published private(set) var isReady = false
+    @Published private(set) var pending = Set<String>()
+    private var isLoading = false
+    private var pendingSave: Task<Void, Never>?
+
+    func prepareIfNeeded() {
+        guard !isLoading, !isReady else { return }
+        isLoading = true
+        let key = Self.key
+        io.async { [weak self] in
+            let raw = UserDefaults.standard.string(forKey: key) ?? ""
+            let loaded = (try? JSONDecoder().decode(StoredThreads.self, from: Data(raw.utf8))) ?? StoredThreads()
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.threads = loaded
+                self.isReady = true
+                self.isLoading = false
+            }
+        }
+    }
+
+    func draft(in thread: String) -> String { threads.drafts[thread, default: ""] }
+    func entries(in thread: String) -> [Entry] { threads.histories[thread, default: []] }
+
+    func setDraft(_ draft: String, in thread: String) {
+        guard isReady else { return }
+        threads.drafts[thread] = String(draft.prefix(2_000))
+        deferSave()
+    }
+
+    func append(_ entry: Entry, to thread: String) {
+        guard isReady else { return }
+        threads.histories[thread] = Array((entries(in: thread) + [entry]).suffix(60))
+        deferSave()
+    }
+
+    func setPending(_ active: Bool, in thread: String) {
+        if active { pending.insert(thread) } else { pending.remove(thread) }
+    }
+
+    private func deferSave() {
+        pendingSave?.cancel()
+        pendingSave = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 160_000_000)
+            guard !Task.isCancelled else { return }
+            self?.flush()
+        }
+    }
+
+    func flush() {
+        guard isReady else { return }
+        let snapshot = threads
+        let key = Self.key
+        io.async {
+            guard let data = try? JSONEncoder().encode(snapshot) else { return }
+            UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: key)
+        }
+    }
+}
+
+@MainActor
+private struct BureauAgentChatView: View {
     private enum Preview: String {
         case audio = "Audio simulé"
         case video = "Portrait animé · Simulation vidéo"
@@ -1890,21 +1960,22 @@ private struct BureauAgentChatView: View {
     @ObservedObject var viewModel: ChatViewModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage("sarah.bureau.agent-chat.local.v1") private var storedJSON = ""
-    @State private var threads = StoredThreads()
-    @State private var selected: AgentType = .sarah
-    @State private var pending = Set<String>()
+    @ObservedObject var store: BureauAgentChatStore
+    @State private var selected: AgentType
     @State private var preview: Preview?
     @State private var previewPulse = false
     @State private var viewIsOpen = false
 
+    init(viewModel: ChatViewModel, store: BureauAgentChatStore, desktop: AgentType) {
+        self.viewModel = viewModel
+        self.store = store
+        _selected = State(initialValue: desktop)
+    }
+
     private var threadID: String { selected.rawValue }
-    private var entries: [Entry] { threads.histories[threadID, default: []] }
+    private var entries: [BureauAgentChatStore.Entry] { store.entries(in: threadID) }
     private var draft: Binding<String> {
-        Binding(get: { threads.drafts[threadID, default: ""] }, set: {
-            threads.drafts[threadID] = String($0.prefix(2_000))
-            persist()
-        })
+        Binding(get: { store.draft(in: threadID) }, set: { store.setDraft($0, in: threadID) })
     }
 
     var body: some View {
@@ -1913,9 +1984,13 @@ private struct BureauAgentChatView: View {
                 agentStrip
                 Divider()
                 if let preview { previewPane(preview) }
-                conversation
+                if store.isReady {
+                    conversation
+                } else {
+                    ProgressView("Ouverture des conversations…").frame(maxHeight: .infinity)
+                }
                 Divider()
-                composer
+                composer.disabled(!store.isReady)
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1938,14 +2013,12 @@ private struct BureauAgentChatView: View {
         .navigationViewStyle(.stack)
         .onAppear {
             viewIsOpen = true
-            if !storedJSON.isEmpty,
-               let value = try? JSONDecoder().decode(StoredThreads.self, from: Data(storedJSON.utf8)) {
-                threads = value
-            }
+            store.prepareIfNeeded()
         }
         .onDisappear {
             viewIsOpen = false
             preview = nil
+            store.flush()
         }
         .accessibilityIdentifier("sarah.vision.agentChat.native")
     }
@@ -2012,7 +2085,7 @@ private struct BureauAgentChatView: View {
                     ForEach(entries) { message in
                         messageBubble(message)
                     }
-                    if pending.contains(threadID) {
+                    if store.pending.contains(threadID) {
                         ProgressView("Réponse locale en cours…")
                             .font(.footnote)
                     }
@@ -2025,7 +2098,7 @@ private struct BureauAgentChatView: View {
         }
     }
 
-    private func messageBubble(_ message: Entry) -> some View {
+    private func messageBubble(_ message: BureauAgentChatStore.Entry) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(message.speaker).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             Text(message.text).textSelection(.enabled)
@@ -2058,7 +2131,7 @@ private struct BureauAgentChatView: View {
                     .buttonStyle(.borderedProminent)
                     .accessibilityLabel("Envoyer le message")
                     .disabled(draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                              pending.contains(threadID))
+                              store.pending.contains(threadID))
             }
         }
         .padding(12)
@@ -2090,7 +2163,7 @@ private struct BureauAgentChatView: View {
     private func showPreview(_ mode: Preview) {
         if let event = viewModel.officeEvent(for: selected), !event.remotelyAvailable {
             preview = nil
-            append(Entry(speaker: "Sarah", text: selected.displayName + " n’est pas joignable aujourd’hui.",
+            store.append(.init(speaker: "Sarah", text: selected.displayName + " n’est pas joignable aujourd’hui.",
                          fromUser: false), to: threadID)
             return
         }
@@ -2108,23 +2181,23 @@ private struct BureauAgentChatView: View {
     private func sendDraft() {
         let text = draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let thread = threadID
-        guard !text.isEmpty, !pending.contains(thread) else { return }
+        guard !text.isEmpty, !store.pending.contains(thread) else { return }
         let relayed = selected == .sarah ? BureauAgentCallCommand.relayedWord(text) : nil
         let recipient: AgentType = relayed == nil ? selected : .yohan
-        let previous = threads.histories[thread, default: []].suffix(6)
+        let previous = store.entries(in: thread).suffix(6)
             .map { $0.speaker + ": " + String($0.text.prefix(450)) }.joined(separator: "\n")
         // L’icône audio n’ouvre jamais le micro. La synthèse n’est possible que dans
         // une conversation vocale déjà ouverte explicitement et restée active.
         let token = preview == .audio ? viewModel.bureauAgentChatVoiceToken() : nil
         draft.wrappedValue = ""
-        append(Entry(speaker: "Toi", text: text, fromUser: true), to: thread)
+        store.append(.init(speaker: "Toi", text: text, fromUser: true), to: thread)
 
         if let event = viewModel.officeEvent(for: recipient), !event.remotelyAvailable {
-            append(Entry(speaker: "Sarah", text: recipient.displayName + " n’est pas joignable aujourd’hui.",
+            store.append(.init(speaker: "Sarah", text: recipient.displayName + " n’est pas joignable aujourd’hui.",
                          fromUser: false), to: thread)
             return
         }
-        pending.insert(thread)
+        store.setPending(true, in: thread)
         Task { @MainActor in
             let output: String
             let spoken: String
@@ -2137,24 +2210,14 @@ private struct BureauAgentChatView: View {
                 output = await BureauAgentChatLocal.reply(to: text, as: recipient, history: previous)
                 spoken = output
             }
-            guard viewIsOpen else { return }
-            append(Entry(speaker: recipient.displayName, text: String(output.prefix(4_000)), fromUser: false), to: thread)
-            pending.remove(thread)
-            if thread == threadID, preview == .audio {
+            store.append(.init(speaker: recipient.displayName, text: String(output.prefix(4_000)), fromUser: false), to: thread)
+            store.setPending(false, in: thread)
+            if viewIsOpen, thread == threadID, preview == .audio {
                 viewModel.speakBureauAgentChatReply(spoken, as: recipient, token: token)
             }
         }
     }
 
-    private func append(_ entry: Entry, to thread: String) {
-        threads.histories[thread] = Array((threads.histories[thread, default: []] + [entry]).suffix(60))
-        persist()
-    }
-
-    private func persist() {
-        guard let data = try? JSONEncoder().encode(threads) else { return }
-        storedJSON = String(decoding: data, as: UTF8.self)
-    }
 }
 
 private enum AgentChatColors {

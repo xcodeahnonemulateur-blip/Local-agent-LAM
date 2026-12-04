@@ -193,6 +193,7 @@ public final class ChatViewModel: ObservableObject {
     
     // MARK: - Navigation, Studio VAI Coding & Voice Orb
     @Published var isShowingBureau = false
+    let bureauAgentChatStore = BureauAgentChatStore()
     @Published public var isDrawerOpen: Bool = false
     @Published public var drawerProgress: CGFloat = 0.0
     @Published public var searchQuery: String = ""
