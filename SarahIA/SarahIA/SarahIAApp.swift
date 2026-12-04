@@ -81,6 +81,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
         let info = notification.request.content.userInfo
+        if info["watchTranslation"] as? Bool == true {
+            // Foreground Watch retries can now negotiate directly; no redundant banner/auto-start.
+            completionHandler([])
+            return
+        }
         if info["sarahIsraelInfo"] as? Bool == true,
            !UserDefaults.standard.bool(forKey: "sarahIsraelAlertsEnabled") {
             completionHandler([])
@@ -101,6 +106,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     ) {
         NotificationService.shared.clearBadge()
         let info = response.notification.request.content.userInfo
+        if info["watchTranslation"] as? Bool == true,
+           response.actionIdentifier != UNNotificationDefaultActionIdentifier {
+            completionHandler()
+            return
+        }
         DispatchQueue.main.async {
             if !YoanAlertPresenter.shared.receive(info, opened: true) {
                 SarahWatchBridge.shared.resumeTranslationFromNotification(info)
@@ -178,8 +188,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
         if let response = connectionOptions.notificationResponse {
             let info = response.notification.request.content.userInfo
-            if !YoanAlertPresenter.shared.receive(info, opened: true) {
-                SarahWatchBridge.shared.resumeTranslationFromNotification(info)
+            if info["watchTranslation"] as? Bool == true {
+                if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+                    SarahWatchBridge.shared.resumeTranslationFromNotification(info)
+                }
+            } else {
+                _ = YoanAlertPresenter.shared.receive(info, opened: true)
             }
         }
     }
