@@ -62,7 +62,7 @@ public struct SettingsView: View {
                                 destination: LAMDesktopPairingScreen(),
                                 icon: "desktopcomputer",
                                 tint: .blue,
-                                title: "Connexion ordinateur",
+                                title: "Connexion Desktop",
                                 detail: "Scanner Orbit et jumelage local"
                             )
 
@@ -2320,6 +2320,8 @@ private struct SarahIsraelAlertSettingsView: View {
                 Text(relay.status).font(.footnote)
                 Text("Nécessite un serveur personnel configuré et une application signée avec la capacité Push Notifications. Ne partage jamais la clé APNs.")
                     .font(.footnote).foregroundStyle(.secondary)
+                Text("Sans relais testé, le test local ne prouve pas la réception d’une alerte réelle quand l’app est fermée.")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
             Section("Sécurité") {
                 Text("Sarah n’est pas un système officiel d’alerte. Les informations peuvent être retardées ou manquantes. Pour ta sécurité, utilise les alertes officielles et suis les instructions du Pikoud HaOref.")
@@ -2345,7 +2347,7 @@ private struct LAMPendingSyncAdapter: SarayaSyncAdapter {
 private struct LAMDesktopPairingScreen: View {
     @StateObject private var model = SarayaConnectionModel(adapter: LAMPendingSyncAdapter())
     var body: some View {
-        SarayaConnectionSettingsView(model: model)
+        SarayaConnectionSettingsView(model: model, openScannerOnArrival: true)
             .tint(.blue)
             .onDisappear { model.stop() }
     }

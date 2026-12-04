@@ -101,6 +101,7 @@ public final class RedAlertService: NSObject {
             }.resume()
         }
     }
+    @MainActor
     private func finish(_ result: Result<[AlertItem], Error>) {
         inFlight = false
         switch result {
@@ -126,6 +127,10 @@ public final class RedAlertService: NSObject {
                     content.userInfo = ["sarahIsraelInfo": true, "source": "oref.org.il", "alertID": alert.id,
                                         "areas": alert.cities, "alertTitle": alert.title, "instructions": alert.description,
                                         "receivedAt": alert.timestamp.timeIntervalSince1970, "alertType": "information"]
+                    // Le plein écran au premier plan ne dépend pas de l’autorisation des bannières iOS.
+                    if UIApplication.shared.applicationState == .active {
+                        YoanAlertPresenter.shared.receive(content.userInfo, opened: false)
+                    }
                     UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "oref-" + alert.id, content: content, trigger: nil))
                 }
             }

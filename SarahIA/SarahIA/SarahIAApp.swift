@@ -81,6 +81,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
         let info = notification.request.content.userInfo
+        if info["sarahIsraelInfo"] as? Bool == true,
+           !UserDefaults.standard.bool(forKey: "sarahIsraelAlertsEnabled") {
+            completionHandler([])
+            return
+        }
         DispatchQueue.main.async { YoanAlertPresenter.shared.receive(info, opened: false) }
         if #available(iOS 14.0, *) {
             completionHandler([.banner, .sound, .badge])
@@ -401,7 +406,7 @@ final class YoanAlertPresenter: ObservableObject {
             if event?.id == id { presentIfNeeded(); return true }
             event = YoanDisplayEvent(id: id, cities: [YoanWords.pick("Netanya", "Netanya", "נתניה")],
                 title: "", instructions: "", type: "test", source: "simulation",
-                received: Date(timeIntervalSince1970: stamp), isTest: true, isLocal: true)
+                received: Date(), isTest: true, isLocal: true)
             presentIfNeeded()
             return true
         }
@@ -419,6 +424,9 @@ final class YoanAlertPresenter: ObservableObject {
         let zone = UserDefaults.standard.string(forKey: "yoanSelectedZone")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let local = !zone.isEmpty && cities.contains(zone) // exact official zone, no unsafe fuzzy matching
         let key = zone
+        // Une info générale ne doit pas recouvrir une alerte locale en cours.
+        if type == "newsFlash", let current = event, current.isLocal, !current.isTest,
+           !current.isEnded, current.type != "newsFlash" { return true }
         if type == "endAlert" {
             guard local, source == "Pikoud HaOref via Siren",
                   let started = lastLocalActive[key], date >= started,
@@ -440,13 +448,18 @@ final class YoanAlertPresenter: ObservableObject {
         return true
     }
     func presentIfNeeded() {
-        guard event != nil, host == nil, UIApplication.shared.applicationState == .active else { return }
+        guard let event, host == nil, UIApplication.shared.applicationState == .active else { return }
+        if !event.isTest, Date().timeIntervalSince(event.received) > 180 {
+            self.event = nil
+            return
+        }
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
             .first(where: { $0.activationState == .foregroundActive }),
               let root = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController else { return }
         var top = root
         while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
-        guard !top.isBeingDismissed, !top.isBeingPresented else {
+        guard !top.isBeingDismissed, !top.isBeingPresented,
+              top.presentedViewController?.isBeingDismissed != true else {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.presentIfNeeded() }; return
         }
         let controller = UIHostingController(rootView: YoanSafetyScreen(presenter: self))
@@ -483,7 +496,10 @@ private struct YoanSafetyScreen: View {
                                     .font(.caption.bold()).padding(8).background(.white.opacity(0.2), in: Capsule())
                             }
                             Text(event.cities.joined(separator: " · ")).font(.system(size: 37, weight: .black)).multilineTextAlignment(.center).lineLimit(4).minimumScaleFactor(0.6)
-                            Text(ended ? YoanWords.pick("FIN CONFIRMÉE", "END CONFIRMED", "סיום האירוע") : waiting ? YoanWords.pick("ATTENTE DES CONSIGNES", "AWAIT INSTRUCTIONS", "המתינו להנחיות") : warning ? YoanWords.pick("ALERTE", "ALERT", "התרעה") : YoanWords.pick("INFORMATION ISRAËL", "ISRAEL INFORMATION", "מידע מישראל"))
+                            let endLabel = event.isTest
+                                ? YoanWords.pick("FIN DE SIMULATION", "END OF EXERCISE", "סיום התרגיל")
+                                : YoanWords.pick("FIN SIGNALÉE", "END REPORTED", "דיווח על סיום האירוע")
+                            Text(ended ? endLabel : waiting ? YoanWords.pick("ATTENTE DES CONSIGNES", "AWAIT INSTRUCTIONS", "המתינו להנחיות") : warning ? YoanWords.pick("ALERTE", "ALERT", "התרעה") : YoanWords.pick("INFORMATION ISRAËL", "ISRAEL INFORMATION", "מידע מישראל"))
                                 .font(.title2.bold()).padding(10).background(.white.opacity(0.2), in: RoundedRectangle(cornerRadius: 16))
                             if ended {
                                 YoanReassuringFace().frame(width: 228, height: 228).accessibilityLabel(YoanWords.pick("Visage souriant", "Smiling face", "פנים מחייכות"))

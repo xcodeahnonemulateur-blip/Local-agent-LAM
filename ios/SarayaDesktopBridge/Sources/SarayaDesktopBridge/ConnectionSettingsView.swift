@@ -1,13 +1,16 @@
 import SwiftUI
 import UIKit
 
-/// Present inside Settings > Connexion ordinateur in the host iOS app.
+/// Present inside Settings > Connexion Desktop in the host iOS app.
 public struct SarayaConnectionSettingsView: View {
     @ObservedObject private var model: SarayaConnectionModel
-    @State private var scanner = false
+    @State private var scanner: Bool
     @State private var pastedInvitation = ""
 
-    public init(model: SarayaConnectionModel) { self.model = model }
+    public init(model: SarayaConnectionModel, openScannerOnArrival: Bool = false) {
+        self.model = model
+        self._scanner = State(initialValue: openScannerOnArrival)
+    }
 
     public var body: some View {
         List {
@@ -66,7 +69,7 @@ public struct SarayaConnectionSettingsView: View {
             } header: { Text("Ordinateurs approuvés") }
               footer: { Text("La découverte est automatique lorsque l’app reste ouverte. Aucune conversation n’est transférée sans votre confirmation. Pour révoquer entièrement une association, supprimez aussi l’iPhone dans Saraya Desktop.") }
         }
-        .navigationTitle("Connexion ordinateur")
+        .navigationTitle("Connexion Desktop")
         .task { model.start() }
         .sheet(isPresented: $scanner) {
             NavigationStack {

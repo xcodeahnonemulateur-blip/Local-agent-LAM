@@ -47,6 +47,7 @@ public final class WhisperSpeechRecognizer: NSObject {
     private let whisper = WhisperService.shared
     private var preserveActiveSpeech = false
     private var suppressNextExternalFinalCallback = false
+    private var startRequestGeneration: UInt64 = 0
 
     #if canImport(Combine)
     private var cancellables = Set<AnyCancellable>()
@@ -168,6 +169,8 @@ public final class WhisperSpeechRecognizer: NSObject {
     /// keeps Sarah's TTS playing so microphone voice activity can barge in instantly.
     public func startListening(autoFinalizeOnSilence: Bool = true, preserveActiveSpeech: Bool = false) {
         guard !isListening, !whisper.isTranscribing else { return }
+        startRequestGeneration &+= 1
+        let request = startRequestGeneration
         self.preserveActiveSpeech = preserveActiveSpeech
         self.suppressNextExternalFinalCallback = false
 
@@ -181,7 +184,7 @@ public final class WhisperSpeechRecognizer: NSObject {
         let permission = AVAudioSession.sharedInstance().recordPermission
         if permission == .undetermined {
             requestAuthorization { [weak self] granted in
-                guard let self else { return }
+                guard let self, self.startRequestGeneration == request else { return }
                 guard granted else {
                     self.state = .error("Autorisation microphone refusée")
                     return
@@ -213,6 +216,7 @@ public final class WhisperSpeechRecognizer: NSObject {
     }
 
     public func stopListening() {
+        startRequestGeneration &+= 1
         suppressNextExternalFinalCallback = false
         whisper.stopRecordingWithoutTranscription()
         if isListening {
@@ -232,6 +236,7 @@ public final class WhisperSpeechRecognizer: NSObject {
     /// dictating into the composer never auto-sends a chat message after voice mode
     /// has previously been used.
     public func stopListeningAndTranscribe(completion: @escaping (String?) -> Void) {
+        startRequestGeneration &+= 1
         suppressNextExternalFinalCallback = true
         state = .processing
         whisper.stopRecordingAndTranscribe { [weak self] text in

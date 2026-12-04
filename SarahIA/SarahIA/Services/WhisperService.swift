@@ -40,6 +40,7 @@ public final class WhisperService: ObservableObject {
     // Whisper can take a moment to initialise on a real iPhone. Never block the
     // main thread: remember the user's intent and start capture as soon as ready.
     private var wantsRecordingAfterModelLoad = false
+    private var startRequestGeneration: UInt64 = 0
     private var pendingAutoFinalizeOnSilence = true
 
     private let targetSampleRate: Double = 16_000
@@ -84,10 +85,12 @@ public final class WhisperService: ObservableObject {
 
     public func startRecording(autoFinalizeOnSilence: Bool = true) {
         guard !isRecording, !isTranscribing else { return }
+        startRequestGeneration &+= 1
+        let request = startRequestGeneration
 
         guard AVAudioSession.sharedInstance().recordPermission == .granted else {
             requestAuthorization { [weak self] granted in
-                guard let self else { return }
+                guard let self, self.startRequestGeneration == request else { return }
                 if granted {
                     self.startRecording(autoFinalizeOnSilence: autoFinalizeOnSilence)
                 } else {
@@ -219,6 +222,7 @@ public final class WhisperService: ObservableObject {
     }
 
     public func stopRecordingAndTranscribe(completion: ((String?) -> Void)? = nil) {
+        startRequestGeneration &+= 1
         wantsRecordingAfterModelLoad = false
         let snapshot = stopCaptureAndTakeSamples()
         guard !snapshot.isEmpty else {
@@ -229,6 +233,7 @@ public final class WhisperService: ObservableObject {
     }
 
     public func stopRecordingWithoutTranscription() {
+        startRequestGeneration &+= 1
         wantsRecordingAfterModelLoad = false
         _ = stopCaptureAndTakeSamples()
     }
