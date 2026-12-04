@@ -16,20 +16,10 @@ on:
         type: choice
         options: ['no', 'yes']
         default: 'no'
-  push:
-    branches: [main, work/sarah-final-ui-audit-20261019, 'codex/**']
-    paths:
-      - 'SarahIA/**'
-      - '.github/workflows/ios-build.yml'
-  pull_request:
-    branches: [main]
-    paths:
-      - 'SarahIA/**'
-      - '.github/workflows/ios-build.yml'
 
 jobs:
   build:
-    if: github.event_name == 'push' || github.event_name == 'pull_request' || inputs.confirm_release == 'yes'
+    if: inputs.confirm_release == 'yes'
     runs-on: macos-latest  # xcode-27 ne trouve plus de Mac depuis le build #12
     timeout-minutes: 90
     permissions:
