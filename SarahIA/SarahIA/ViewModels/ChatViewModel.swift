@@ -696,8 +696,9 @@ public final class ChatViewModel: ObservableObject {
         }
 
         WhisperSpeechRecognizer.shared.onFinalTranscription = { [weak self] finalTranscription in
-            // Un résultat Whisper retardé ne doit pas rouvrir le chat pendant Live Translate.
-            guard let self = self, self.isContinuousConversationActive else { return }
+            // Ignorer un résultat retardé après l’arrêt ou la mise en sourdine du micro.
+            guard let self = self, self.isContinuousConversationActive,
+                  !self.isVoiceMicrophoneMuted else { return }
             let cleaned = finalTranscription.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !cleaned.isEmpty else {
                 // Whisper peut rendre une transcription vide sur une pause ou
@@ -713,7 +714,7 @@ public final class ChatViewModel: ObservableObject {
                 self.voiceManager.stop()
                 self.isSpeaking = false
             }
-            self.sendMessage(cleaned)
+            self.sendMessage(cleaned, isSpokenInput: true)
         }
         
         voiceManager.onSpeechStarted = { [weak self] in
@@ -956,6 +957,10 @@ public final class ChatViewModel: ObservableObject {
     // MARK: - Envoi de Message & Orchestration Multi-Agents
     
     public func sendMessage(_ explicitText: String? = nil) {
+        sendMessage(explicitText, isSpokenInput: false)
+    }
+
+    private func sendMessage(_ explicitText: String?, isSpokenInput: Bool) {
         let text = (explicitText ?? inputText).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         
@@ -976,7 +981,9 @@ public final class ChatViewModel: ObservableObject {
         ]
         let contextualHelp = isContinuousConversationActive &&
             confusionPhrases.contains(spontaneousPhrase)
-        if LiveTranslationCommand.isActivationRequest(text) || contextualHelp {
+        let spokenActivation = isSpokenInput && isContinuousConversationActive &&
+            LiveTranslationCommand.isSpokenFrenchActivationRequest(text)
+        if LiveTranslationCommand.isActivationRequest(text) || spokenActivation || contextualHelp {
             bureauAgentCall = nil
             // Une commande "Translate Live" ouvre par défaut l'écoute HE → FR.
             // Le sélecteur de langues reste modifiable dans l'écran plein format.
@@ -1421,3 +1428,4 @@ extension ChatViewModel {
         storageService.saveMemory(trigger: trigger, response: response)
     }
 }
+

@@ -42,7 +42,7 @@ public final class SpeechManager: NSObject, AVSpeechSynthesizerDelegate {
 
     public func speak(
         text: String,
-        pitch: Float = 1.0,
+        pitch _: Float = 1.0,
         rate: Float = AVSpeechUtteranceDefaultSpeechRate
     ) {
         stopSpeaking(notifyInterruption: false)
@@ -55,7 +55,6 @@ public final class SpeechManager: NSObject, AVSpeechSynthesizerDelegate {
 
         let utterance = MultiAgentVoiceManager.shared.makeUtterance(text: cleaned)
         utterance.voice = MultiAgentVoiceManager.shared.getVoice(for: .sarah)
-        utterance.pitchMultiplier = pitch
         utterance.rate = rate
         utterance.volume = 1.0
 

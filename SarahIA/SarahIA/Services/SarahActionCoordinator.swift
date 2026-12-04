@@ -30,6 +30,30 @@ public enum LiveTranslationCommand {
             .joined(separator: " ")
     }
 
+    /// Invocations naturelles prononcées dans une session vocale déjà ouverte.
+    /// Ne pas chercher ces expressions au milieu d’une phrase : on pourrait
+    /// capturer un exemple, une citation ou une demande de traduire un texte.
+    public static func isSpokenFrenchActivationRequest(_ text: String) -> Bool {
+        var request = normalize(text)
+        if request.hasPrefix("sarah ") {
+            request = String(request.dropFirst("sarah ".count))
+        }
+        let courtesy = [" s il te plait", " s il vous plait", " stp", " merci"]
+        if let suffix = courtesy.first(where: { request.hasSuffix($0) }) {
+            request = String(request.dropLast(suffix.count))
+        }
+
+        let requests = [
+            "traduis en francais", "traduit en francais", "traduire en francais",
+            "je veux traduire en francais", "je voudrais traduire en francais",
+            "j aimerais traduire en francais", "peux tu traduire en francais",
+            "tu peux traduire en francais", "est ce que tu peux traduire en francais",
+            "je veux que tu traduises en francais",
+            "je veux traduire l hebreu en francais", "je veux traduire de l hebreu en francais"
+        ]
+        return requests.contains(request)
+    }
+
     public static func isActivationRequest(_ text: String) -> Bool {
         let normalized = normalize(text)
         guard !normalized.isEmpty else { return false }

@@ -29,6 +29,20 @@ test_cases = {
     "これは日本語です": False,
 }
 assert len(test_cases) == 13
+spoken_test_cases = {
+    "Je veux traduire en français.": True,
+    "Sarah, je veux traduire en français, s’il te plaît.": True,
+    "Est-ce que tu peux traduire en français ?": True,
+    "Je veux traduire de l’hébreu en français.": True,
+    "JE VOUDRAIS TRADUIRE EN FRANCAIS !": True,
+    "Traduis en français, merci.": True,
+    "Je veux que tu traduises en français.": True,
+    "Je ne veux pas traduire en français.": False,
+    "Que veut dire « je veux traduire en français » ?": False,
+    "Je veux traduire en français ce texte : bonjour.": False,
+    "Traduis bonjour en français.": False,
+    "Je veux traduire en anglais.": False,
+}
 with tempfile.TemporaryDirectory() as tmp:
     swift_file = Path(tmp) / "live_regression.swift"
     body = "import Foundation\n" + swift_enum + "\n"
@@ -36,12 +50,19 @@ with tempfile.TemporaryDirectory() as tmp:
     import json
     for phrase, expected in test_cases.items():
         body += f"precondition(LiveTranslationCommand.isActivationRequest({json.dumps(phrase, ensure_ascii=False)}) == {str(expected).lower()})\n"
-    body += 'print("13/13 cas de commande validés")\n'
+    for phrase, expected in spoken_test_cases.items():
+        literal = json.dumps(phrase, ensure_ascii=False)
+        body += f"precondition(LiveTranslationCommand.isSpokenFrenchActivationRequest({literal}) == {str(expected).lower()})\n"
+    body += f'print("{len(test_cases) + len(spoken_test_cases)} cas de commande validés")\n'
     swift_file.write_text(body)
     subprocess.run(["swift", str(swift_file)], check=True)
 
 vm = (ROOT / "SarahIA" / "SarahIA" / "ViewModels" / "ChatViewModel.swift").read_text()
 assert vm.index("LiveTranslationCommand.isActivationRequest(text)") < vm.index("multiAgentCoordinator.routeAndProcess(query: text")
+assert "self.sendMessage(cleaned, isSpokenInput: true)" in vm
+assert "sendMessage(explicitText, isSpokenInput: false)" in vm
+assert "isSpokenInput && isContinuousConversationActive &&" in vm
+assert vm.index("stopVoiceConversation()", vm.index("let spokenActivation")) < vm.index("dispatch(.openLiveTranslation)", vm.index("let spokenActivation"))
 assert 'LiveLanguagePair(sourceLanguage: "he", targetLanguage: "fr", isVoiceEnabled: true)' in vm
 
 lexicon = (services / "YohanLexiconEngine.swift").read_text()
