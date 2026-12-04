@@ -76,6 +76,7 @@ final class OfficeDirector {
     private var displayedAgentCall: UUID?
     private var displayedAgentCallStage: ChatViewModel.BureauAgentCall.Stage?
     private var displayedAgentCallWasVisit = false
+    private var scheduledAbsentAgent: AgentType?
     private var lastMessage: UUID?
     private var lastUserMessage: UUID?
     private var thinkingAgent: AgentType?
@@ -936,9 +937,10 @@ final class OfficeDirector {
 
     func update() {
         guard isBuilt else { return }
+        let now = Date()
+        refreshOfficePresence(at: now)
         if updateAgentCall() { return }
         let busyWithWebsite = model.bureauWebsiteRequest != nil
-        let now = Date()
         let currentMeetingEnd = model.officeMeetingEnd.flatMap { $0 > now ? $0 : nil }
         if isVisible, let end = currentMeetingEnd {
             let elapsedSeconds = max(0, min(300, 300 - end.timeIntervalSince(now)))
@@ -993,8 +995,8 @@ final class OfficeDirector {
                 handoff = request.messageID
                 lastMessage = model.messages.last?.id
                 let id = request.messageID
-                guard isVisible else {
-                    // Bureau caché : pas d'animation, le brief s'ouvre tout de suite.
+                guard isVisible, scheduledAbsentAgent != .esther else {
+                    // Le vrai outil de création reste accessible même si le scénario ne montre pas Raphaël au bureau.
                     completeWebsiteHandoffSoon(id)
                     return
                 }
@@ -1017,12 +1019,31 @@ final class OfficeDirector {
             if !isVisible {
                 // Bureau caché : la réponse reste dans le chat, la scène ne rejoue rien en différé.
                 actors[agent]?.childNode(withName: "speech", recursively: false)?.removeFromParentNode()
+            } else if agent == scheduledAbsentAgent, let sarah = actors[.sarah] {
+                label(agent.displayName + " · " + shortText(message.content, 145),
+                      on: sarah, name: "speech", height: 2.25)
             } else if agent != .sarah {
                 visitSarah(agent: agent, sarahLines: [agent.displayName + ", c’est pour toi."],
                            reply: shortText(message.content, 160), onReply: nil)
             } else if let actor = actors[agent] {
                 label(shortText(message.content, 200), on: actor, name: "speech", height: 2.25)
             }
+        }
+    }
+
+    /// Un seul poste peut être vide, selon le calendrier de simulation local.
+    private func refreshOfficePresence(at date: Date) {
+        let next: AgentType? = [AgentType.yohan, .ethel, .esther].first { model.officeEvent(for: $0, at: date) != nil }
+        guard next != scheduledAbsentAgent else { return }
+        if let previous = scheduledAbsentAgent, let actor = actors[previous] {
+            actor.isHidden = false
+        }
+        scheduledAbsentAgent = next
+        displayedAgentCallStage = nil
+        if let next, let actor = actors[next] {
+            actor.removeAction(forKey: "visit")
+            actor.childNode(withName: "speech", recursively: false)?.removeFromParentNode()
+            actor.isHidden = true
         }
     }
 
@@ -1084,21 +1105,26 @@ final class OfficeDirector {
         }
         guard displayedAgentCallStage != call.stage else { return true }
         displayedAgentCallStage = call.stage
+        let remote = call.remote || scheduledAbsentAgent == .yohan
         switch call.stage {
         case .awaitingWord:
             label(call.visitsSarah ? "Yohan, viens m’aider. Quel mot veux-tu traduire ?"
                                    : "Agent Appel · Audio. Quel mot veux-tu traduire ?",
                   on: sarah, name: "speech", height: 2.25)
-            if !call.visitsSarah {
+            if !call.visitsSarah && !remote {
                 label("Désolé, appelez-moi.", on: yohan, name: "speech", height: 2.25)
             }
         case let .translating(word):
             let prefix = call.visitsSarah ? "Yohan, traduis « " : "Agent Appel · Audio · Yohan, traduis « "
             label(prefix + shortText(word, 85) + " ».", on: sarah, name: "speech", height: 2.25)
-            if !call.visitsSarah {
+            if !call.visitsSarah && !remote {
                 label("Désolé, appelez-moi.", on: yohan, name: "speech", height: 2.25)
             }
         case let .answered(_, answer):
+            if remote {
+                label("Yohan · Audio : " + shortText(answer, 145), on: sarah, name: "speech", height: 2.25)
+                return true
+            }
             if call.visitsSarah {
                 sarah.childNode(withName: "speech", recursively: false)?.removeFromParentNode()
             } else {

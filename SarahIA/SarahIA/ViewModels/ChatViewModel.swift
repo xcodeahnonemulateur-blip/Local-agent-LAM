@@ -19,6 +19,42 @@ public enum VoiceInteractionStatus: Equatable {
     case error(String)
 }
 
+// MARK: - Office day schedule
+enum BureauOfficeDaySchedule {
+    enum Staff: Int, CaseIterable, Equatable { case yohan, ethel, raphael }
+    enum Reason: Int, CaseIterable, Equatable { case sick, familyIllness, football }
+    struct Event: Equatable {
+        let staff: Staff
+        let reason: Reason
+        var remotelyAvailable: Bool { reason != .sick }
+
+        var explanation: String {
+            switch reason {
+            case .sick: return "Est malade et indisponible aujourd’hui."
+            case .familyIllness: return "A dû s’occuper d’un proche malade. Joignable en audio."
+            case .football: return "Est parti plus tôt pour le foot. Joignable en audio."
+            }
+        }
+    }
+
+    /// Une interruption au maximum par semaine locale, et seulement une semaine sur deux.
+    /// Pas de nouveau tirage à chaque message ni au changement de vue.
+    static func event(at date: Date, calendar: Calendar = .current) -> Event? {
+        let week = calendar.component(.weekOfYear, from: date)
+        let year = calendar.component(.yearForWeekOfYear, from: date)
+        guard week.isMultiple(of: 2) else { return nil }
+
+        let slot = year + week / 2
+        // Du mardi au vendredi, pour éviter de perturber chaque ouverture du bureau.
+        guard calendar.component(.weekday, from: date) == 3 + slot % 4 else { return nil }
+        let staff = Staff.allCases[slot % Staff.allCases.count]
+        let reason = Reason.allCases[(slot / Staff.allCases.count) % Reason.allCases.count]
+        guard reason != .football || calendar.component(.hour, from: date) >= 16 else { return nil }
+        return Event(staff: staff, reason: reason)
+    }
+}
+// MARK: - End Office day schedule
+
 // MARK: - BureauAgentCall parser (Foundation only; executed by the regression test)
 enum BureauAgentCallCommand {
     static func normalize(_ input: String) -> String {
@@ -136,10 +172,17 @@ public final class ChatViewModel: ObservableObject {
         let conversationID: UUID
         let voiceSession: UUID?
         let visitsSarah: Bool
+        let remote: Bool
         var stage: Stage
     }
     @Published private(set) var bureauAgentCall: BureauAgentCall?
-    private var bureauYohanRequests: [UUID: Int] = [:]
+    func officeEvent(for agent: AgentType, at date: Date = Date()) -> BureauOfficeDaySchedule.Event? {
+        guard let event = BureauOfficeDaySchedule.event(at: date) else { return nil }
+        switch (event.staff, agent) {
+        case (.yohan, .yohan), (.ethel, .ethel), (.raphael, .esther): return event
+        default: return nil
+        }
+    }
 
     var officeVisitActive = false
     @Published private(set) var officeMeetingEnd: Date?
@@ -1020,17 +1063,29 @@ public final class ChatViewModel: ObservableObject {
         let relayedWord = isShowingBureau ? BureauAgentCallCommand.relayedWord(text) : nil
         let isNewCall = isShowingBureau && (relayedWord != nil || BureauAgentCallCommand.startsYohanCall(text))
         if isNewCall {
-            let count = bureauYohanRequests[conversationID, default: 0]
-            bureauYohanRequests[conversationID] = count + 1
-            let visitsSarah = count == 0 && !isTyping && !isSpeaking && bureauWebsiteRequest == nil
+            let availability = officeEvent(for: .yohan)
+            let visitsSarah = availability == nil && !isTyping && !isSpeaking && bureauWebsiteRequest == nil
             textRequestID = nil
             isTyping = false
+            if let availability, !availability.remotelyAvailable {
+                bureauAgentCall = nil
+                let notice = "Yohan est malade et indisponible aujourd’hui. Aucun appel n’a été lancé."
+                appendMessage(Message(content: notice, isFromUser: false, agentID: AgentType.sarah.rawValue))
+                voiceStatus = .idle
+                if isContinuousConversationActive && !isVoiceMicrophoneMuted {
+                    voiceManager.speak(text: notice, for: .sarah)
+                }
+                return true
+            }
             bureauAgentCall = BureauAgentCall(
                 id: UUID(), conversationID: conversationID,
                 voiceSession: isContinuousConversationActive ? voiceSessionGeneration : nil,
-                visitsSarah: visitsSarah, stage: .awaitingWord
+                visitsSarah: visitsSarah, remote: availability != nil, stage: .awaitingWord
             )
-            if !visitsSarah {
+            if let availability {
+                appendMessage(Message(content: "Yohan : " + availability.explanation,
+                                      isFromUser: false, agentID: AgentType.sarah.rawValue))
+            } else if !visitsSarah {
                 appendMessage(Message(content: "Désolé, appelez-moi.", isFromUser: false,
                                       agentID: AgentType.yohan.rawValue))
             }
@@ -1053,6 +1108,14 @@ public final class ChatViewModel: ObservableObject {
         if case .answered = call.stage {
             bureauAgentCall = nil
             return false
+        }
+        if let availability = officeEvent(for: .yohan), !availability.remotelyAvailable {
+            bureauAgentCall = nil
+            isTyping = false
+            voiceStatus = .idle
+            appendMessage(Message(content: "Yohan n’est plus disponible. Aucun appel n’a été lancé.",
+                                  isFromUser: false, agentID: AgentType.sarah.rawValue))
+            return true
         }
         if BureauAgentCallCommand.cancelsCall(text) {
             bureauAgentCall = nil

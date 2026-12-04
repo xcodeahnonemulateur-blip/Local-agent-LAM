@@ -14,7 +14,11 @@ handler = viewmodel.split("private func handleBureauAgentCall(", 1)[1].split(
     "/// Génère le site uniquement", 1
 )[0]
 assert 'isShowingBureau &&' in handler
-assert 'count == 0 && !isTyping && !isSpeaking' in handler
+assert 'availability == nil && !isTyping && !isSpeaking' in handler
+assert 'bureauYohanRequests' not in viewmodel
+assert 'label("Yohan · Audio : " + shortText(answer, 145), on: sarah' in office
+assert 'actor.isHidden = true' in office
+assert '!availability.remotelyAvailable' in handler
 assert 'Désolé, appelez-moi.' in handler
 assert 'engine.parseTranslationIntent(input: payload)' in handler
 assert 'await engine.translateDetailed(' in handler
@@ -33,7 +37,38 @@ if not swift:
 parser = viewmodel.split("enum BureauAgentCallCommand {", 1)[1].split(
     "// MARK: - End BureauAgentCall parser", 1
 )[0]
+schedule = viewmodel.split("enum BureauOfficeDaySchedule {", 1)[1].split(
+    "// MARK: - End Office day schedule", 1
+)[0]
 checks = r'''
+var calendar = Calendar(identifier: .gregorian)
+calendar.timeZone = TimeZone(identifier: "Europe/Paris")!
+calendar.firstWeekday = 2
+calendar.minimumDaysInFirstWeek = 4
+let origin = calendar.date(from: DateComponents(year: 2026, month: 1, day: 1, hour: 12))!
+var eventWeeks: [String: Int] = [:]
+var staff: Set<Int> = []
+var reasons: Set<Int> = []
+for offset in 0..<366 {
+    let midday = calendar.date(byAdding: .day, value: offset, to: origin)!
+    let evening = calendar.date(bySettingHour: 18, minute: 0, second: 0, of: midday)!
+    let event = BureauOfficeDaySchedule.event(at: evening, calendar: calendar)
+    precondition(event == BureauOfficeDaySchedule.event(at: evening, calendar: calendar))
+    if let event {
+        let week = "\(calendar.component(.yearForWeekOfYear, from: evening))-\(calendar.component(.weekOfYear, from: evening))"
+        eventWeeks[week, default: 0] += 1
+        staff.insert(event.staff.rawValue)
+        reasons.insert(event.reason.rawValue)
+        precondition(event.remotelyAvailable == (event.reason != .sick))
+        if event.reason == .football {
+            precondition(BureauOfficeDaySchedule.event(at: midday, calendar: calendar) == nil)
+        }
+    }
+}
+precondition(eventWeeks.values.allSatisfy { $0 == 1 })
+precondition((20...30).contains(eventWeeks.count))
+precondition(staff.count == 3 && reasons.count == 3)
+
 precondition(BureauAgentCallCommand.startsYohanCall("Donne-moi Yoann, je veux qu’il me traduise un mot."))
 precondition(BureauAgentCallCommand.startsYohanCall("Sarah, appelle Yohan."))
 precondition(!BureauAgentCallCommand.startsYohanCall("Je ne veux pas que tu appelles Yoann."))
@@ -50,5 +85,5 @@ print("Agent Appel production Swift matcher checks passed.")
 '''
 with tempfile.TemporaryDirectory() as work:
     file = Path(work) / "BureauAgentCallTest.swift"
-    file.write_text("import Foundation\nenum BureauAgentCallCommand {" + parser + checks)
+    file.write_text("import Foundation\nenum BureauAgentCallCommand {" + parser + "\nenum BureauOfficeDaySchedule {" + schedule + checks)
     subprocess.run([swift, str(file)], check=True)
