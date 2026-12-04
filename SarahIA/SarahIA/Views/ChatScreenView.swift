@@ -175,6 +175,7 @@ public struct ChatScreenView: View {
             // La barre reste disponible pendant le brief, y compris dans Vision.
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
+        .simultaneousGesture(modeSwipeGesture)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             composerDock
         }
@@ -484,8 +485,7 @@ public struct ChatScreenView: View {
                     icon: "eye.fill",
                     selected: viewModel.isShowingBureau
                 ) {
-                    keyboard.dismiss()
-                    viewModel.isShowingBureau = true
+                    selectMode(showBureau: true)
                 }
                 .accessibilityIdentifier("sarah.mode.vision")
 
@@ -494,11 +494,48 @@ public struct ChatScreenView: View {
                     icon: "bubble.left.and.bubble.right.fill",
                     selected: !viewModel.isShowingBureau
                 ) {
-                    viewModel.isShowingBureau = false
+                    selectMode(showBureau: false)
                 }
                 .accessibilityIdentifier("sarah.mode.chat")
             }
         }
+    }
+
+    // A window-wide simultaneous gesture rather than a transparent overlay:
+    // keep the message scroll, taps and SceneKit controls under the finger.
+    private var modeSwipeGesture: some Gesture {
+        DragGesture(minimumDistance: 24, coordinateSpace: .local)
+            .onEnded { value in
+                guard !viewModel.isDrawerOpen, !viewModel.isShowingVoiceOrbModal,
+                      !isShowingSettings, !isShowingAgentChat, !isShowingLiveTranslation,
+                      !isShowingActionSheet, !isShowingPhotoPicker, !isShowingCamera,
+                      !isShowingFileImporter, !viewModel.isShowingWebsiteBuilder,
+                      let showBureau = Self.swipeDestination(
+                        startX: value.startLocation.x,
+                        dx: value.translation.width,
+                        dy: value.translation.height,
+                        showingBureau: viewModel.isShowingBureau
+                      ) else { return }
+                HapticService.shared.buttonTap()
+                selectMode(showBureau: showBureau)
+            }
+    }
+
+    static func swipeDestination(startX: CGFloat, dx: CGFloat, dy: CGFloat,
+                                 showingBureau: Bool) -> Bool? {
+        // The narrow leading edge belongs to the existing conversation drawer.
+        guard startX > 24, abs(dx) >= 54, abs(dx) >= 1.65 * abs(dy) else { return nil }
+        if dx > 0 && !showingBureau { return true }
+        if dx < 0 && showingBureau { return false }
+        return nil
+    }
+
+    private func selectMode(showBureau: Bool) {
+        guard viewModel.isShowingBureau != showBureau else { return }
+        if showBureau { keyboard.dismiss() }
+        // The existing office instance stays mounted, including meeting state.
+        // No queued animations or delayed state writes during back-to-back swipes.
+        viewModel.isShowingBureau = showBureau
     }
 
     private func headerModeButton(
