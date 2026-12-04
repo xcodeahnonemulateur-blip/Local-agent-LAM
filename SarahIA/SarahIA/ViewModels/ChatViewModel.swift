@@ -82,6 +82,76 @@ enum BureauAgentCallCommand {
         return false
     }
 
+    struct PointTranslation: Equatable {
+        enum Target: String, Equatable { case hebrew = "he", french = "fr", english = "en" }
+        let target: Target?
+        let word: String?
+    }
+
+    /// Une commande courte et autonome, jamais un fragment trouvé dans une autre demande.
+    static func pointTranslation(_ input: String) -> PointTranslation? {
+        let compact = normalize(input)
+        let short = compact.hasPrefix("sarah ") ? String(compact.dropFirst(6)) : compact
+        let direct = ["traduis", "traduit", "traduire", "traduis moi", "traduis vas y", "vas y traduis",
+                      "traduis s il te plait", "peux tu traduire", "tu peux traduire",
+                      "je veux traduire", "je voudrais traduire", "j aimerais traduire"]
+        let meaning = ["ca veut dire quoi", "ca veut dire quoi ce mot", "que veut dire ce mot",
+                       "qu est ce que ca veut dire", "qu est ce que ce mot veut dire"]
+        if direct.contains(short) || meaning.contains(short) {
+            return PointTranslation(target: nil, word: nil)
+        }
+        let options: [(String, PointTranslation.Target)] = [
+            ("hebreu", .hebrew), ("francais", .french), ("anglais", .english)
+        ]
+        for (locale, target) in options {
+            if direct.contains(where: {
+                short == $0 + " en " + locale || short == $0 + " en " + locale + " s il te plait"
+            }) {
+                return PointTranslation(target: target, word: nil)
+            }
+        }
+
+        // Les captures proviennent du texte d'origine : conserver accents, apostrophes et hébreu.
+        let translation = #"(?i)^\s*(?:sarah[\s,:]+)?(?:(?:je veux|je voudrais|j['’]aimerais|tu peux|peux[- ]tu)\s+)?(?:traduis(?:[- ]moi)?|traduit|traduire)\s+(?:le\s+mot\s+)?(.+?)\s+en\s+(h[ée]breu|fran[çc]ais|anglais)\s*[.?!]*\s*$"#
+        if let values = captures(translation, in: input),
+           let word = pointWord(values[0]), let target = options.first(where: { $0.0 == normalize(values[1]) })?.1 {
+            return PointTranslation(target: target, word: word)
+        }
+        let targetFirst = #"(?i)^\s*(?:sarah[\s,:]+)?(?:traduis(?:[- ]moi)?|traduit|traduire)\s+en\s+(h[ée]breu|fran[çc]ais|anglais)[\s,:]+(?:le\s+mot\s+)?(.+?)\s*[.?!]*\s*$"#
+        if let values = captures(targetFirst, in: input),
+           let target = options.first(where: { $0.0 == normalize(values[0]) })?.1, let word = pointWord(values[1]) {
+            return PointTranslation(target: target, word: word)
+        }
+        let definition = #"(?i)^\s*(?:sarah[\s,:]+)?(?:[çc]a veut dire quoi|que veut dire)\s+(?:le\s+mot\s+)?(.+?)\s*[.?!]*\s*$"#
+        if let values = captures(definition, in: input), let word = pointWord(values[0]) {
+            return PointTranslation(target: nil, word: word)
+        }
+        return nil
+    }
+
+    /// Accepte un mot, ou quelques mots explicitement entourés de guillemets.
+    static func pointWord(_ input: String) -> String? {
+        let raw = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let bare = raw.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        let quotes: [(Character, Character)] = [("«", "»"), ("“", "”"), ("\"", "\"")]
+        let bounded = raw.trimmingCharacters(in: CharacterSet(charactersIn: ".?! 	\n"))
+        if quotes.contains(where: { bounded.first == $0.0 && bounded.last == $0.1 }) {
+            let tokens = bare.split(whereSeparator: \.isWhitespace)
+            guard (1...6).contains(tokens.count), tokens.allSatisfy({ isSimpleWord(String($0)) }) else { return nil }
+            return bare
+        }
+        return isSimpleWord(bare) ? bare : nil
+    }
+
+    private static func captures(_ pattern: String, in text: String) -> [String]? {
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { return nil }
+        let values = (1..<match.numberOfRanges).compactMap { index in
+            Range(match.range(at: index), in: text).map { String(text[$0]) }
+        }
+        return values.count == match.numberOfRanges - 1 ? values : nil
+    }
+
     static func relayedWord(_ input: String) -> String? {
         let pattern = #"(?i)^\s*(?:dis[- ]moi\s+)?sarah\s*[,，]?\s*(?:tu peux|peux[- ]tu)\s+dire\s+[àa]\s+(?:yohan|yoann|yoan|johan)\s*[,：:]?\s*(?:[çc]a veut dire quoi|que veut dire)\s+(.+?)\s*[?!.]*\s*$"#
         guard let regex = try? NSRegularExpression(pattern: pattern),
@@ -120,16 +190,17 @@ enum BureauAgentChatLocal {
         let attribution: String
     }
 
-    static func translate(_ payload: String) async -> Translation {
+    static func translate(_ payload: String, preferredTarget: TranslationEngine.TargetLanguage? = nil) async -> Translation {
         let engine = TranslationEngine.shared
         let intent = engine.parseTranslationIntent(input: payload)
         let bare = payload.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
         let sample = intent?.textToTranslate ?? bare
         let canonicalHebrew = BureauAgentCallCommand.hebrewTransliteration(sample)
         let sourceText = canonicalHebrew ?? sample
-        let source = canonicalHebrew != nil && (intent == nil || intent?.targetLanguage == .french)
+        let requestedTarget = intent?.targetLanguage ?? preferredTarget
+        let source = canonicalHebrew != nil && requestedTarget != .hebrew
             ? "he" : (intent?.sourceLanguage ?? engine.detectLanguage(text: sample))
-        let target: TranslationEngine.TargetLanguage = intent?.targetLanguage ?? (source == "he" ? .french : .hebrew)
+        let target: TranslationEngine.TargetLanguage = requestedTarget ?? (source == "he" ? .french : .hebrew)
         let result = await engine.translateDetailed(
             text: source == "he" ? sourceText : sample, sourceLang: source, targetLang: target,
             quality: .best, allowModelDownload: false
@@ -223,6 +294,7 @@ public final class ChatViewModel: ObservableObject {
         let voiceSession: UUID?
         let visitsSarah: Bool
         let remote: Bool
+        let preferredTarget: BureauAgentCallCommand.PointTranslation.Target?
         var stage: Stage
     }
     @Published private(set) var bureauAgentCall: BureauAgentCall?
@@ -981,7 +1053,12 @@ public final class ChatViewModel: ObservableObject {
         ]
         let contextualHelp = isContinuousConversationActive &&
             confusionPhrases.contains(spontaneousPhrase)
+        let opensWebsite = WebsiteBrief.shouldOpenBuilder(for: text)
+        let canRoutePointTranslation = isShowingBureau && bureauWebsiteRequest == nil &&
+            !isShowingWebsiteBuilder && !opensWebsite
+        let pointTranslation = canRoutePointTranslation ? BureauAgentCallCommand.pointTranslation(text) : nil
         let spokenActivation = isSpokenInput && isContinuousConversationActive &&
+            pointTranslation == nil && !opensWebsite &&
             LiveTranslationCommand.isSpokenFrenchActivationRequest(text)
         if LiveTranslationCommand.isActivationRequest(text) || spokenActivation || contextualHelp {
             bureauAgentCall = nil
@@ -1011,11 +1088,12 @@ public final class ChatViewModel: ObservableObject {
             return
         }
 
-        if handleBureauAgentCall(text) { return }
+        if !opensWebsite, handleBureauAgentCall(text, pointTranslation: pointTranslation) { return }
 
         // Raphaël ouvre un vrai brief de création au lieu d'envoyer une réponse générique.
         // Le même parcours sert aussi à reprendre et améliorer la dernière maquette créée.
-        if WebsiteBrief.shouldOpenBuilder(for: text) {
+        if opensWebsite {
+            bureauAgentCall = nil
             bureauWebsiteRequest = BureauWebsiteRequest(messageID: userMessage.id, text: text)
             let isRefinement = WebsiteBrief.isRefinementRequest(text) && websiteDraft != nil
             withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
@@ -1114,11 +1192,18 @@ public final class ChatViewModel: ObservableObject {
 
     /// Un appel est une interaction locale du bureau, pas un appel téléphonique.
     /// Les commandes explicites Translate Live ont déjà été filtrées avant ce point.
-    private func handleBureauAgentCall(_ text: String) -> Bool {
+    private func handleBureauAgentCall(
+        _ text: String, pointTranslation: BureauAgentCallCommand.PointTranslation?
+    ) -> Bool {
         guard let conversationID = currentConversationId else { return false }
 
         let relayedWord = isShowingBureau ? BureauAgentCallCommand.relayedWord(text) : nil
-        let isNewCall = isShowingBureau && (relayedWord != nil || BureauAgentCallCommand.startsYohanCall(text))
+        let inlineWord = relayedWord ?? pointTranslation?.word
+        let pendingCall = bureauAgentCall
+        let carriedTarget = pendingCall?.conversationID == conversationID && pendingCall?.stage == .awaitingWord
+            ? pendingCall?.preferredTarget : nil
+        let isNewCall = isShowingBureau &&
+            (pointTranslation != nil || relayedWord != nil || BureauAgentCallCommand.startsYohanCall(text))
         if isNewCall {
             let availability = officeEvent(for: .yohan)
             let visitsSarah = availability == nil && !isTyping && !isSpeaking && bureauWebsiteRequest == nil
@@ -1134,10 +1219,12 @@ public final class ChatViewModel: ObservableObject {
                 }
                 return true
             }
+            let chosenTarget = pointTranslation?.target ?? carriedTarget
             bureauAgentCall = BureauAgentCall(
                 id: UUID(), conversationID: conversationID,
                 voiceSession: isContinuousConversationActive ? voiceSessionGeneration : nil,
-                visitsSarah: visitsSarah, remote: availability != nil, stage: .awaitingWord
+                visitsSarah: visitsSarah, remote: availability != nil,
+                preferredTarget: chosenTarget, stage: .awaitingWord
             )
             if let availability {
                 appendMessage(Message(content: "Yohan : " + availability.explanation,
@@ -1146,19 +1233,22 @@ public final class ChatViewModel: ObservableObject {
                 appendMessage(Message(content: "Désolé, appelez-moi.", isFromUser: false,
                                       agentID: AgentType.yohan.rawValue))
             }
-            let prompt = visitsSarah ? "Yohan, viens m’aider. Quel mot veux-tu traduire ?"
-                                     : "J’appelle Yohan en audio. Quel mot veux-tu traduire ?"
+            let language = chosenTarget.flatMap { TranslationEngine.TargetLanguage(rawValue: $0.rawValue) }
+            let question = language.map { "Quel mot veux-tu traduire en \($0.displayNameFr.lowercased()) ?" }
+                ?? "Quel mot veux-tu traduire ?"
+            let prompt = visitsSarah ? "Yohan, viens m’aider. " + question
+                                     : "J’appelle Yohan en audio. " + question
             appendMessage(Message(
-                content: relayedWord.map { "Yohan, que veut dire « \($0) » ?" } ?? prompt,
+                content: inlineWord.map { "Yohan, traduis « \($0) »." } ?? prompt,
                 isFromUser: false, agentID: AgentType.sarah.rawValue
             ))
-            if relayedWord == nil, isContinuousConversationActive && !isVoiceMicrophoneMuted {
+            if inlineWord == nil, isContinuousConversationActive && !isVoiceMicrophoneMuted {
                 // Réutiliser la parole dans la session explicitement ouverte, sans démarrer le micro.
                 voiceManager.speak(text: prompt, for: .sarah)
             } else {
                 voiceStatus = .idle
             }
-            if relayedWord == nil { return true }
+            if inlineWord == nil { return true }
         }
 
         guard var call = bureauAgentCall, call.conversationID == conversationID else { return false }
@@ -1183,9 +1273,10 @@ public final class ChatViewModel: ObservableObject {
             return true
         }
 
-        let payload = relayedWord ?? text
+        let payload = inlineWord ?? text
         let intent = TranslationEngine.shared.parseTranslationIntent(input: payload)
-        guard call.stage == .awaitingWord, intent != nil || BureauAgentCallCommand.isSimpleWord(payload) else {
+        guard call.stage == .awaitingWord, intent != nil || inlineWord != nil ||
+              BureauAgentCallCommand.pointWord(payload) != nil else {
             // Une nouvelle demande n’est pas transformée silencieusement en texte à traduire.
             bureauAgentCall = nil
             return false
@@ -1197,8 +1288,14 @@ public final class ChatViewModel: ObservableObject {
         voiceStatus = isContinuousConversationActive ? .processing : .idle
         let callID = call.id
         let originalVoiceSession = call.voiceSession
+        let preferredTarget = call.preferredTarget.flatMap { TranslationEngine.TargetLanguage(rawValue: $0.rawValue) }
         Task { [weak self] in
-            let result = await BureauAgentChatLocal.translate(payload)
+            let result: BureauAgentChatLocal.Translation
+            if let preferredTarget {
+                result = await BureauAgentChatLocal.translate(payload, preferredTarget: preferredTarget)
+            } else {
+                result = await BureauAgentChatLocal.translate(payload)
+            }
             guard let self, self.currentConversationId == conversationID,
                   var current = self.bureauAgentCall, current.id == callID else { return }
             let reply = Message(content: result.display + result.attribution,
