@@ -1,4 +1,5 @@
 name: LAM 1225 - iPhone et Watch vers TestFlight via GitHub
+run-name: LAM 1225 - validation corrigée, GitHub seul
 on:
   push:
     branches: [ci/lam-native-testflight-1225]

@@ -71,7 +71,8 @@ assert "indexation locale" not in lexicon
 assert "norm.contains(key)" not in lexicon
 
 translation = (services / "TranslationEngine.swift").read_text()
-assert 'let dictKey = "\\(source)|\\(target)|\\(lower)"' in translation
+assert r'let dictKey = "\(source)|\(target)|\(clean.lowercased())"' in translation
+assert 'fastLocalDict[dictKey]' in translation
 assert '"fr|he|bonjour": "שלום"' in translation
 assert '"he|fr|שלום": "Bonjour"' in translation
 assert '"fr|en|bonjour": "Hello"' in translation
