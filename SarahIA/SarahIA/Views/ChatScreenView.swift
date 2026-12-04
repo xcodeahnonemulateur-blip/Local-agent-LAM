@@ -1958,11 +1958,14 @@ private struct BureauAgentChatView: View {
                         selected = agent
                         preview = nil
                     } label: {
-                        Text(agent.displayName)
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 9)
-                            .background(AgentChatColors.chip(agent.themeColor, selected: selected == agent), in: Capsule())
+                        HStack(spacing: 6) {
+                            contactMark(for: agent)
+                            Text(agent.displayName)
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .background(AgentChatColors.chip(agent.themeColor, selected: selected == agent), in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(selected == agent ? .isSelected : [])
@@ -1970,6 +1973,28 @@ private struct BureauAgentChatView: View {
             }
             .padding(.horizontal, 15)
             .padding(.vertical, 8)
+        }
+    }
+
+    @ViewBuilder
+    private func contactMark(for agent: AgentType) -> some View {
+        let asset: String? = {
+            switch agent {
+            case .yohan, .esther: return "AgentChatDesktopIconBlue" // .esther is Raphaël's persisted ID.
+            case .sarah, .ethel: return "AgentChatDesktopIcon"
+            default: return nil
+            }
+        }()
+        if let asset, let icon = UIImage(named: asset) {
+            Image(uiImage: icon)
+                .resizable().scaledToFit().frame(width: 19, height: 19)
+                .accessibilityHidden(true)
+        } else {
+            Image(systemName: "bubble.left.and.bubble.right.fill")
+                .font(.caption2)
+                .frame(width: 19, height: 19)
+                .foregroundStyle(agent.themeColor)
+                .accessibilityHidden(true)
         }
     }
 

@@ -34,4 +34,14 @@ assert manifest["images"] == [{"filename": "AgentChatDesktopIcon.png", "idiom": 
 icon = (assets / manifest["images"][0]["filename"]).read_bytes()
 assert icon[:8] == b"\x89PNG\r\n\x1a\n" and icon[12:16] == b"IHDR"
 assert struct.unpack(">IIBB", icon[16:26]) == (256, 256, 8, 6), "Expected approved 256x256 RGBA icon"
-print("PASS: SceneKit→native SwiftUI, approved asset, local files/voice guards, no camera or network entry point.")
+assert 'case .yohan, .esther: return "AgentChatDesktopIconBlue"' in native
+assert 'case .sarah, .ethel: return "AgentChatDesktopIcon"' in native
+assert 'AgentChatDesktopIconBlue' not in scene, "Sarah’s physical desktop keeps the pink icon"
+blue = root / "Assets.xcassets" / "AgentChatDesktopIconBlue.imageset"
+blue_manifest = json.loads((blue / "Contents.json").read_text())
+assert blue_manifest["images"] == [{"filename": "AgentChatDesktopIconBlue.png", "idiom": "universal"}]
+blue_icon = (blue / blue_manifest["images"][0]["filename"]).read_bytes()
+assert blue_icon[:8] == b"\x89PNG\r\n\x1a\n" and blue_icon[12:16] == b"IHDR"
+assert struct.unpack(">IIBB", blue_icon[16:26]) == (256, 256, 8, 6)
+assert blue_icon != icon
+print("PASS: Native route, pink Dock icon, blue/pink contact marks, local files/voice guards.")
