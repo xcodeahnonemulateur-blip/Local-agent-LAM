@@ -3,6 +3,7 @@ on:
   push:
     branches: [ci/lam-unsigned-20261204]
     paths:
+      - 'SarahIA/SarahIA/Views/ChatScreenView.swift'
       - '.github/workflows/lam-unsigned-compile-20261204.yml'
 permissions:
   contents: read
