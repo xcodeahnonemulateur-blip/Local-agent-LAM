@@ -3,7 +3,7 @@ import SceneKit
 import UIKit
 
 /// Bureau ovale natif (SceneKit, sans page web).
-/// Au centre : une bulle vitrée avec Sarah derrière un bureau vert avec deux écrans.
+/// Au centre : une bulle vitrée avec Sarah derrière un bureau vert avec un portable et un moniteur.
 /// Autour : l'open space avec le poste de chaque agent.
 /// La scène suit le chat : message reçu par Sarah, agent qui réfléchit, agent qui vient la voir puis repart.
 ///
@@ -19,7 +19,6 @@ struct BureauOvaleView: UIViewRepresentable {
     @ObservedObject var viewModel: ChatViewModel
     /// Le bureau reste dans l'écran (préparé à l'ouverture de l'app) ; il ne s'anime que s'il est visible.
     var isVisible: Bool = true
-    var focusesSarah: Bool = false
 
     func makeCoordinator() -> OfficeDirector { OfficeDirector(viewModel: viewModel) }
 
@@ -31,7 +30,6 @@ struct BureauOvaleView: UIViewRepresentable {
 
     func updateUIView(_ view: SCNView, context: Context) {
         context.coordinator.setVisible(isVisible, in: view)
-        context.coordinator.setSarahFocus(focusesSarah)
         context.coordinator.update()
     }
 
@@ -45,7 +43,7 @@ private final class OfficeViewport: SCNView {
     var onLayout: ((CGSize) -> Void)?
     override func layoutSubviews() {
         super.layoutSubviews()
-        guard bounds.width > 0 else { return }
+        guard bounds.width > 0, bounds.height > 0 else { return }
         onLayout?(bounds.size)
     }
 }
@@ -78,7 +76,9 @@ final class OfficeDirector {
     private var clock: Timer?
     private var isVisible = false
     private var isBuilt = false
-    private var focusesSarah = false
+    private var meetingBoardMaterial: SCNMaterial?
+    private var lastMeetingFrame: Int?
+    private let boardOff = UIColor(red: 0.020, green: 0.023, blue: 0.032, alpha: 1)
 
     // Caméra : toujours centrée sur le bureau de Sarah. On tourne à gauche/droite,
     // la hauteur est limitée (jamais par-dessous) et le zoom ne peut pas rapetisser le bureau.
@@ -162,20 +162,13 @@ final class OfficeDirector {
     }
 
     private func resetCamera() {
-        yaw = focusesSarah ? 2.04 : defaultYaw
-        pitch = focusesSarah ? 0.73 : defaultPitch
-        zoom = focusesSarah ? 0.29 : 1.0
+        yaw = defaultYaw
+        pitch = defaultPitch
+        zoom = 1.0
         SCNTransaction.begin()
         SCNTransaction.animationDuration = 0.35
-        cameraRig.position = focusesSarah ? SCNVector3(0, 0.63, -0.25) : SCNVector3(0, 0.6, 0.4)
         applyCamera()
         SCNTransaction.commit()
-    }
-
-    func setSarahFocus(_ focused: Bool) {
-        guard focused != focusesSarah else { return }
-        focusesSarah = focused
-        resetCamera()
     }
 
     private func installGestures(on view: SCNView) {
@@ -402,19 +395,17 @@ final class OfficeDirector {
         let desk = SCNNode()
         desk.position = sarahHome
         scene.rootNode.addChildNode(desk)
-        let panels = makeSarahDesktopScreens()
-        // SCNPlane regarde vers +z : les deux moniteurs regardent vers Sarah (-z).
-        // Le moniteur de gauche depuis le fauteuil est donc du côté +x.
-        for (index, x) in ([Float(0.60), Float(-0.60)]).enumerated() {
-            box(0.43, 0.04, 0.33, silver, at: SCNVector3(x, 0.96, 1.63), in: desk)
-            box(0.095, 0.35, 0.08, silver, at: SCNVector3(x, 1.12, 1.72), in: desk)
-            let monitor = shape(
-                SCNBox(width: 1.18, height: 0.68, length: 0.056, chamferRadius: 0.026), ink,
-                at: SCNVector3(x, 1.47, 1.70), in: desk
-            )
-            monitor.eulerAngles.y = .pi
-            texturePlate(panels[index], width: 1.13, height: 0.63, z: 0.030, parent: monitor)
-        }
+        let screenX: Float = -0.40
+        let desktop = makeDesktopScreen(for: .sarah)
+        box(0.43, 0.04, 0.33, silver, at: SCNVector3(screenX, 0.96, 1.65), in: desk)
+        box(0.095, 0.35, 0.08, silver, at: SCNVector3(screenX, 1.12, 1.74), in: desk)
+        let monitor = shape(
+            SCNBox(width: 1.22, height: 0.70, length: 0.056, chamferRadius: 0.026), ink,
+            at: SCNVector3(screenX, 1.47, 1.73), in: desk
+        )
+        monitor.name = "sarah.workstation.externalMonitor"
+        monitor.eulerAngles.y = .pi - 0.16
+        texturePlate(desktop, width: 1.16, height: 0.65, z: 0.030, parent: monitor)
 
         box(0.61, 0.034, 0.22, silver, at: SCNVector3(0, 0.961, 1.23), in: desk)
         addKeycaps(to: desk, y: 0.982, centerZ: 1.23, stepX: 0.051, stepZ: 0.045)
@@ -422,8 +413,8 @@ final class OfficeDirector {
 
         let laptop = SCNNode()
         laptop.name = "sarah.workstation.macbook"
-        laptop.position = SCNVector3(1.43, 0.96, 0.94)
-        laptop.eulerAngles.y = 1.02
+        laptop.position = SCNVector3(0.86, 0.96, 1.42)
+        laptop.eulerAngles.y = 0.46
         desk.addChildNode(laptop)
         box(0.72, 0.034, 0.46, silver, at: SCNVector3Zero, in: laptop)
         box(0.51, 0.005, 0.17, ink, at: SCNVector3(0, 0.019, 0.065), in: laptop)
@@ -436,7 +427,7 @@ final class OfficeDirector {
         laptop.addChildNode(hinge)
         let lid = shape(SCNBox(width: 0.72, height: 0.45, length: 0.026, chamferRadius: 0.013), silver,
                         at: SCNVector3(0, 0.225, 0), in: hinge)
-        let display = shape(SCNPlane(width: 0.665, height: 0.40), ink, at: SCNVector3(0, 0, -0.014), in: lid)
+        let display = texturePlate(desktop, width: 0.665, height: 0.40, z: -0.014, parent: lid)
         display.eulerAngles.y = .pi
         texturePlate(macBookMark(), width: 0.14, height: 0.14, z: 0.014, parent: lid)
 
@@ -500,56 +491,83 @@ final class OfficeDirector {
         return node
     }
 
-    private func makeSarahDesktopScreens() -> [UIImage] {
+    /// Texture de bureau inspirée de macOS, pas un système simulé.
+    private func makeDesktopScreen(for agent: AgentType) -> UIImage {
+        let size = CGSize(width: 576, height: 324)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        let wide = UIGraphicsImageRenderer(size: CGSize(width: 1152, height: 324), format: format).image { context in
+        format.opaque = true
+        let tint = agent == .sarah ? studioGreen : UIColor(agent.themeColor)
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
             let ctx = context.cgContext
-            let colors = [UIColor(red: 0.025, green: 0.20, blue: 0.17, alpha: 1).cgColor,
-                          UIColor(red: 0.015, green: 0.075, blue: 0.09, alpha: 1).cgColor] as CFArray
-            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
-                ctx.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 550, y: 324), options: [])
+            ink.setFill()
+            ctx.fill(CGRect(origin: .zero, size: size))
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                         colors: [ink.cgColor, tint.cgColor] as CFArray, locations: [0, 1]) {
+                ctx.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 576, y: 324), options: [])
             }
             for band in 0..<3 {
-                let shift = CGFloat(band) * 23
+                let shift = CGFloat(band) * 29
                 let wave = UIBezierPath()
-                wave.move(to: CGPoint(x: 0, y: 172 + shift))
-                wave.addCurve(to: CGPoint(x: 644, y: 181 + shift),
-                              controlPoint1: CGPoint(x: 252, y: 322 + shift),
-                              controlPoint2: CGPoint(x: 275, y: 14 + shift))
-                wave.addCurve(to: CGPoint(x: 1152, y: 134 + shift),
-                              controlPoint1: CGPoint(x: 828, y: 280 + shift),
-                              controlPoint2: CGPoint(x: 961, y: 94 + shift))
-                wave.addLine(to: CGPoint(x: 1152, y: 324))
+                wave.move(to: CGPoint(x: 0, y: 224 + shift))
+                wave.addCurve(to: CGPoint(x: 576, y: 122 + shift),
+                              controlPoint1: CGPoint(x: 170, y: 318 + shift),
+                              controlPoint2: CGPoint(x: 300, y: 76 + shift))
+                wave.addLine(to: CGPoint(x: 576, y: 324))
                 wave.addLine(to: CGPoint(x: 0, y: 324))
                 wave.close()
-                UIColor(red: 0.12, green: 0.73, blue: 0.52, alpha: 0.21 - CGFloat(band) * 0.035).setFill()
+                UIColor.white.withAlphaComponent(0.08).setFill()
                 wave.fill()
             }
-            // Un seul Dock, sur le moniteur principal. Les icônes sont dessinées localement.
+            UIColor.black.withAlphaComponent(0.28).setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 576, height: 24))
+            macBookMark().withTintColor(.white, renderingMode: .alwaysOriginal)
+                .draw(in: CGRect(x: 9, y: 5, width: 13, height: 13))
+            drawScreenText("Finder   Fichier   Édition   Présentation", x: 27, y: 4, size: 12, color: .white)
+            drawScreenText(agent.displayName, x: 465, y: 4, size: 12, color: .white)
+
+            UIColor(white: 0.95, alpha: 0.96).setFill()
+            UIBezierPath(roundedRect: CGRect(x: 115, y: 62, width: 345, height: 173), cornerRadius: 13).fill()
+            UIColor(white: 0.885, alpha: 1).setFill()
+            UIBezierPath(roundedRect: CGRect(x: 126, y: 93, width: 88, height: 129), cornerRadius: 8).fill()
+            for (index, color) in [UIColor.systemRed, .systemYellow, .systemGreen].enumerated() {
+                color.setFill()
+                UIBezierPath(ovalIn: CGRect(x: 129 + CGFloat(index) * 15, y: 72, width: 9, height: 9)).fill()
+            }
+            drawScreenText("Bureau de " + agent.displayName, x: 232, y: 71, size: 12, color: ink)
+            for (index, name) in ["Bureau", "Documents", "Projets"].enumerated() {
+                drawScreenText(name, x: 134, y: 106 + CGFloat(index) * 25, size: 10, color: ink)
+                let x = 239 + CGFloat(index) * 67
+                tint.withAlphaComponent(0.7).setFill()
+                UIBezierPath(roundedRect: CGRect(x: x, y: 128, width: 43, height: 32), cornerRadius: 6).fill()
+                drawScreenText(name, x: x, y: 165, size: 9, color: ink)
+            }
+
             let apps: [(String, UIColor)] = [
                 ("face.smiling", .systemBlue), ("safari", .systemCyan), ("message.fill", .systemGreen),
                 ("photo", .systemPink), ("music.note", .systemRed), ("gearshape.fill", .systemGray),
                 ("trash", .darkGray)
             ]
-            UIColor.white.withAlphaComponent(0.23).setFill()
-            UIBezierPath(roundedRect: CGRect(x: 112, y: 259, width: 352, height: 53), cornerRadius: 15).fill()
+            UIColor.white.withAlphaComponent(0.29).setFill()
+            UIBezierPath(roundedRect: CGRect(x: 120, y: 265, width: 336, height: 52), cornerRadius: 15).fill()
             let symbols = UIImage.SymbolConfiguration(pointSize: 24, weight: .semibold)
             for (index, app) in apps.enumerated() {
-                let x = 123 + CGFloat(index) * 47 + (index == 6 ? 9 : 0)
+                let x = 129 + CGFloat(index) * 46
                 app.1.setFill()
-                UIBezierPath(roundedRect: CGRect(x: x, y: 265, width: 38, height: 39), cornerRadius: 9).fill()
+                UIBezierPath(roundedRect: CGRect(x: x, y: 272, width: 38, height: 38), cornerRadius: 9).fill()
                 UIImage(systemName: app.0, withConfiguration: symbols)?
                     .withTintColor(.white, renderingMode: .alwaysOriginal)
-                    .draw(in: CGRect(x: x + 7, y: 272, width: 24, height: 24))
+                    .draw(in: CGRect(x: x + 7, y: 279, width: 24, height: 24))
             }
-            UIColor.white.withAlphaComponent(0.35).setFill()
-            UIBezierPath(rect: CGRect(x: 404, y: 271, width: 1, height: 27)).fill()
         }
-        guard let source = wide.cgImage else { return [wide, wide] }
-        return [0, 576].map { x in
-            source.cropping(to: CGRect(x: x, y: 0, width: 576, height: 324)).map { UIImage(cgImage: $0) } ?? wide
-        }
+    }
+
+    private func drawScreenText(_ text: String, x: CGFloat, y: CGFloat, size: CGFloat,
+                                color: UIColor, mono: Bool = false) {
+        let font = mono ? UIFont.monospacedDigitSystemFont(ofSize: size, weight: .bold)
+                        : UIFont.systemFont(ofSize: size, weight: .semibold)
+        NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color])
+            .draw(at: CGPoint(x: x, y: y))
     }
 
     private func macBookMark() -> UIImage {
@@ -588,14 +606,18 @@ final class OfficeDirector {
             box(0.09, 0.105, 0.023, .white, at: SCNVector3(side * 0.15, 1.48, 0.32), in: robot)
             box(0.22, 0.16, 0.51, studioGreen, at: SCNVector3(side * 0.16, 0.65, 0.22), in: robot)
             box(0.19, 0.47, 0.19, studioGreen, at: SCNVector3(side * 0.16, 0.38, 0.45), in: robot)
-            box(0.22, 0.13, 0.29, ink, at: SCNVector3(side * 0.16, 0.11, 0.50), in: robot)
+            addShoe(at: SCNVector3(side * 0.16, 0, 0.50), tint: pink, in: robot)
             let upperArm = shape(SCNCapsule(capRadius: 0.085, height: 0.44), pink,
                                  at: SCNVector3(side * 0.34, 0.97, 0.19), in: robot)
             upperArm.eulerAngles.x = -1.05
             let forearm = shape(SCNCapsule(capRadius: 0.079, height: 0.60), pink,
                                 at: SCNVector3(side * 0.33, 0.995, 0.65), in: robot)
             forearm.eulerAngles.x = -.pi / 2
-            box(0.16, 0.11, 0.19, ink, at: SCNVector3(side * 0.31, 0.995, 0.97), in: robot)
+            let hand = SCNNode()
+            hand.position = SCNVector3(side * 0.31, 0.995, 1.01)
+            hand.eulerAngles.x = -.pi / 2
+            robot.addChildNode(hand)
+            addMitten(at: SCNVector3Zero, side: side, tint: pink, in: hand)
         }
         label(AgentType.sarah.displayName, on: robot, name: "name", height: 1.91)
         return robot
@@ -604,34 +626,61 @@ final class OfficeDirector {
     private func buildScreenWall() {
         let wall = shape(SCNBox(width: 3.6, height: 1.7, length: 0.12, chamferRadius: 0.04), ink,
                          at: SCNVector3(0, 1.35, -2.75))
-        let image = UIGraphicsImageRenderer(size: CGSize(width: 720, height: 340)).image { ctx in
-            let colors = [studioGreen.cgColor, UIColor(red: 0.02, green: 0.18, blue: 0.14, alpha: 1).cgColor] as CFArray
-            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
-                ctx.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 720, y: 340), options: [])
-            }
-            let title = NSAttributedString(string: "SARAYA", attributes: [
-                .font: UIFont.systemFont(ofSize: 96, weight: .heavy),
-                .foregroundColor: UIColor.white,
-                .kern: 18
-            ])
-            let size = title.size()
-            title.draw(at: CGPoint(x: (720 - size.width) / 2, y: (340 - size.height) / 2 - 18))
-            let subtitle = NSAttributedString(string: "Sarah · Raphaël · Yohan · Tom · Nathan · Ethel", attributes: [
-                .font: UIFont.systemFont(ofSize: 26, weight: .semibold),
-                .foregroundColor: UIColor.white.withAlphaComponent(0.8)
-            ])
-            let sub = subtitle.size()
-            subtitle.draw(at: CGPoint(x: (720 - sub.width) / 2, y: 230))
-        }
         let plate = SCNPlane(width: 3.4, height: 1.55)
         let material = SCNMaterial()
-        material.diffuse.contents = image
-        material.emission.contents = image
+        material.diffuse.contents = boardOff
         material.lightingModel = .constant
         plate.materials = [material]
         let node = SCNNode(geometry: plate)
+        node.name = "sarah.meetingBoard"
         node.position = SCNVector3(0, 0, 0.065)
+        node.castsShadow = false
         wall.addChildNode(node)
+        meetingBoardMaterial = material
+    }
+
+    /// Une nouvelle image par seconde pendant la réunion, sans données personnelles.
+    private func updateMeetingBoard(elapsed: Int?) {
+        guard let material = meetingBoardMaterial, lastMeetingFrame != elapsed else { return }
+        lastMeetingFrame = elapsed
+        if let elapsed {
+            material.diffuse.contents = makeMeetingDashboard(elapsed: elapsed)
+        } else {
+            material.diffuse.contents = boardOff
+        }
+    }
+
+    private func makeMeetingDashboard(elapsed: Int) -> UIImage {
+        let size = CGSize(width: 720, height: 330)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            UIColor(red: 0.035, green: 0.075, blue: 0.11, alpha: 1).setFill()
+            context.cgContext.fill(CGRect(origin: .zero, size: size))
+            drawScreenText("RÉUNION D’ÉQUIPE", x: 30, y: 23, size: 34, color: .white)
+            drawScreenText("SIMULATION", x: 540, y: 18, size: 18, color: glowGreen)
+            drawScreenText(String(format: "%02d:%02d", elapsed / 60, elapsed % 60),
+                           x: 541, y: 45, size: 26, color: .white, mono: true)
+            let titles = ["ACTIVITÉ", "PROGRÈS", "ÉQUIPE"]
+            let progress = 42 + (elapsed * 5 % 49)
+            let values = [String(104 + elapsed * 3), "\(progress) %", String(AgentType.allCases.count)]
+            for (index, title) in titles.enumerated() {
+                let x = 30 + CGFloat(index) * 220
+                UIColor.white.withAlphaComponent(0.085).setFill()
+                UIBezierPath(roundedRect: CGRect(x: x, y: 89, width: 200, height: 82), cornerRadius: 11).fill()
+                drawScreenText(title, x: x + 15, y: 99, size: 14, color: glowGreen)
+                drawScreenText(values[index], x: x + 15, y: 118, size: 30, color: .white, mono: true)
+            }
+            for index in 0..<13 {
+                let phase = Double(index) * 0.65 + Double(elapsed) * 0.78
+                let height = CGFloat(37 + (sin(phase) + 1) * 32 + Double((index * 11) % 18))
+                glowGreen.withAlphaComponent(0.40 + CGFloat(index) * 0.04).setFill()
+                UIBezierPath(roundedRect: CGRect(x: 34 + CGFloat(index) * 51, y: 289 - height,
+                                                 width: 33, height: height), cornerRadius: 5).fill()
+            }
+            drawScreenText("APERÇU DE L’ACTIVITÉ", x: 30, y: 298, size: 12, color: glowGreen)
+        }
     }
 
     private func buildWorkstation(for agent: AgentType, at home: SCNVector3, yaw: Float) {
@@ -641,18 +690,63 @@ final class OfficeDirector {
         station.eulerAngles.y = yaw
         scene.rootNode.addChildNode(station)
 
-        // Le bureau est devant l'agent (vers la bulle), l'agent regarde vers le centre.
-        box(1.9, 0.08, 0.85, oak, at: SCNVector3(0, 0.76, 0.85), in: station)
-        for x: Float in [-0.85, 0.85] {
-            box(0.07, 0.74, 0.75, ink, at: SCNVector3(x, 0.37, 0.85), in: station)
+        let silver = UIColor(white: 0.72, alpha: 1)
+        let upholstery = tint.withAlphaComponent(1)
+        station.name = agent.rawValue + ".workstation"
+
+        // Plateau, vraie structure à quatre pieds et caisson à tiroirs.
+        box(1.95, 0.10, 0.88, oak, at: SCNVector3(0, 0.76, 0.85), in: station)
+        for x: Float in [-0.86, 0.86] {
+            for z: Float in [0.48, 1.22] {
+                box(0.095, 0.71, 0.095, ink, at: SCNVector3(x, 0.355, z), in: station)
+            }
         }
-        box(0.12, 0.26, 0.12, ink, at: SCNVector3(0, 0.93, 1.05), in: station)
-        let monitor = SCNNode()
-        monitor.position = SCNVector3(0, 1.28, 1.08)
-        station.addChildNode(monitor)
-        box(1.0, 0.6, 0.06, ink, at: SCNVector3Zero, in: monitor)
-        emissivePlate(width: 0.9, height: 0.5, color: tint, on: monitor, z: -0.035, flipped: true)
-        box(0.6, 0.03, 0.22, ink, at: SCNVector3(0, 0.81, 0.6), in: station)
+        box(1.68, 0.10, 0.09, ink, at: SCNVector3(0, 0.63, 1.16), in: station)
+        box(0.37, 0.55, 0.64, walnut, at: SCNVector3(-0.57, 0.36, 0.86), in: station)
+        for y: Float in [0.23, 0.40, 0.56] {
+            box(0.31, 0.14, 0.038, oak, at: SCNVector3(-0.57, y, 0.52), in: station)
+            box(0.093, 0.020, 0.026, brass, at: SCNVector3(-0.57, y, 0.49), in: station)
+        }
+
+        box(0.36, 0.035, 0.26, silver, at: SCNVector3(0.07, 0.825, 1.09), in: station)
+        box(0.085, 0.27, 0.08, silver, at: SCNVector3(0.07, 0.97, 1.10), in: station)
+        let monitor = shape(SCNBox(width: 1.06, height: 0.61, length: 0.06, chamferRadius: 0.028), ink,
+                            at: SCNVector3(0.07, 1.24, 1.08), in: station)
+        monitor.eulerAngles.y = .pi
+        texturePlate(makeDesktopScreen(for: agent), width: 1.00, height: 0.563, z: 0.032, parent: monitor)
+        box(0.57, 0.025, 0.21, silver, at: SCNVector3(0.06, 0.823, 0.61), in: station)
+        let keys = SCNNode()
+        keys.position.x = 0.06
+        station.addChildNode(keys)
+        addKeycaps(to: keys, y: 0.838, centerZ: 0.61, stepX: 0.047, stepZ: 0.043)
+        box(0.14, 0.043, 0.19, silver, at: SCNVector3(0.48, 0.832, 0.62), in: station)
+
+        // Fauteuil reculé pour laisser l’agent se lever et circuler.
+        let chair = SCNNode()
+        chair.position = SCNVector3(-0.56, 0, -0.36)
+        chair.eulerAngles.y = 0.38
+        station.addChildNode(chair)
+        box(0.52, 0.10, 0.44, upholstery, at: SCNVector3(0, 0.41, 0), in: chair)
+        box(0.52, 0.47, 0.095, upholstery, at: SCNVector3(0, 0.64, -0.18), in: chair)
+        shape(SCNCylinder(radius: 0.033, height: 0.30), silver, at: SCNVector3(0, 0.22, 0), in: chair)
+        box(0.45, 0.040, 0.075, ink, at: SCNVector3(0, 0.068, 0), in: chair)
+        box(0.075, 0.040, 0.43, ink, at: SCNVector3(0, 0.068, 0), in: chair)
+        for x: Float in [-1, 1] {
+            shape(SCNSphere(radius: 0.047), ink, at: SCNVector3(x * 0.205, 0.047, 0), in: chair)
+            shape(SCNSphere(radius: 0.047), ink, at: SCNVector3(0, 0.047, x * 0.19), in: chair)
+        }
+
+        // Lampe et carnet, assortis à la couleur de chaque poste.
+        shape(SCNCylinder(radius: 0.095, height: 0.023), silver, at: SCNVector3(-0.72, 0.824, 1.12), in: station)
+        shape(SCNCylinder(radius: 0.022, height: 0.37), silver, at: SCNVector3(-0.72, 1.0, 1.12), in: station)
+        shape(SCNCone(topRadius: 0.065, bottomRadius: 0.13, height: 0.11), tint,
+              at: SCNVector3(-0.72, 1.19, 1.12), in: station)
+        let notebook = SCNNode()
+        notebook.position = SCNVector3(0.65, 0.824, 0.96)
+        notebook.eulerAngles.y = -0.21
+        station.addChildNode(notebook)
+        box(0.27, 0.026, 0.33, tint, at: SCNVector3Zero, in: notebook)
+        box(0.24, 0.010, 0.30, .white, at: SCNVector3(0, 0.004, 0.018), in: notebook)
 
         // Cloison de couleur derrière l'agent et plaque à son nom.
         let partition = SCNBox(width: 2.1, height: 1.25, length: 0.06, chamferRadius: 0.03)
@@ -664,48 +758,61 @@ final class OfficeDirector {
         station.addChildNode(wall)
 
         // Plante.
-        let pot = shape(SCNCylinder(radius: 0.18, height: 0.32), UIColor(white: 0.95, alpha: 1), at: SCNVector3(1.25, 0.16, 0.2), in: station)
+        let pot = shape(SCNCylinder(radius: 0.18, height: 0.32), UIColor(white: 0.95, alpha: 1), at: SCNVector3(-1.22, 0.16, 0.34), in: station)
         pot.castsShadow = true
         for leaf in 0..<5 {
             let a = Float(leaf) * 2 * .pi / 5
             let blade = shape(SCNSphere(radius: 0.16), UIColor(red: 0.22, green: 0.6, blue: 0.32, alpha: 1),
-                              at: SCNVector3(1.25 + 0.09 * sin(a), 0.5, 0.2 + 0.09 * cos(a)), in: station)
+                              at: SCNVector3(-1.22 + 0.09 * sin(a), 0.5, 0.34 + 0.09 * cos(a)), in: station)
             blade.scale = SCNVector3(0.6, 1.5, 0.45)
             blade.eulerAngles = SCNVector3(0.45, a, 0)
         }
-    }
-
-    private func emissivePlate(width: CGFloat, height: CGFloat, color: UIColor, on parent: SCNNode, z: Float, flipped: Bool) {
-        let plane = SCNPlane(width: width, height: height)
-        let material = SCNMaterial()
-        material.diffuse.contents = color
-        material.emission.contents = color
-        material.lightingModel = .constant
-        plane.materials = [material]
-        let node = SCNNode(geometry: plane)
-        node.position = SCNVector3(0, 0, z)
-        if flipped { node.eulerAngles.y = .pi }
-        parent.addChildNode(node)
     }
 
     private func makeRobot(for agent: AgentType) -> SCNNode {
         let tint = UIColor(agent.themeColor)
         let robot = SCNNode()
         robot.name = agent.rawValue
-        box(0.57, 0.62, 0.44, tint, at: SCNVector3(0, 0.67, 0), in: robot)
+        box(0.54, 0.55, 0.40, tint, at: SCNVector3(0, 0.70, 0), in: robot)
+        box(0.36, 0.22, 0.07, UIColor.white.withAlphaComponent(0.88), at: SCNVector3(0, 0.72, 0.194), in: robot)
+        shape(SCNSphere(radius: 0.038), tint, at: SCNVector3(0, 0.72, 0.237), in: robot)
         box(0.78, 0.57, 0.53, tint, at: SCNVector3(0, 1.26, 0), in: robot)
         box(0.64, 0.34, 0.07, ink, at: SCNVector3(0, 1.28, 0.26), in: robot)
         for side: Float in [-1, 1] {
             _ = shape(SCNSphere(radius: 0.1), tint, at: SCNVector3(side * 0.38, 1.23, 0), in: robot)
-            let arm = shape(SCNCapsule(capRadius: 0.085, height: 0.34), tint, at: SCNVector3(side * 0.34, 0.69, 0.06), in: robot)
-            arm.eulerAngles.x = -0.3
+            let upperArm = shape(SCNCapsule(capRadius: 0.075, height: 0.29), tint,
+                                 at: SCNVector3(side * 0.335, 0.75, 0.012), in: robot)
+            upperArm.eulerAngles.z = side * 0.24
+            let forearm = shape(SCNCapsule(capRadius: 0.073, height: 0.24), tint,
+                                at: SCNVector3(side * 0.37, 0.54, 0.065), in: robot)
+            forearm.eulerAngles.x = -0.30
+            addMitten(at: SCNVector3(side * 0.37, 0.405, 0.108), side: side, tint: tint, in: robot)
         }
         for x: Float in [-0.17, 0.17] {
             box(0.1, 0.09, 0.04, .white, at: SCNVector3(x, 1.28, 0.31), in: robot)
-            box(0.19, 0.35, 0.28, ink, at: SCNVector3(x, 0.18, 0), in: robot)
+            shape(SCNCapsule(capRadius: 0.084, height: 0.34), tint,
+                  at: SCNVector3(x, 0.29, -0.005), in: robot)
+            shape(SCNSphere(radius: 0.071), ink, at: SCNVector3(x, 0.15, 0.02), in: robot)
+            addShoe(at: SCNVector3(x, 0, 0.05), tint: tint, in: robot)
         }
         label(agent.displayName, on: robot, name: "name", height: 1.78)
         return robot
+    }
+
+    private func addMitten(at center: SCNVector3, side: Float, tint: UIColor, in parent: SCNNode) {
+        let glove = shape(SCNSphere(radius: 0.081), UIColor(white: 0.93, alpha: 1), at: center, in: parent)
+        glove.scale = SCNVector3(0.92, 1.10, 0.86)
+        let thumb = shape(SCNSphere(radius: 0.041), UIColor(white: 0.93, alpha: 1),
+                          at: SCNVector3(center.x - side * 0.052, center.y + 0.014, center.z + 0.041),
+                          in: parent)
+        thumb.scale = SCNVector3(0.92, 1.18, 0.88)
+        box(0.13, 0.045, 0.13, tint, at: SCNVector3(center.x, center.y + 0.072, center.z), in: parent)
+    }
+
+    private func addShoe(at base: SCNVector3, tint: UIColor, in parent: SCNNode) {
+        box(0.225, 0.042, 0.34, ink, at: SCNVector3(base.x, base.y + 0.021, base.z + 0.04), in: parent)
+        box(0.212, 0.12, 0.31, tint, at: SCNVector3(base.x, base.y + 0.088, base.z + 0.038), in: parent)
+        box(0.18, 0.038, 0.10, .white, at: SCNVector3(base.x, base.y + 0.096, base.z + 0.159), in: parent)
     }
 
     @discardableResult
@@ -765,37 +872,42 @@ final class OfficeDirector {
         isVisible = visible
         view.isPlaying = visible
         if !visible {
-            // Rien ne doit rester à mi-chemin pendant que le bureau est caché.
-            for (agent, actor) in actors where actor.action(forKey: "visit") != nil {
+            stop()
+            updateMeetingBoard(elapsed: nil)
+            meetingEnd = nil
+            meetingSpeaker = -1
+            // Inclut les agents déjà arrivés en réunion : leur action est terminée.
+            for (agent, actor) in actors {
                 actor.removeAction(forKey: "visit")
+                actor.childNode(withName: "speech", recursively: false)?.removeFromParentNode()
                 actor.position = homes[agent] ?? actor.position
                 actor.eulerAngles = SCNVector3(0, homeYaw[agent] ?? 0, 0)
             }
+            // Une animation annulée ne doit pas bloquer l’ouverture du brief.
+            if let id = model.bureauWebsiteRequest?.messageID {
+                completeWebsiteHandoffSoon(id)
+            }
         }
+    }
+
+    private func completeWebsiteHandoffSoon(_ id: UUID) {
+        DispatchQueue.main.async { [weak self] in self?.model.finishWebsiteHandoff(id) }
     }
 
     func update() {
         guard isBuilt else { return }
         let busyWithWebsite = model.bureauWebsiteRequest != nil
-        let inMeeting = (model.officeMeetingEnd ?? .distantPast) > Date()
-
-        // 1. Le message de l'utilisateur arrive chez Sarah.
-        if let message = model.messages.last, message.isFromUser, lastUserMessage != message.id,
-           Date().timeIntervalSince(message.timestamp) < 30, !busyWithWebsite, let sarah = actors[.sarah] {
-            lastUserMessage = message.id
-            label("📩 « " + shortText(message.content, 90) + " »", on: sarah, name: "speech", height: 2.25)
-        }
-
-        // 2. L'agent qui travaille montre qu'il réfléchit.
-        syncThinking()
-
-        // 3. Réunion : tout le monde rejoint la bulle de Sarah.
-        if let end = model.officeMeetingEnd, end > Date() {
+        let now = Date()
+        let currentMeetingEnd = model.officeMeetingEnd.flatMap { $0 > now ? $0 : nil }
+        if isVisible, let end = currentMeetingEnd {
+            let elapsed = max(0, min(300, Int(300 - end.timeIntervalSince(now))))
+            updateMeetingBoard(elapsed: elapsed)
             if meetingEnd != end {
                 meetingEnd = end
+                meetingSpeaker = -1
                 gatherForMeeting()
             }
-            let turn = max(0, Int(300 - end.timeIntervalSince(Date())) / 8)
+            let turn = elapsed / 8
             if turn != meetingSpeaker {
                 meetingSpeaker = turn
                 let agents = AgentType.allCases
@@ -807,6 +919,7 @@ final class OfficeDirector {
             startClock()
             return
         }
+        updateMeetingBoard(elapsed: nil)
         if meetingEnd != nil {
             meetingEnd = nil
             meetingSpeaker = -1
@@ -814,7 +927,17 @@ final class OfficeDirector {
             returnEveryoneHome()
         }
 
-        // 4. Demande de site : Sarah appelle Raphaël, il vient, accepte, puis le brief s'ouvre.
+        // 1. Le message de l'utilisateur arrive chez Sarah.
+        if let message = model.messages.last, message.isFromUser, lastUserMessage != message.id,
+           now.timeIntervalSince(message.timestamp) < 30, !busyWithWebsite, let sarah = actors[.sarah] {
+            lastUserMessage = message.id
+            label("📩 « " + shortText(message.content, 90) + " »", on: sarah, name: "speech", height: 2.25)
+        }
+
+        // 2. L'agent qui travaille montre qu'il réfléchit.
+        syncThinking()
+
+        // 3. Demande de site : Sarah appelle Raphaël, il vient, accepte, puis le brief s'ouvre.
         if let request = model.bureauWebsiteRequest {
             if handoff != request.messageID {
                 handoff = request.messageID
@@ -822,7 +945,7 @@ final class OfficeDirector {
                 let id = request.messageID
                 guard isVisible else {
                     // Bureau caché : pas d'animation, le brief s'ouvre tout de suite.
-                    DispatchQueue.main.async { [weak self] in self?.model.finishWebsiteHandoff(id) }
+                    completeWebsiteHandoffSoon(id)
                     return
                 }
                 visitSarah(
@@ -836,15 +959,15 @@ final class OfficeDirector {
         }
         handoff = nil
 
-        // 5. Réponse d'un agent : il vient voir Sarah, répond, puis retourne à son poste.
+        // 4. Réponse d'un agent : il vient voir Sarah, répond, puis retourne à son poste.
         if let message = model.messages.last, !message.isFromUser, lastMessage != message.id,
-           Date().timeIntervalSince(message.timestamp) < 30 {
+           now.timeIntervalSince(message.timestamp) < 30 {
             lastMessage = message.id
             let agent = AgentType(rawValue: message.agentID ?? "") ?? .sarah
             if !isVisible {
                 // Bureau caché : la réponse reste dans le chat, la scène ne rejoue rien en différé.
                 actors[agent]?.childNode(withName: "speech", recursively: false)?.removeFromParentNode()
-            } else if agent != .sarah, !inMeeting {
+            } else if agent != .sarah {
                 visitSarah(agent: agent, sarahLines: [agent.displayName + ", c’est pour toi."],
                            reply: shortText(message.content, 160), onReply: nil)
             } else if let actor = actors[agent] {
@@ -887,7 +1010,16 @@ final class OfficeDirector {
     /// Chemin d'un poste jusqu'à un point de la bulle : allée autour de la bulle, puis la porte (face à la caméra).
     private func pathIntoBubble(from agent: AgentType, to spot: SCNVector3) -> [SCNVector3] {
         guard let start = homeAngle[agent] else { return [spot] }
-        var points = [point(at: start, radius: corridorRadius)]
+        var points: [SCNVector3] = []
+        if let home = homes[agent], let yaw = homeYaw[agent] {
+            // Les bureaux sont devant leur agent : le trajet passe à côté, pas à travers.
+            for z: Float in [0.06, 1.43] {
+                let x: Float = 1.25
+                points.append(SCNVector3(home.x + x * cos(yaw) + z * sin(yaw), 0,
+                                         home.z - x * sin(yaw) + z * cos(yaw)))
+            }
+        }
+        points.append(point(at: start, radius: corridorRadius))
         var angle = start
         let step: Float = .pi / 5
         while abs(angle) > 0.001 {
@@ -912,7 +1044,10 @@ final class OfficeDirector {
         var steps: [SCNAction] = []
         for target in points {
             steps.append(.run { [weak self] node in
-                DispatchQueue.main.async { self?.face(node, toward: target) }
+                DispatchQueue.main.async {
+                    guard let self, self.isVisible else { return }
+                    self.face(node, toward: target)
+                }
             })
             steps.append(.wait(duration: 0.04))
             let move = SCNAction.move(to: target, duration: 0.55)
@@ -947,7 +1082,7 @@ final class OfficeDirector {
             let second = sarahLines[1]
             steps.append(.run { [weak self] _ in
                 DispatchQueue.main.async {
-                    guard let self = self, let sarah = self.actors[.sarah] else { return }
+                    guard let self = self, self.isVisible, let sarah = self.actors[.sarah] else { return }
                     self.label(second, on: sarah, name: "speech", height: 2.25)
                 }
             })
@@ -955,7 +1090,7 @@ final class OfficeDirector {
         }
         steps.append(.run { [weak self] node in
             DispatchQueue.main.async {
-                guard let self = self else { return }
+                guard let self = self, self.isVisible else { return }
                 self.face(node, toward: sarahHomePoint)
                 self.label(reply, on: node, name: "speech", height: 2.25)
                 onReply?()
@@ -990,6 +1125,7 @@ final class OfficeDirector {
         for (agent, actor) in actors where agent != .sarah {
             guard let home = homes[agent] else { continue }
             let yaw = homeYaw[agent] ?? 0
+            actor.childNode(withName: "speech", recursively: false)?.removeFromParentNode()
             let path = Array(pathIntoBubble(from: agent, to: actor.position).reversed().dropFirst()) + [home]
             actor.removeAction(forKey: "visit")
             actor.runAction(.sequence([
@@ -1000,7 +1136,7 @@ final class OfficeDirector {
     }
 
     private func startClock() {
-        guard clock == nil else { return }
+        guard isVisible, clock == nil else { return }
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             DispatchQueue.main.async { self?.update() }
         }

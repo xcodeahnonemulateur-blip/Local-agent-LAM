@@ -100,8 +100,6 @@ public struct ChatScreenView: View {
         }
     }
 
-    @State private var focusesSarahDesk = false
-
     public var body: some View {
         ZStack {
             modernBackground
@@ -109,7 +107,7 @@ public struct ChatScreenView: View {
             // Le bureau est toujours présent (préparé dès l'ouverture de l'app) : le bouton Vision
             // l'affiche instantanément. Il occupe tout l'écran, y compris sous les boutons du haut
             // et sous la barre de saisie, qui sont posés par-dessus.
-            BureauOvaleView(viewModel: viewModel, isVisible: viewModel.isShowingBureau, focusesSarah: focusesSarahDesk)
+            BureauOvaleView(viewModel: viewModel, isVisible: viewModel.isShowingBureau)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea()
                 .accessibilityIdentifier("sarah.vision.bureau")
@@ -123,14 +121,7 @@ public struct ChatScreenView: View {
                     .padding(.horizontal, 12)
                     .padding(.bottom, 8)
 
-                ZStack(alignment: .topTrailing) {
-                    if viewModel.isShowingBureau {
-                        sarahDeskFocusButton
-                            .padding(.trailing, 14)
-                            .padding(.top, 4)
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                    }
-                    if !viewModel.isShowingBureau {
+                if !viewModel.isShowingBureau {
                     MessageList(
                         messages: viewModel.messages,
                         isTyping: viewModel.isTyping || viewModel.bureauWebsiteRequest != nil,
@@ -161,7 +152,6 @@ public struct ChatScreenView: View {
                         }
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
                 }
             }
             // En Vision, la liste est vide : garder la barre ancrée en haut.
@@ -416,23 +406,6 @@ public struct ChatScreenView: View {
     private var powderRose: Color { Color(red: 0.83, green: 0.59, blue: 0.65) }
     private var roseMuted: Color { Color(red: 0.75, green: 0.58, blue: 0.63) }
     private var deepPlum: Color { Color(red: 0.22, green: 0.12, blue: 0.19) }
-
-    private var sarahDeskFocusButton: some View {
-        Button {
-            HapticService.shared.buttonTap()
-            focusesSarahDesk.toggle()
-        } label: {
-            Label(focusesSarahDesk ? "Vue d’ensemble" : "Bureau de Sarah",
-                  systemImage: focusesSarahDesk ? "arrow.down.right.and.arrow.up.left" : "magnifyingglass")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(.white)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 44)
-                .background(Capsule().fill(deepPlum.opacity(0.9)))
-        }
-        .buttonStyle(PlainButtonStyle())
-        .accessibilityIdentifier("sarah.vision.deskFocus")
-    }
 
     private var topBar: some View {
         ZStack {
