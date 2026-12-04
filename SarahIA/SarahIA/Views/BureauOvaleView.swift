@@ -713,10 +713,17 @@ final class OfficeDirector {
 
         box(0.36, 0.035, 0.26, silver, at: SCNVector3(0.07, 0.825, 1.09), in: station)
         box(0.085, 0.27, 0.08, silver, at: SCNVector3(0.07, 0.97, 1.10), in: station)
-        let monitor = shape(SCNBox(width: 1.06, height: 0.61, length: 0.06, chamferRadius: 0.028), ink,
-                            at: SCNVector3(0.07, 1.24, 1.08), in: station)
+        // Le développeur de sites Raphaël utilise l’identifiant historique .esther.
+        let isRaphael = agent == .esther
+        let monitor = shape(SCNBox(width: 1.06, height: 0.61, length: 0.06, chamferRadius: 0.028),
+                            isRaphael ? silver : ink, at: SCNVector3(0.07, 1.24, 1.08), in: station)
         monitor.eulerAngles.y = .pi
         texturePlate(makeDesktopScreen(for: agent), width: 1.00, height: 0.563, z: 0.032, parent: monitor)
+        if isRaphael {
+            monitor.name = "raphael.workstation.mac"
+            let backLogo = texturePlate(macBookMark(), width: 0.18, height: 0.18, z: -0.032, parent: monitor)
+            backLogo.eulerAngles.y = .pi
+        }
         box(0.57, 0.025, 0.21, silver, at: SCNVector3(0.06, 0.823, 0.61), in: station)
         let keys = SCNNode()
         keys.position.x = 0.06
@@ -751,6 +758,8 @@ final class OfficeDirector {
         box(0.27, 0.026, 0.33, tint, at: SCNVector3Zero, in: notebook)
         box(0.24, 0.010, 0.30, .white, at: SCNVector3(0, 0.004, 0.018), in: notebook)
 
+        if agent == .yohan { addYohanTranslationKit(to: station, tint: tint, silver: silver) }
+
         // Cloison de couleur derrière l'agent et plaque à son nom.
         let partition = SCNBox(width: 2.1, height: 1.25, length: 0.06, chamferRadius: 0.03)
         let partitionMaterial = SCNMaterial()
@@ -770,6 +779,30 @@ final class OfficeDirector {
             blade.scale = SCNVector3(0.6, 1.5, 0.45)
             blade.eulerAngles = SCNVector3(0.45, a, 0)
         }
+    }
+
+    private func addYohanTranslationKit(to station: SCNNode, tint: UIColor, silver: UIColor) {
+        let headphones = SCNNode()
+        headphones.name = "yohan.workstation.headphones"
+        headphones.position = SCNVector3(0.68, 0.81, 1.12)
+        headphones.eulerAngles.y = -0.20
+        station.addChildNode(headphones)
+        box(0.24, 0.022, 0.22, silver, at: SCNVector3(0, 0.013, 0), in: headphones)
+        box(0.022, 0.20, 0.022, silver, at: SCNVector3(0, 0.11, 0), in: headphones)
+        let band = shape(SCNTorus(ringRadius: 0.093, pipeRadius: 0.011), tint,
+                         at: SCNVector3(0, 0.19, -0.017), in: headphones)
+        band.eulerAngles.x = .pi / 2
+        for sign: Float in [-1, 1] {
+            box(0.052, 0.10, 0.073, ink, at: SCNVector3(sign * 0.083, 0.15, -0.017), in: headphones)
+        }
+
+        let nameplate = shape(SCNBox(width: 0.36, height: 0.09, length: 0.021, chamferRadius: 0.010), ink,
+                              at: SCNVector3(-0.49, 0.861, 0.60), in: station)
+        let badge = UIGraphicsImageRenderer(size: CGSize(width: 180, height: 45)).image { _ in
+            drawScreenText("FR · HE · EN", x: 14, y: 7, size: 23, color: .white)
+        }
+        let label = texturePlate(badge, width: 0.34, height: 0.085, z: -0.013, parent: nameplate)
+        label.eulerAngles.y = .pi
     }
 
     private func makeRobot(for agent: AgentType) -> SCNNode {

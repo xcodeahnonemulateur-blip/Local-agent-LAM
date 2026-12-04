@@ -50,6 +50,28 @@ class VisionOfficeTests(unittest.TestCase):
         self.assertIn("let endedOffscreen = !isVisible || meetingNeedsReconcile", update)
         self.assertIn("if endedOffscreen { placeEveryoneAtHome() }", update)
 
+    def test_chat_and_vision_share_one_live_brief_instance(self):
+        main = section(CHAT, "public var body: some View {", "private var modernBackground")
+        wizard = section(CHAT, "private struct WebsiteBuilderFlowView", "private struct WebsiteChoice")
+        self.assertEqual(main.count("WebsiteBuilderFlowView(viewModel: viewModel"), 1)
+        self.assertIn("websiteWorkspace(compact: viewModel.isShowingBureau)", main)
+        self.assertNotIn(".sheet(isPresented: $viewModel.isShowingWebsiteBuilder)", main)
+        self.assertIn("let inVision: Bool", wizard)
+        self.assertIn("@State private var step = 0", wizard)
+        self.assertIn("questionContent", wizard)
+        self.assertEqual(wizard.count("viewModel.completeWebsiteBrief(brief)"), 1)
+
+    def test_vision_developer_mac_uses_real_chat_result(self):
+        card = section(CHAT, "private var websiteActivity: Message?", "private var powderRose:")
+        self.assertIn("viewModel.messages.last", card)
+        self.assertIn("ChatBubbleView(message: activity", card)
+        self.assertIn("isShowingVAICodingStudio = true", card)
+        self.assertIn('"Mac de Raphaël"', CHAT)
+        self.assertIn("let isRaphael = agent == .esther", OFFICE)
+        self.assertIn('"raphael.workstation.mac"', OFFICE)
+        self.assertIn("if agent == .yohan { addYohanTranslationKit", OFFICE)
+        self.assertIn('"yohan.workstation.headphones"', OFFICE)
+
     def test_each_agent_has_a_desktop_and_defined_limbs(self):
         self.assertIn("buildWorkstation(for: agent", OFFICE)
         station = section(OFFICE, "private func buildWorkstation(", "private func makeRobot(")

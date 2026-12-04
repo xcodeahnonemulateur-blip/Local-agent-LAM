@@ -121,7 +121,17 @@ public struct ChatScreenView: View {
                     .padding(.horizontal, 12)
                     .padding(.bottom, 8)
 
-                if !viewModel.isShowingBureau {
+                // Conserver cette unique instance quand le bouton Chat/Vision change.
+                // Les cartes et leurs états ne sont jamais recréés dans une deuxième vue.
+                if viewModel.isShowingWebsiteBuilder {
+                    websiteWorkspace(compact: viewModel.isShowingBureau) {
+                        WebsiteBuilderFlowView(viewModel: viewModel, inVision: viewModel.isShowingBureau)
+                    }
+                } else if viewModel.isShowingBureau, let activity = websiteActivity {
+                    websiteWorkspace(compact: true) {
+                        websiteActivityWindow(activity)
+                    }
+                } else if !viewModel.isShowingBureau {
                     MessageList(
                         messages: viewModel.messages,
                         isTyping: viewModel.isTyping || viewModel.bureauWebsiteRequest != nil,
@@ -154,7 +164,7 @@ public struct ChatScreenView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            // En Vision, la liste est vide : garder la barre ancrée en haut.
+            // La barre reste disponible pendant le brief, y compris dans Vision.
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -188,9 +198,6 @@ public struct ChatScreenView: View {
         }
         .fullScreenCover(isPresented: $viewModel.isShowingVAICodingStudio) {
             VAICodingStudioView(viewModel: viewModel)
-        }
-        .sheet(isPresented: $viewModel.isShowingWebsiteBuilder) {
-            WebsiteBuilderFlowView(viewModel: viewModel)
         }
         .fullScreenCover(isPresented: $isShowingLiveTranslation) {
             LiveTranslationView()
@@ -403,6 +410,42 @@ public struct ChatScreenView: View {
         }
     }
 
+    private var websiteActivity: Message? {
+        // Ces étapes sont les messages réels produits par completeWebsiteBrief, pas une simulation.
+        guard let message = viewModel.messages.last, !message.isFromUser,
+              message.content.hasPrefix("💻 **Raphaël · ") else { return nil }
+        return message
+    }
+
+    private func websiteWorkspace<Panel: View>(compact: Bool, @ViewBuilder panel: () -> Panel) -> some View {
+        let content = panel()
+        return GeometryReader { bounds in
+            content
+                .frame(maxWidth: compact ? min(460, bounds.size.width * 0.88) : .infinity,
+                       maxHeight: compact ? min(410, bounds.size.height * 0.68) : .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity,
+                       alignment: compact ? .bottomTrailing : .top)
+                .padding(.horizontal, compact ? 12 : 0)
+                .padding(.bottom, compact ? 6 : 0)
+        }
+    }
+
+    private func websiteActivityWindow(_ activity: Message) -> some View {
+        VStack(spacing: 0) {
+            WebsiteWorkspaceTitle(inVision: true)
+            ScrollView {
+                // Même carte SwiftUI et même Message que dans MessageList.
+                ChatBubbleView(message: activity,
+                               isPlayingAudio: SpeechManager.shared.isSpeaking &&
+                                   SpeechManager.shared.currentSpokenText == activity.content,
+                               onPlayTapped: { viewModel.toggleSpeechForMessage(activity.content) },
+                               onOpenStudio: { viewModel.isShowingVAICodingStudio = true })
+                    .padding(10)
+            }
+        }
+        .modifier(WebsiteWorkspaceChrome(inVision: true))
+    }
+
     private var powderRose: Color { Color(red: 0.83, green: 0.59, blue: 0.65) }
     private var roseMuted: Color { Color(red: 0.75, green: 0.58, blue: 0.63) }
     private var deepPlum: Color { Color(red: 0.22, green: 0.12, blue: 0.19) }
@@ -541,9 +584,54 @@ public struct WebsiteBrief {
 
 /// Parcours de création en cartes : type de site, idée, direction graphique et sections.
 @available(iOS 15.0, *)
+private struct WebsiteWorkspaceTitle: View {
+    let inVision: Bool
+    var onCancel: (() -> Void)? = nil
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if inVision {
+                Image(systemName: "apple.logo")
+                    .accessibilityHidden(true)
+            }
+            Text(inVision ? "Mac de Raphaël" : "Raphaël · Créateur de site")
+                .font(.subheadline.bold())
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 4)
+            if let onCancel {
+                Button("Annuler", action: onCancel)
+                    .font(.footnote.weight(.semibold))
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(Color.white.opacity(inVision ? 0.12 : 0.06))
+        .accessibilityIdentifier(inVision ? "sarah.vision.raphael.mac" : "sarah.chat.raphael.brief")
+    }
+}
+
+@available(iOS 15.0, *)
+private struct WebsiteWorkspaceChrome: ViewModifier {
+    let inVision: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .background(Color(white: inVision ? 0.09 : 0.02))
+            .clipShape(RoundedRectangle(cornerRadius: inVision ? 14 : 0))
+            .overlay {
+                RoundedRectangle(cornerRadius: inVision ? 14 : 0)
+                    .strokeBorder(Color(white: 0.70).opacity(inVision ? 0.75 : 0), lineWidth: 3)
+                    .allowsHitTesting(false)
+            }
+            .shadow(color: inVision ? .black.opacity(0.5) : .clear, radius: 12, y: 6)
+    }
+}
+
+@available(iOS 15.0, *)
 private struct WebsiteBuilderFlowView: View {
     @ObservedObject var viewModel: ChatViewModel
-    @Environment(\.dismiss) private var dismiss
+    let inVision: Bool
 
     @State private var step = 0
     @State private var category: String
@@ -673,8 +761,9 @@ private struct WebsiteBuilderFlowView: View {
         "Newsletter", "Contact"
     ]
 
-    init(viewModel: ChatViewModel) {
+    init(viewModel: ChatViewModel, inVision: Bool) {
         self.viewModel = viewModel
+        self.inVision = inVision
         let draft = viewModel.websiteDraft
         _category = State(initialValue: draft?.category ?? "")
         _name = State(initialValue: draft?.name ?? "")
@@ -689,48 +778,36 @@ private struct WebsiteBuilderFlowView: View {
     }
 
     var body: some View {
-        NavigationView {
-            ZStack {
-                Color.black.ignoresSafeArea()
-
+        VStack(spacing: 0) {
+            WebsiteWorkspaceTitle(inVision: inVision, onCancel: closeBrief)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    header
+                    progress
+                    contextRibbon
+                    questionContent
+                    navigationButtons
+                }
+                .padding(.horizontal, inVision ? 14 : 20)
+                .padding(.top, 12)
+                .padding(.bottom, 28)
+            }
+            .background {
                 RadialGradient(
                     colors: [Color.purple.opacity(0.12), Color.clear],
                     center: .topTrailing,
                     startRadius: 10,
                     endRadius: 520
                 )
-                .ignoresSafeArea()
-
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 22) {
-                        header
-                        progress
-                        contextRibbon
-                        questionContent
-                        navigationButtons
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 12)
-                    .padding(.bottom, 28)
-                }
-            }
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button("Annuler") { dismiss() }
-                        .foregroundColor(.white)
-                }
-                ToolbarItem(placement: .principal) {
-                    Text("Raphaël · Créateur de site")
-                        .font(.headline)
-                        .foregroundColor(.white)
-                }
+                .allowsHitTesting(false)
             }
         }
+        .modifier(WebsiteWorkspaceChrome(inVision: inVision))
         .preferredColorScheme(.dark)
         .onAppear {
             if viewModel.isContinuousConversationActive {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                    guard viewModel.isShowingWebsiteBuilder else { return }
                     readCurrentVoiceOptions()
                 }
             }
@@ -738,6 +815,12 @@ private struct WebsiteBuilderFlowView: View {
         .onChange(of: viewModel.websiteVoiceCommandSequence) { _ in
             handleWebsiteVoiceCommand(viewModel.websiteVoiceCommand)
         }
+    }
+
+    private func closeBrief() {
+        voiceGuideGeneration = UUID()
+        if viewModel.isContinuousConversationActive { viewModel.cancelWebsiteGuideSpeech() }
+        viewModel.isShowingWebsiteBuilder = false
     }
 
     private var header: some View {
@@ -1666,7 +1749,6 @@ private struct WebsiteBuilderFlowView: View {
         )
 
         viewModel.completeWebsiteBrief(brief)
-        dismiss()
     }
 
 
