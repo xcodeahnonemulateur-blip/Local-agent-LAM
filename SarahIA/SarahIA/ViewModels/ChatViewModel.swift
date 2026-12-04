@@ -19,6 +19,62 @@ public enum VoiceInteractionStatus: Equatable {
     case error(String)
 }
 
+// MARK: - BureauAgentCall parser (Foundation only; executed by the regression test)
+enum BureauAgentCallCommand {
+    static func normalize(_ input: String) -> String {
+        input.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "fr"))
+            .lowercased()
+            .split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: " ")
+    }
+
+    static func startsYohanCall(_ input: String) -> Bool {
+        let text = normalize(input)
+        let full = text.hasPrefix("sarah ") ? String(text.dropFirst(6)) : text
+        let prefixes = ["donne moi", "passe moi", "appelle", "fais venir", "agent appel"]
+        for prefix in prefixes {
+            for name in ["yohan", "yoann", "yoan", "johan"] {
+                let request = prefix + " " + name
+                if full == request { return true }
+                guard full.hasPrefix(request + " ") else { continue }
+                let rest = String(full.dropFirst(request.count + 1))
+                if ["je veux qu il me traduise un mot", "j aimerais qu il me traduise un mot",
+                    "je voudrais qu il me traduise un mot", "pour traduire un mot",
+                    "pour qu il me traduise un mot", "il faut qu il me traduise un mot",
+                    "s il te plait"].contains(rest) { return true }
+            }
+        }
+        return false
+    }
+
+    static func relayedWord(_ input: String) -> String? {
+        let pattern = #"(?i)^\s*(?:dis[- ]moi\s+)?sarah\s*[,，]?\s*(?:tu peux|peux[- ]tu)\s+dire\s+[àa]\s+(?:yohan|yoann|yoan|johan)\s*[,：:]?\s*(?:[çc]a veut dire quoi|que veut dire)\s+(.+?)\s*[?!.]*\s*$"#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: input, range: NSRange(input.startIndex..., in: input)),
+              let wordRange = Range(match.range(at: 1), in: input) else { return nil }
+        let word = String(input[wordRange]).trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        return isSimpleWord(word) ? word : nil
+    }
+
+    static func cancelsCall(_ input: String) -> Bool {
+        ["raccroche", "annule", "annule l appel", "raccrocher", "laisse tomber"].contains(normalize(input))
+    }
+
+    static func hebrewTransliteration(_ input: String) -> String? {
+        switch normalize(input) {
+        case "shalom", "chalom": return "שלום"
+        default: return nil
+        }
+    }
+
+    static func isSimpleWord(_ input: String) -> Bool {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        let tokens = trimmed.split(whereSeparator: \.isWhitespace)
+        return tokens.count == 1 && trimmed.contains(where: \.isLetter)
+            && trimmed.allSatisfy { $0.isLetter || $0 == "'" || $0 == "’" || $0 == "-" }
+    }
+}
+// MARK: - End BureauAgentCall parser
+
 /// ViewModel principal orchestrant l'écosystème à 4 agents (Sarah, Tom, Raphaël, Yohan),
 /// le Voice Orb, le studio VAI Coding, la reconnaissance vocale Apple Speech et la synthèse vocale multi-voix.
 @available(iOS 14.0, *)
@@ -30,7 +86,12 @@ public final class ChatViewModel: ObservableObject {
     @Published public var appMode: AppMode = .text
     @Published public var conversations: [Conversation] = []
     @Published public var currentConversationId: UUID? = nil {
-        didSet { if oldValue != currentConversationId { bureauWebsiteRequest = nil } }
+        didSet {
+            if oldValue != currentConversationId {
+                bureauWebsiteRequest = nil
+                bureauAgentCall = nil
+            }
+        }
     }
     @Published public var messages: [Message] = []
     @Published public var inputText: String = ""
@@ -65,6 +126,21 @@ public final class ChatViewModel: ObservableObject {
     }
     @Published var bureauWebsiteRequest: BureauWebsiteRequest?
 
+    struct BureauAgentCall {
+        enum Stage: Equatable {
+            case awaitingWord
+            case translating(String)
+            case answered(replyID: UUID, text: String)
+        }
+        let id: UUID
+        let conversationID: UUID
+        let voiceSession: UUID?
+        let visitsSarah: Bool
+        var stage: Stage
+    }
+    @Published private(set) var bureauAgentCall: BureauAgentCall?
+    private var bureauYohanRequests: [UUID: Int] = [:]
+
     var officeVisitActive = false
     @Published private(set) var officeMeetingEnd: Date?
 
@@ -90,7 +166,7 @@ public final class ChatViewModel: ObservableObject {
         let count = defaults.integer(forKey: "officeVisitCount") + 1
         defaults.set(count, forKey: "officeVisitCount")
         guard count >= defaults.integer(forKey: "officeMeetingVisit"), !isTyping,
-              bureauWebsiteRequest == nil, !isShowingWebsiteBuilder,
+              bureauWebsiteRequest == nil, bureauAgentCall == nil, !isShowingWebsiteBuilder,
               !isContinuousConversationActive, !LiveTranslationSession.shared.isActive else { return }
         defaults.set(now, forKey: "officeMeetingStart")
         scheduleMeetingEnd(now.addingTimeInterval(300))
@@ -777,6 +853,7 @@ public final class ChatViewModel: ObservableObject {
 
     public func cancelCurrentGeneration() {
         textRequestID = nil
+        bureauAgentCall = nil
         haptics.buttonTap()
         isTyping = false
         voiceStatus = .idle
@@ -807,6 +884,7 @@ public final class ChatViewModel: ObservableObject {
         let contextualHelp = isContinuousConversationActive &&
             confusionPhrases.contains(spontaneousPhrase)
         if LiveTranslationCommand.isActivationRequest(text) || contextualHelp {
+            bureauAgentCall = nil
             // Une commande "Translate Live" ouvre par défaut l'écoute HE → FR.
             // Le sélecteur de langues reste modifiable dans l'écran plein format.
             LiveTranslationSession.shared.setLanguages(
@@ -832,6 +910,8 @@ public final class ChatViewModel: ObservableObject {
             if isContinuousConversationActive { speakMessage(notice) }
             return
         }
+
+        if handleBureauAgentCall(text) { return }
 
         // Raphaël ouvre un vrai brief de création au lieu d'envoyer une réponse générique.
         // Le même parcours sert aussi à reprendre et améliorer la dernière maquette créée.
@@ -930,6 +1010,108 @@ public final class ChatViewModel: ObservableObject {
                 }
             }
         }
+    }
+
+    /// Un appel est une interaction locale du bureau, pas un appel téléphonique.
+    /// Les commandes explicites Translate Live ont déjà été filtrées avant ce point.
+    private func handleBureauAgentCall(_ text: String) -> Bool {
+        guard let conversationID = currentConversationId else { return false }
+
+        let relayedWord = isShowingBureau ? BureauAgentCallCommand.relayedWord(text) : nil
+        let isNewCall = isShowingBureau && (relayedWord != nil || BureauAgentCallCommand.startsYohanCall(text))
+        if isNewCall {
+            let count = bureauYohanRequests[conversationID, default: 0]
+            bureauYohanRequests[conversationID] = count + 1
+            let visitsSarah = count == 0 && !isTyping && !isSpeaking && bureauWebsiteRequest == nil
+            textRequestID = nil
+            isTyping = false
+            bureauAgentCall = BureauAgentCall(
+                id: UUID(), conversationID: conversationID,
+                voiceSession: isContinuousConversationActive ? voiceSessionGeneration : nil,
+                visitsSarah: visitsSarah, stage: .awaitingWord
+            )
+            if !visitsSarah {
+                appendMessage(Message(content: "Désolé, appelez-moi.", isFromUser: false,
+                                      agentID: AgentType.yohan.rawValue))
+            }
+            let prompt = visitsSarah ? "Yohan, viens m’aider. Quel mot veux-tu traduire ?"
+                                     : "J’appelle Yohan en audio. Quel mot veux-tu traduire ?"
+            appendMessage(Message(
+                content: relayedWord.map { "Yohan, que veut dire « \($0) » ?" } ?? prompt,
+                isFromUser: false, agentID: AgentType.sarah.rawValue
+            ))
+            if relayedWord == nil, isContinuousConversationActive && !isVoiceMicrophoneMuted {
+                // Réutiliser la parole dans la session explicitement ouverte, sans démarrer le micro.
+                voiceManager.speak(text: prompt, for: .sarah)
+            } else {
+                voiceStatus = .idle
+            }
+            if relayedWord == nil { return true }
+        }
+
+        guard var call = bureauAgentCall, call.conversationID == conversationID else { return false }
+        if case .answered = call.stage {
+            bureauAgentCall = nil
+            return false
+        }
+        if BureauAgentCallCommand.cancelsCall(text) {
+            bureauAgentCall = nil
+            isTyping = false
+            appendMessage(Message(content: "Appel à Yohan terminé.", isFromUser: false,
+                                  agentID: AgentType.sarah.rawValue))
+            voiceStatus = .idle
+            return true
+        }
+
+        let engine = TranslationEngine.shared
+        let payload = relayedWord ?? text
+        let intent = engine.parseTranslationIntent(input: payload)
+        guard call.stage == .awaitingWord, intent != nil || BureauAgentCallCommand.isSimpleWord(payload) else {
+            // Une nouvelle demande n’est pas transformée silencieusement en texte à traduire.
+            bureauAgentCall = nil
+            return false
+        }
+        let bare = payload.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        let sample = intent?.textToTranslate ?? bare
+        let canonicalHebrew = BureauAgentCallCommand.hebrewTransliteration(sample)
+        let sourceText = canonicalHebrew ?? sample
+        let source = canonicalHebrew != nil && (intent == nil || intent?.targetLanguage == .french)
+            ? "he" : (intent?.sourceLanguage ?? engine.detectLanguage(text: sample))
+        let target: TranslationEngine.TargetLanguage = intent?.targetLanguage ?? (source == "he" ? .french : .hebrew)
+        let textToTranslate = source == "he" ? sourceText : sample
+
+        call.stage = .translating(bare)
+        bureauAgentCall = call
+        isTyping = true
+        voiceStatus = isContinuousConversationActive ? .processing : .idle
+        let callID = call.id
+        let originalVoiceSession = call.voiceSession
+        Task { [weak self] in
+            let result = await engine.translateDetailed(
+                text: textToTranslate, sourceLang: source, targetLang: target, quality: .best
+            )
+            guard let self, self.currentConversationId == conversationID,
+                  var current = self.bureauAgentCall, current.id == callID else { return }
+            let valid = result.flatMap { $0.engine == .none ? nil : $0 }
+            let spoken = valid?.text ?? "Traduction indisponible avec les langues installées."
+            let bubble = valid.map { "« \(bare) » : \($0.text)" } ?? spoken
+            let attribution = valid?.engine.attribution.map { "\n\n" + $0 } ?? ""
+            let reply = Message(content: bubble + attribution,
+                                isFromUser: false, agentID: AgentType.yohan.rawValue)
+            current.stage = .answered(replyID: reply.id, text: bubble)
+            self.bureauAgentCall = current
+            self.appendMessage(reply)
+            self.isTyping = false
+            self.voiceStatus = .idle
+            if self.isContinuousConversationActive, !self.isVoiceMicrophoneMuted,
+               originalVoiceSession == self.voiceSessionGeneration {
+                self.voiceManager.speakHandoff(
+                    transitionText: "Yohan, que veut dire « \(bare) » ?",
+                    sourceAgent: .sarah, agentGreeting: spoken, targetAgent: .yohan
+                )
+            }
+        }
+        return true
     }
 
     /// Génère le site uniquement avec le véritable pipeline de modèles de code.
@@ -1077,7 +1259,7 @@ public final class ChatViewModel: ObservableObject {
         let persisted = SQLiteChatDatabase.PersistedMessage(
             id: msg.id.uuidString,
             conversationId: convId,
-            agentId: activeAgent.rawValue,
+            agentId: attributed.agentID ?? activeAgent.rawValue,
             sender: msg.isFromUser ? "user" : "assistant",
             content: msg.content,
             timestamp: Int64(msg.timestamp.timeIntervalSince1970 * 1000),

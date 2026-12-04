@@ -73,6 +73,9 @@ final class OfficeDirector {
     private let walkTurnDuration: TimeInterval = 0.04
     private let walkMoveDuration: TimeInterval = 0.55
     private var handoff: UUID?
+    private var displayedAgentCall: UUID?
+    private var displayedAgentCallStage: ChatViewModel.BureauAgentCall.Stage?
+    private var displayedAgentCallWasVisit = false
     private var lastMessage: UUID?
     private var lastUserMessage: UUID?
     private var thinkingAgent: AgentType?
@@ -908,6 +911,8 @@ final class OfficeDirector {
         isVisible = visible
         view.isPlaying = visible
         if !visible {
+            displayedAgentCall = nil
+            displayedAgentCallStage = nil
             stop()
             updateMeetingBoard(elapsed: nil)
             // Ne réinitialise pas la réunion en masquant le rendu. Au retour, son
@@ -931,6 +936,7 @@ final class OfficeDirector {
 
     func update() {
         guard isBuilt else { return }
+        if updateAgentCall() { return }
         let busyWithWebsite = model.bureauWebsiteRequest != nil
         let now = Date()
         let currentMeetingEnd = model.officeMeetingEnd.flatMap { $0 > now ? $0 : nil }
@@ -1018,6 +1024,89 @@ final class OfficeDirector {
                 label(shortText(message.content, 200), on: actor, name: "speech", height: 2.25)
             }
         }
+    }
+
+    /// Agent Appel uses the real office nodes and the existing hallway path.
+    /// No camera, microphone, or voice-mode action is triggered by rendering it.
+    private func updateAgentCall() -> Bool {
+        guard let yohan = actors[.yohan], let sarah = actors[.sarah],
+              let home = homes[.yohan] else { return false }
+        guard let call = model.bureauAgentCall else {
+            if displayedAgentCall != nil {
+                displayedAgentCall = nil
+                displayedAgentCallStage = nil
+                yohan.removeAction(forKey: "visit")
+                yohan.childNode(withName: "speech", recursively: false)?.removeFromParentNode()
+                sarah.childNode(withName: "speech", recursively: false)?.removeFromParentNode()
+                if displayedAgentCallWasVisit {
+                    let yaw = homeYaw[.yohan] ?? 0
+                    yohan.runAction(.sequence([
+                        walk(along: Array(pathIntoBubble(from: .yohan, to: yohan.position).reversed().dropFirst()) + [home]),
+                        .run { node in DispatchQueue.main.async { node.eulerAngles = SCNVector3(0, yaw, 0) } }
+                    ]), forKey: "visit")
+                }
+                displayedAgentCallWasVisit = false
+            }
+            return false
+        }
+        // Keep the text reply in Chat when Vision is hidden; do not replay the animation there.
+        if case let .answered(replyID, _) = call.stage { lastMessage = replyID }
+        guard isVisible else { return true }
+
+        if displayedAgentCall != call.id {
+            if let previous = thinkingAgent { actors[previous]?.childNode(withName: "thinking", recursively: false)?.removeFromParentNode() }
+            thinkingAgent = nil
+            displayedAgentCall = call.id
+            displayedAgentCallWasVisit = call.visitsSarah
+            displayedAgentCallStage = nil
+            yohan.removeAction(forKey: "visit")
+            yohan.childNode(withName: "speech", recursively: false)?.removeFromParentNode()
+            let spot = spotNearSarah(for: .yohan)
+            let sarahPosition = sarahHome
+            if !call.visitsSarah {
+                yohan.position = home
+                yohan.eulerAngles = SCNVector3(0, homeYaw[.yohan] ?? 0, 0)
+            } else if case .answered = call.stage {
+                yohan.position = spot
+                face(yohan, toward: sarahPosition)
+            } else {
+                let callID = call.id
+                yohan.runAction(.sequence([
+                    walk(along: pathIntoBubble(from: .yohan, to: spot)),
+                    .run { [weak self] node in
+                        DispatchQueue.main.async {
+                            guard let self, self.isVisible, self.displayedAgentCall == callID else { return }
+                            self.face(node, toward: sarahPosition)
+                        }
+                    }
+                ]), forKey: "visit")
+            }
+        }
+        guard displayedAgentCallStage != call.stage else { return true }
+        displayedAgentCallStage = call.stage
+        switch call.stage {
+        case .awaitingWord:
+            label(call.visitsSarah ? "Yohan, viens m’aider. Quel mot veux-tu traduire ?"
+                                   : "Agent Appel · Audio. Quel mot veux-tu traduire ?",
+                  on: sarah, name: "speech", height: 2.25)
+            if !call.visitsSarah {
+                label("Désolé, appelez-moi.", on: yohan, name: "speech", height: 2.25)
+            }
+        case let .translating(word):
+            let prefix = call.visitsSarah ? "Yohan, traduis « " : "Agent Appel · Audio · Yohan, traduis « "
+            label(prefix + shortText(word, 85) + " ».", on: sarah, name: "speech", height: 2.25)
+            if !call.visitsSarah {
+                label("Désolé, appelez-moi.", on: yohan, name: "speech", height: 2.25)
+            }
+        case let .answered(_, answer):
+            if call.visitsSarah {
+                sarah.childNode(withName: "speech", recursively: false)?.removeFromParentNode()
+            } else {
+                label("Agent Appel · Audio", on: sarah, name: "speech", height: 2.25)
+            }
+            label(shortText(answer, 160), on: yohan, name: "speech", height: 2.25)
+        }
+        return true
     }
 
     private func shortText(_ text: String, _ limit: Int) -> String {
