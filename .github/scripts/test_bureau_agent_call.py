@@ -20,8 +20,11 @@ assert 'label("Yohan · Audio : " + shortText(answer, 145), on: sarah' in office
 assert 'actor.isHidden = true' in office
 assert '!availability.remotelyAvailable' in handler
 assert 'Désolé, appelez-moi.' in handler
-assert 'engine.parseTranslationIntent(input: payload)' in handler
-assert 'await engine.translateDetailed(' in handler
+assert 'TranslationEngine.shared.parseTranslationIntent(input: payload)' in handler
+assert 'BureauAgentChatLocal.translate(payload)' in handler
+local = viewmodel.split("enum BureauAgentChatLocal {", 1)[1].split("/// ViewModel principal", 1)[0]
+assert 'await engine.translateDetailed(' in local
+assert 'allowModelDownload: false' in local
 assert 'originalVoiceSession == self.voiceSessionGeneration' in handler
 assert 'sourceAgent: .sarah, agentGreeting: spoken, targetAgent: .yohan' in handler
 assert 'startVoiceConversation' not in handler and 'startListening' not in handler

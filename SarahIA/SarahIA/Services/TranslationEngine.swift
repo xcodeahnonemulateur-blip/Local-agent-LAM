@@ -238,7 +238,8 @@ public final class TranslationEngine {
 
     /// Traduction avec le nom du moteur utilisé (pour afficher « Traduit par Google »).
     @available(iOS 13.0, *)
-    public func translateDetailed(text: String, sourceLang: String, targetLang: TargetLanguage, quality: Quality) async -> TranslationResult? {
+    public func translateDetailed(text: String, sourceLang: String, targetLang: TargetLanguage, quality: Quality,
+                                  allowModelDownload: Bool = true) async -> TranslationResult? {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return nil }
 
@@ -263,7 +264,7 @@ public final class TranslationEngine {
         if let cached { return record(cached) }
 
         // Secours local Google ML Kit quand aucun pack Apple prêt ne répond.
-        if let google = await GoogleOfflineTranslator.shared.translate(clean, from: source, to: target) {
+        if let google = await GoogleOfflineTranslator.shared.translate(clean, from: source, to: target, allowModelDownload: allowModelDownload) {
             return record(store(TranslationResult(text: google, engine: .googleOffline), key: cacheKey))
         }
 
@@ -526,7 +527,7 @@ private final class GoogleOfflineTranslator {
     }
 
     @available(iOS 13.0, *)
-    func translate(_ text: String, from source: String, to target: String) async -> String? {
+    func translate(_ text: String, from source: String, to target: String, allowModelDownload: Bool) async -> String? {
         let key = "\(source)|\(target)"
 
         lock.lock()
@@ -540,7 +541,7 @@ private final class GoogleOfflineTranslator {
 
         guard isReady, let translator = translator(from: source, to: target) else {
             // Pas encore téléchargé : on lance le téléchargement, les autres moteurs prennent le relais.
-            ensureDownloaded(from: source, to: target)
+            if allowModelDownload { ensureDownloaded(from: source, to: target) }
             return nil
         }
 
@@ -555,7 +556,7 @@ private final class GoogleOfflineTranslator {
     func prepare(languages: [String]) {}
 
     @available(iOS 13.0, *)
-    func translate(_ text: String, from source: String, to target: String) async -> String? {
+    func translate(_ text: String, from source: String, to target: String, allowModelDownload: Bool) async -> String? {
         nil
     }
     #endif

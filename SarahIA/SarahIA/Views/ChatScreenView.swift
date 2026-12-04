@@ -15,6 +15,7 @@ public struct ChatScreenView: View {
     @ObservedObject private var keyboard = KeyboardObserver.shared
     @Binding var isShowingSettings: Bool
 
+    @State private var isShowingAgentChat = false
     @State private var isShowingActionSheet = false
     @State private var isShowingLiveTranslation = false
     @State private var isShowingPhotoPicker = false
@@ -37,7 +38,8 @@ public struct ChatScreenView: View {
         let startedOnWatch = session.isActive && session.microphoneSource == .watch
         viewModel.stopVoiceConversation()
         viewModel.isShowingVoiceOrbModal = false
-        // Laisser à SwiftUI le temps de fermer la feuille vocale avant le plein écran.
+        isShowingAgentChat = false
+        // Laisser à SwiftUI le temps de fermer les feuilles avant le plein écran.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
             if startedOnWatch && (!session.isActive || session.microphoneSource != .watch) { return }
             isShowingLiveTranslation = true
@@ -107,7 +109,11 @@ public struct ChatScreenView: View {
             // Le bureau est toujours présent (préparé dès l'ouverture de l'app) : le bouton Vision
             // l'affiche instantanément. Il occupe tout l'écran, y compris sous les boutons du haut
             // et sous la barre de saisie, qui sont posés par-dessus.
-            BureauOvaleView(viewModel: viewModel, isVisible: viewModel.isShowingBureau)
+            BureauOvaleView(viewModel: viewModel, isVisible: viewModel.isShowingBureau) {
+                guard !isShowingLiveTranslation else { return }
+                keyboard.dismiss()
+                isShowingAgentChat = true
+            }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea()
                 .accessibilityIdentifier("sarah.vision.bureau")
@@ -198,6 +204,9 @@ public struct ChatScreenView: View {
         }
         .fullScreenCover(isPresented: $viewModel.isShowingVAICodingStudio) {
             VAICodingStudioView(viewModel: viewModel)
+        }
+        .sheet(isPresented: $isShowingAgentChat) {
+            BureauAgentChatView(viewModel: viewModel)
         }
         .fullScreenCover(isPresented: $isShowingLiveTranslation) {
             LiveTranslationView()
@@ -1854,5 +1863,277 @@ private struct SarahCameraPicker: UIViewControllerRepresentable {
             onImage(nil)
             picker.dismiss(animated: true)
         }
+    }
+}
+
+
+// MARK: - Native desktop Agent Chat
+@MainActor
+private struct BureauAgentChatView: View {
+    private struct Entry: Identifiable, Codable {
+        var id = UUID()
+        let speaker: String
+        let text: String
+        let fromUser: Bool
+    }
+
+    private struct StoredThreads: Codable {
+        var drafts: [String: String] = [:]
+        var histories: [String: [Entry]] = [:]
+    }
+
+    private enum Preview: String {
+        case audio = "Audio simulé"
+        case video = "Portrait animé · Simulation vidéo"
+    }
+
+    @ObservedObject var viewModel: ChatViewModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("sarah.bureau.agent-chat.local.v1") private var storedJSON = ""
+    @State private var threads = StoredThreads()
+    @State private var selected: AgentType = .sarah
+    @State private var pending = Set<String>()
+    @State private var preview: Preview?
+    @State private var previewPulse = false
+    @State private var viewIsOpen = false
+
+    private var threadID: String { selected.rawValue }
+    private var entries: [Entry] { threads.histories[threadID, default: []] }
+    private var draft: Binding<String> {
+        Binding(get: { threads.drafts[threadID, default: ""] }, set: {
+            threads.drafts[threadID] = String($0.prefix(2_000))
+            persist()
+        })
+    }
+
+    var body: some View {
+        NavigationView {
+            VStack(spacing: 0) {
+                agentStrip
+                Divider()
+                if let preview { previewPane(preview) }
+                conversation
+                Divider()
+                composer
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    HStack(spacing: 7) {
+                        if let icon = UIImage(named: "AgentChatDesktopIcon") {
+                            Image(uiImage: icon).resizable().scaledToFit().frame(width: 26, height: 26)
+                        } else {
+                            Image(systemName: "bubble.left.and.bubble.right.fill")
+                        }
+                        Text("Agent Chat").font(.headline)
+                    }
+                    .accessibilityAddTraits(.isHeader)
+                }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Fermer") { dismiss() }
+                }
+            }
+        }
+        .navigationViewStyle(.stack)
+        .onAppear {
+            viewIsOpen = true
+            if !storedJSON.isEmpty,
+               let value = try? JSONDecoder().decode(StoredThreads.self, from: Data(storedJSON.utf8)) {
+                threads = value
+            }
+        }
+        .onDisappear {
+            viewIsOpen = false
+            preview = nil
+        }
+        .accessibilityIdentifier("sarah.vision.agentChat.native")
+    }
+
+    private var agentStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(AgentType.allCases, id: \.rawValue) { agent in
+                    Button {
+                        selected = agent
+                        preview = nil
+                    } label: {
+                        Text(agent.displayName)
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 9)
+                            .background(AgentChatColors.chip(agent.themeColor, selected: selected == agent), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected == agent ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 15)
+            .padding(.vertical, 8)
+        }
+    }
+
+    private var conversation: some View {
+        ScrollViewReader { reader in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 11) {
+                    if entries.isEmpty {
+                        Text("Conversation avec " + selected.displayName)
+                            .font(.headline)
+                        Text(selected == .yohan ? "Essaie « shalom » ou une demande de traduction."
+                             : "Les messages de ce fil sont conservés sur cet appareil.")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(entries) { message in
+                        messageBubble(message)
+                    }
+                    if pending.contains(threadID) {
+                        ProgressView("Réponse locale en cours…")
+                            .font(.footnote)
+                    }
+                    Color.clear.frame(height: 1).id("end")
+                }
+                .padding(15)
+            }
+            .onChange(of: entries.count) { _ in reader.scrollTo("end", anchor: .bottom) }
+            .onChange(of: threadID) { _ in reader.scrollTo("end", anchor: .bottom) }
+        }
+    }
+
+    private func messageBubble(_ message: Entry) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(message.speaker).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(message.text).textSelection(.enabled)
+        }
+        .padding(11)
+        .background(message.fromUser ? Color.indigo.opacity(0.13) : Color.secondary.opacity(0.12),
+                    in: RoundedRectangle(cornerRadius: 13))
+        .frame(maxWidth: .infinity, alignment: message.fromUser ? .trailing : .leading)
+    }
+
+    private var composer: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 12) {
+                Label(selected.displayName, systemImage: "person.crop.circle")
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                Spacer()
+                Button { showPreview(.audio) } label: {
+                    Image(systemName: "phone.circle").font(.title2)
+                }.accessibilityLabel("Audio simulé")
+                Button { showPreview(.video) } label: {
+                    Image(systemName: "video.circle").font(.title2)
+                }.accessibilityLabel("Aperçu de portrait animé, sans caméra")
+            }
+            HStack(spacing: 8) {
+                TextField("Ton message", text: draft)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { sendDraft() }
+                Button(action: sendDraft) { Image(systemName: "paperplane.fill").font(.headline) }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityLabel("Envoyer le message")
+                    .disabled(draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                              pending.contains(threadID))
+            }
+        }
+        .padding(12)
+    }
+
+    private func previewPane(_ mode: Preview) -> some View {
+        VStack(spacing: 7) {
+            HStack {
+                Text(mode.rawValue).font(.caption.weight(.bold))
+                Spacer()
+                Button("Quitter") { preview = nil }.font(.caption)
+            }
+            Image(systemName: "person.crop.circle.fill")
+                .resizable().scaledToFit().frame(width: 53, height: 53)
+                .foregroundStyle(selected.themeColor)
+                .scaleEffect(mode == .video && previewPulse ? 1.07 : 1)
+                .accessibilityHidden(true)
+            Text(selected.displayName).font(.subheadline.weight(.semibold))
+            if mode == .video {
+                Text("Aucun flux vidéo · Caméra désactivée").font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+        .padding(12)
+        .background(Color.secondary.opacity(0.10))
+        .onAppear { animatePortrait(mode) }
+        .onChange(of: mode) { animatePortrait($0) }
+    }
+
+    private func showPreview(_ mode: Preview) {
+        if let event = viewModel.officeEvent(for: selected), !event.remotelyAvailable {
+            preview = nil
+            append(Entry(speaker: "Sarah", text: selected.displayName + " n’est pas joignable aujourd’hui.",
+                         fromUser: false), to: threadID)
+            return
+        }
+        preview = preview == mode ? nil : mode
+    }
+
+    private func animatePortrait(_ mode: Preview) {
+        previewPulse = false
+        guard mode == .video, !reduceMotion else { return }
+        withAnimation(.easeInOut(duration: 1.25).repeatForever(autoreverses: true)) {
+            previewPulse = true
+        }
+    }
+
+    private func sendDraft() {
+        let text = draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let thread = threadID
+        guard !text.isEmpty, !pending.contains(thread) else { return }
+        let relayed = selected == .sarah ? BureauAgentCallCommand.relayedWord(text) : nil
+        let recipient: AgentType = relayed == nil ? selected : .yohan
+        let previous = threads.histories[thread, default: []].suffix(6)
+            .map { $0.speaker + ": " + String($0.text.prefix(450)) }.joined(separator: "\n")
+        // L’icône audio n’ouvre jamais le micro. La synthèse n’est possible que dans
+        // une conversation vocale déjà ouverte explicitement et restée active.
+        let token = preview == .audio ? viewModel.bureauAgentChatVoiceToken() : nil
+        draft.wrappedValue = ""
+        append(Entry(speaker: "Toi", text: text, fromUser: true), to: thread)
+
+        if let event = viewModel.officeEvent(for: recipient), !event.remotelyAvailable {
+            append(Entry(speaker: "Sarah", text: recipient.displayName + " n’est pas joignable aujourd’hui.",
+                         fromUser: false), to: thread)
+            return
+        }
+        pending.insert(thread)
+        Task { @MainActor in
+            let output: String
+            let spoken: String
+            if recipient == .yohan {
+                let payload = relayed ?? text
+                let result = await BureauAgentChatLocal.translate(payload)
+                output = result.display + result.attribution
+                spoken = result.spoken
+            } else {
+                output = await BureauAgentChatLocal.reply(to: text, as: recipient, history: previous)
+                spoken = output
+            }
+            guard viewIsOpen else { return }
+            append(Entry(speaker: recipient.displayName, text: String(output.prefix(4_000)), fromUser: false), to: thread)
+            pending.remove(thread)
+            if thread == threadID, preview == .audio {
+                viewModel.speakBureauAgentChatReply(spoken, as: recipient, token: token)
+            }
+        }
+    }
+
+    private func append(_ entry: Entry, to thread: String) {
+        threads.histories[thread] = Array((threads.histories[thread, default: []] + [entry]).suffix(60))
+        persist()
+    }
+
+    private func persist() {
+        guard let data = try? JSONEncoder().encode(threads) else { return }
+        storedJSON = String(decoding: data, as: UTF8.self)
+    }
+}
+
+private enum AgentChatColors {
+    static func chip(_ tint: Color, selected: Bool) -> Color {
+        selected ? tint.opacity(0.24) : Color.secondary.opacity(0.10)
     }
 }

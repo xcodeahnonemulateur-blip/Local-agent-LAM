@@ -111,6 +111,55 @@ enum BureauAgentCallCommand {
 }
 // MARK: - End BureauAgentCall parser
 
+/// Traduction d'Agent Appel et d'Agent Chat ; moteurs installés seulement.
+@MainActor
+enum BureauAgentChatLocal {
+    struct Translation {
+        let display: String
+        let spoken: String
+        let attribution: String
+    }
+
+    static func translate(_ payload: String) async -> Translation {
+        let engine = TranslationEngine.shared
+        let intent = engine.parseTranslationIntent(input: payload)
+        let bare = payload.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        let sample = intent?.textToTranslate ?? bare
+        let canonicalHebrew = BureauAgentCallCommand.hebrewTransliteration(sample)
+        let sourceText = canonicalHebrew ?? sample
+        let source = canonicalHebrew != nil && (intent == nil || intent?.targetLanguage == .french)
+            ? "he" : (intent?.sourceLanguage ?? engine.detectLanguage(text: sample))
+        let target: TranslationEngine.TargetLanguage = intent?.targetLanguage ?? (source == "he" ? .french : .hebrew)
+        let result = await engine.translateDetailed(
+            text: source == "he" ? sourceText : sample, sourceLang: source, targetLang: target,
+            quality: .best, allowModelDownload: false
+        )
+        let valid = result.flatMap { $0.engine == .none ? nil : $0 }
+        let spoken = valid?.text ?? "Traduction indisponible avec les langues installées."
+        return Translation(display: valid.map { "« \(bare) » : \($0.text)" } ?? spoken,
+                           spoken: spoken, attribution: valid?.engine.attribution.map { "\n\n" + $0 } ?? "")
+    }
+
+    static func reply(to text: String, as agent: AgentType, history: String) async -> String {
+        guard (SarahEnginePackInstaller.chatURL != nil || ModelSelectionEngine.shared.isLocalGGUFAllowed()),
+              BackgroundModelDownloader.isModelDownloaded,
+              let modelURL = BackgroundModelDownloader.localModelURL else {
+            return "Le modèle de conversation local n’est pas installé. Ouvre Réglages pour le préparer."
+        }
+        let system = "Tu es \(agent.displayName), un agent local dans le bureau de Sarah. Réponds avec concision en français, sans lancer aucune action, sans accès réseau, ni prétendre avoir utilisé le micro ou la caméra."
+        let prompt = history.isEmpty ? text : "Historique de ce fil :\n" + history + "\n\nDernier message :\n" + text
+        return await withCheckedContinuation { continuation in
+            QwenLocalCodeRuntime.shared.generate(
+                modelURL: modelURL, system: system, user: prompt, maxTokens: 192
+            ) { result in
+                let response = (try? result.get())?.trimmingCharacters(in: .whitespacesAndNewlines)
+                continuation.resume(returning: response.flatMap { $0.isEmpty ? nil : $0 }
+                                    ?? "Le moteur local n’a pas généré de réponse.")
+            }
+        }
+    }
+}
+
 /// ViewModel principal orchestrant l'écosystème à 4 agents (Sarah, Tom, Raphaël, Yohan),
 /// le Voice Orb, le studio VAI Coding, la reconnaissance vocale Apple Speech et la synthèse vocale multi-voix.
 @available(iOS 14.0, *)
@@ -1126,23 +1175,14 @@ public final class ChatViewModel: ObservableObject {
             return true
         }
 
-        let engine = TranslationEngine.shared
         let payload = relayedWord ?? text
-        let intent = engine.parseTranslationIntent(input: payload)
+        let intent = TranslationEngine.shared.parseTranslationIntent(input: payload)
         guard call.stage == .awaitingWord, intent != nil || BureauAgentCallCommand.isSimpleWord(payload) else {
             // Une nouvelle demande n’est pas transformée silencieusement en texte à traduire.
             bureauAgentCall = nil
             return false
         }
         let bare = payload.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
-        let sample = intent?.textToTranslate ?? bare
-        let canonicalHebrew = BureauAgentCallCommand.hebrewTransliteration(sample)
-        let sourceText = canonicalHebrew ?? sample
-        let source = canonicalHebrew != nil && (intent == nil || intent?.targetLanguage == .french)
-            ? "he" : (intent?.sourceLanguage ?? engine.detectLanguage(text: sample))
-        let target: TranslationEngine.TargetLanguage = intent?.targetLanguage ?? (source == "he" ? .french : .hebrew)
-        let textToTranslate = source == "he" ? sourceText : sample
-
         call.stage = .translating(bare)
         bureauAgentCall = call
         isTyping = true
@@ -1150,18 +1190,12 @@ public final class ChatViewModel: ObservableObject {
         let callID = call.id
         let originalVoiceSession = call.voiceSession
         Task { [weak self] in
-            let result = await engine.translateDetailed(
-                text: textToTranslate, sourceLang: source, targetLang: target, quality: .best
-            )
+            let result = await BureauAgentChatLocal.translate(payload)
             guard let self, self.currentConversationId == conversationID,
                   var current = self.bureauAgentCall, current.id == callID else { return }
-            let valid = result.flatMap { $0.engine == .none ? nil : $0 }
-            let spoken = valid?.text ?? "Traduction indisponible avec les langues installées."
-            let bubble = valid.map { "« \(bare) » : \($0.text)" } ?? spoken
-            let attribution = valid?.engine.attribution.map { "\n\n" + $0 } ?? ""
-            let reply = Message(content: bubble + attribution,
+            let reply = Message(content: result.display + result.attribution,
                                 isFromUser: false, agentID: AgentType.yohan.rawValue)
-            current.stage = .answered(replyID: reply.id, text: bubble)
+            current.stage = .answered(replyID: reply.id, text: result.display)
             self.bureauAgentCall = current
             self.appendMessage(reply)
             self.isTyping = false
@@ -1170,11 +1204,20 @@ public final class ChatViewModel: ObservableObject {
                originalVoiceSession == self.voiceSessionGeneration {
                 self.voiceManager.speakHandoff(
                     transitionText: "Yohan, que veut dire « \(bare) » ?",
-                    sourceAgent: .sarah, agentGreeting: spoken, targetAgent: .yohan
+                    sourceAgent: .sarah, agentGreeting: result.spoken, targetAgent: .yohan
                 )
             }
         }
         return true
+    }
+
+    func bureauAgentChatVoiceToken() -> UUID? {
+        isContinuousConversationActive && !isVoiceMicrophoneMuted ? voiceSessionGeneration : nil
+    }
+
+    func speakBureauAgentChatReply(_ text: String, as agent: AgentType, token: UUID?) {
+        guard let token, token == bureauAgentChatVoiceToken() else { return }
+        voiceManager.speak(text: text, for: agent)
     }
 
     /// Génère le site uniquement avec le véritable pipeline de modèles de code.

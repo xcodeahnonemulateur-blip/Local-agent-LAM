@@ -19,6 +19,7 @@ struct BureauOvaleView: UIViewRepresentable {
     @ObservedObject var viewModel: ChatViewModel
     /// Le bureau reste dans l'écran (préparé à l'ouverture de l'app) ; il ne s'anime que s'il est visible.
     var isVisible: Bool = true
+    var openAgentChat: () -> Void
 
     func makeCoordinator() -> OfficeDirector { OfficeDirector(viewModel: viewModel) }
 
@@ -29,6 +30,7 @@ struct BureauOvaleView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: SCNView, context: Context) {
+        context.coordinator.openAgentChat = openAgentChat
         context.coordinator.setVisible(isVisible, in: view)
         context.coordinator.update()
     }
@@ -55,6 +57,10 @@ private final class GestureBridge: NSObject {
     var onDoubleTap: (() -> Void)?
     @objc func pan(_ gesture: UIPanGestureRecognizer) { onPan?(gesture) }
     @objc func pinch(_ gesture: UIPinchGestureRecognizer) { onPinch?(gesture) }
+    var onOpenAgentChat: (() -> Bool)?
+    var onDesktopTap: ((UITapGestureRecognizer) -> Void)?
+    @objc func openAccessibleAgentChat() -> Bool { onOpenAgentChat?() ?? false }
+    @objc func desktopTap(_ gesture: UITapGestureRecognizer) { onDesktopTap?(gesture) }
     @objc func doubleTap() { onDoubleTap?() }
 }
 
@@ -93,6 +99,8 @@ final class OfficeDirector {
     private let cameraTilt = SCNNode()
     private let cameraNode = SCNNode()
     private let gestures = GestureBridge()
+    var openAgentChat: (() -> Void)?
+    private static let agentChatHitCategory = 1 << 8
     private let defaultYaw: Float = 0
     private let defaultPitch: Float = 0.73
     private let pitchRange: ClosedRange<Float> = 0.38...1.2
@@ -189,6 +197,33 @@ final class OfficeDirector {
         let reset = UITapGestureRecognizer(target: gestures, action: #selector(GestureBridge.doubleTap))
         reset.numberOfTapsRequired = 2
         view.addGestureRecognizer(reset)
+
+        let desktopTap = UITapGestureRecognizer(target: gestures, action: #selector(GestureBridge.desktopTap(_:)))
+        desktopTap.require(toFail: reset)
+        view.addGestureRecognizer(desktopTap)
+        view.isAccessibilityElement = true
+        view.accessibilityCustomActions = [
+            UIAccessibilityCustomAction(name: "Ouvrir Agent Chat sur le Mac de Sarah",
+                                        target: gestures, selector: #selector(GestureBridge.openAccessibleAgentChat))
+        ]
+        gestures.onOpenAgentChat = { [weak self] in
+            guard let self, self.isVisible, self.isBuilt, let open = self.openAgentChat else { return false }
+            open()
+            return true
+        }
+        gestures.onDesktopTap = { [weak self, weak view] recognizer in
+            guard recognizer.state == .ended, let view, let self else { return }
+            let point = recognizer.location(in: view)
+            let hits = view.hitTest(point, options: [
+                .categoryBitMask: Self.agentChatHitCategory,
+                .backFaceCulling: true
+            ])
+            guard hits.contains(where: {
+                $0.node.name == "sarah.workstation.agentChatIcon" ||
+                    $0.node.name == "sarah.workstation.agentChatDesktop"
+            }) else { return }
+            _ = self.gestures.onOpenAgentChat?()
+        }
 
         gestures.onPan = { [weak self] gesture in
             guard let self = self, let host = gesture.view else { return }
@@ -412,7 +447,8 @@ final class OfficeDirector {
         )
         monitor.name = "sarah.workstation.externalMonitor"
         monitor.eulerAngles.y = .pi - 0.16
-        texturePlate(desktop, width: 1.16, height: 0.65, z: 0.030, parent: monitor)
+        let desktopScreen = texturePlate(desktop, width: 1.16, height: 0.65, z: 0.030, parent: monitor)
+        installAgentChatIcon(on: desktopScreen, width: 1.16, height: 0.65)
 
         box(0.61, 0.034, 0.22, silver, at: SCNVector3(0, 0.961, 1.23), in: desk)
         addKeycaps(to: desk, y: 0.982, centerZ: 1.23, stepX: 0.051, stepZ: 0.045)
@@ -436,6 +472,7 @@ final class OfficeDirector {
                         at: SCNVector3(0, 0.225, 0), in: hinge)
         let display = texturePlate(desktop, width: 0.665, height: 0.40, z: -0.014, parent: lid)
         display.eulerAngles.y = .pi
+        installAgentChatIcon(on: display, width: 0.665, height: 0.40)
         texturePlate(macBookMark(), width: 0.14, height: 0.14, z: 0.014, parent: lid)
 
         let chair = SCNNode()
@@ -496,6 +533,32 @@ final class OfficeDirector {
         node.castsShadow = false
         parent.addChildNode(node)
         return node
+    }
+
+    /// La surface du véritable écran simulé est aussi une cible tactile agrandie.
+    /// L'icône reste attachée au plan SceneKit, y compris pendant le zoom et la rotation.
+    private func installAgentChatIcon(on desktop: SCNNode, width: CGFloat, height: CGFloat) {
+        desktop.name = "sarah.workstation.agentChatDesktop"
+        desktop.categoryBitMask |= Self.agentChatHitCategory
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 156, height: 148)).image { _ in
+            let tile = CGRect(x: 24, y: 1, width: 108, height: 108)
+            if let icon = UIImage(named: "AgentChatDesktopIcon") {
+                icon.draw(in: tile)
+            } else {
+                UIColor(red: 0.25, green: 0.20, blue: 0.73, alpha: 1).setFill()
+                UIBezierPath(roundedRect: tile, cornerRadius: 28).fill()
+                UIImage(systemName: "bubble.left.and.bubble.right.fill")?
+                    .withTintColor(.white, renderingMode: .alwaysOriginal)
+                    .draw(in: CGRect(x: 46, y: 27, width: 64, height: 58))
+            }
+            drawScreenText("Agent Chat", x: 14, y: 111, size: 23, color: .white)
+        }
+        let icon = texturePlate(image, width: width * 0.21, height: height * 0.36, z: 0.002, parent: desktop)
+        icon.name = "sarah.workstation.agentChatIcon"
+        icon.categoryBitMask |= Self.agentChatHitCategory
+        icon.position.x = -Float(width) * 0.36
+        icon.position.y = Float(height) * 0.13
+        icon.renderingOrder = 2
     }
 
     /// Texture de bureau inspirée de macOS, pas un système simulé.
