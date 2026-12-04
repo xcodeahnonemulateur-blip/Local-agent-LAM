@@ -3,6 +3,7 @@ import UIKit
 
 /// Present inside Settings > Connexion Desktop in the host iOS app.
 public struct SarayaConnectionSettingsView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var model: SarayaConnectionModel
     @State private var scanner: Bool
     @State private var pastedInvitation = ""
@@ -35,7 +36,7 @@ public struct SarayaConnectionSettingsView: View {
             Section {
                 Button { scanner = true } label: { Label("Scanner le code Orbit", systemImage: "viewfinder") }
                     .disabled(model.busy)
-                Text("Sur votre PC, ouvrez la connexion téléphone. Cadrez les six anneaux et le A au centre. Les deux appareils doivent être sur le même réseau Wi-Fi.")
+                Text("Sur votre PC, ouvrez la connexion téléphone. Cadrez les six anneaux et le A au centre. Les deux appareils doivent être sur le même réseau Wi-Fi. Le code à six anneaux jumelle directement le PC vérifié.")
                     .font(.footnote).foregroundStyle(.secondary)
                 DisclosureGroup("Invitation de secours") {
                     TextEditor(text: $pastedInvitation).frame(minHeight: 100)
@@ -71,12 +72,16 @@ public struct SarayaConnectionSettingsView: View {
         }
         .navigationTitle("Connexion Desktop")
         .task { model.start() }
+        .onChange(of: scenePhase) { phase in
+            if phase == .background { model.stop() }
+            else if phase == .active { model.start() }
+        }
         .sheet(isPresented: $scanner) {
             NavigationStack {
                 QRScanner { result in
                     scanner = false
                     switch result {
-                    case .success(.apple(let seed)): Task { await model.scanApple(seed) }
+                    case .success(.apple(let seed)): Task { await model.pairFromSixRingScan(seed) }
                     case .success(.orbital(let payload)):
                         Task { await model.scanOrbital(host: payload.host, port: payload.port,
                             certificatePrefix: payload.certificatePrefix, secret: payload.secret) }

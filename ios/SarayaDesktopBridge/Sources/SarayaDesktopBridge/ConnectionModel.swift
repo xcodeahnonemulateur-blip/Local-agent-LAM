@@ -23,16 +23,15 @@ public final class SarayaConnectionModel: ObservableObject {
     private var handledRequests = Set<String>()
     private var polling: Task<Void, Never>?
     private var loaded = false
+    private var roundScanID: UUID?
 
     public init(adapter: any SarayaSyncAdapter) { self.adapter = adapter }
 
     /// Keep this model at app lifetime. Call start while the iPhone app is active and stop on background.
     public func start() {
         guard polling == nil else { return }
-        if !loaded {
-            do { desktops = try keychain.load([TrustedDesktop].self, account: "desktops") ?? []; loaded = true }
-            catch { self.error = error.localizedDescription; return }
-        }
+        do { try loadKnownDesktops() }
+        catch { self.error = error.localizedDescription; return }
         discovery.onEndpoints = { [weak self] endpoints in self?.discoveredEndpoints = endpoints }
         discovery.start()
         polling = Task { [weak self] in
@@ -43,7 +42,14 @@ public final class SarayaConnectionModel: ObservableObject {
             }
         }
     }
+    private func loadKnownDesktops() throws {
+        guard !loaded else { return }
+        desktops = try keychain.load([TrustedDesktop].self, account: "desktops") ?? []
+        loaded = true
+    }
+
     public func stop() {
+        roundScanID = nil
         polling?.cancel(); polling = nil; discovery.stop()
         online = false; activeEndpoint = nil; activeDesktopID = nil
     }
@@ -68,18 +74,49 @@ public final class SarayaConnectionModel: ObservableObject {
             self.error = error.localizedDescription
         }
     }
-    func scanApple(_ seed: Data) async {
+    /// The deliberate scan of the six-ring code is the sole consent for this pairing.
+    /// Legacy QR and pasted invitations still use their explicit confirmation path.
+    func pairFromSixRingScan(_ seed: Data) async {
         guard !busy, seed.count == 12 else { return }
+        let scanID = UUID()
+        roundScanID = scanID
         busy = true; invitation = nil; error = nil; status = "Recherche du PC sur le réseau local…"
-        defer { busy = false }
-        discovery.start()
+        defer {
+            if roundScanID == scanID { roundScanID = nil }
+            busy = false
+        }
+        do {
+            try loadKnownDesktops()
+            discovery.onEndpoints = { [weak self] endpoints in self?.discoveredEndpoints = endpoints }
+            discovery.start()
+            let verified = try await findSixRingInvitation(seed, scanID: scanID)
+            try requirePairingCurrent(scanID)
+            status = "Ordinateur vérifié. Connexion…"
+            try await completePairing(verified, roundScan: scanID)
+        } catch is CancellationError {
+            return
+        } catch {
+            guard roundScanID == scanID else { return }
+            status = "Jumelage non effectué"
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func requirePairingCurrent(_ scanID: UUID?) throws {
+        try Task.checkCancellation()
+        if let scanID, roundScanID != scanID { throw CancellationError() }
+    }
+
+    private func findSixRingInvitation(_ seed: Data, scanID: UUID) async throws -> PairingInvitation {
         let secret = Data(SHA256.hash(data: seed).prefix(16)).base64EncodedString()
             .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
         var tried = Set<String>()
         for _ in 0..<12 {
+            try requirePairingCurrent(scanID)
             for (id, addresses) in discoveredEndpoints {
                 guard let pin = discovery.pins[id] else { continue }
                 for address in addresses.prefix(4) where tried.insert(address + pin).inserted {
+                    try requirePairingCurrent(scanID)
                     do {
                         let endpoint = try SarayaProtocol.endpoint(address)
                         let client = PinnedHTTPClient(endpoint: endpoint, fingerprint: pin)
@@ -88,71 +125,86 @@ public final class SarayaConnectionModel: ObservableObject {
                         let nonce = UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
                         let response = try await client.request(Proof.self, path: "/v1/apple/proof",
                             body: SarayaProtocol.encode(Challenge(challenge: nonce)))
+                        try requirePairingCurrent(scanID)
                         let message = Data(("saraya-apple-v1:" + pin + ":" + nonce).utf8)
                         let expected = HMAC<SHA256>.authenticationCode(for: message, using: SymmetricKey(data: seed))
                             .map { String(format: "%02x", $0) }.joined()
                         guard response.proof == expected, let host = endpoint.host, let port = endpoint.port else { continue }
-                        invitation = try await PinnedHTTPClient.orbitalInvitation(host: host, port: port,
+                        let verified = try await PinnedHTTPClient.orbitalInvitation(host: host, port: port,
                             certificatePrefix: String(pin.prefix(32)), secret: secret)
-                        status = "Ordinateur vérifié — confirmez le jumelage"; return
+                        try requirePairingCurrent(scanID)
+                        return try PinnedHTTPClient.validateSixRingIdentity(verified, desktopID: id, fingerprint: pin)
+                    } catch is CancellationError {
+                        throw CancellationError()
                     } catch { continue }
                 }
             }
-            do { try await Task.sleep(nanoseconds: 450_000_000) } catch { return }
+            try await Task.sleep(nanoseconds: 450_000_000)
         }
-        status = "Ordinateur introuvable"
-        error = "Vérifiez le Wi-Fi et l’autorisation Réseau local, puis scannez le nouveau code."
+        throw SarayaBridgeError.server("Aucun ordinateur n’a validé ce code. Vérifiez le Wi-Fi et l’autorisation Réseau local, puis scannez le nouveau code.")
     }
     public func cancelPairing() { invitation = nil }
 
-    /// The UI must show the computer name and ask for confirmation before calling this method.
+    /// Only for the legacy, manually confirmed invitations.
     public func confirmPairing() async {
         guard !busy, let invitation else { return }
         busy = true; defer { busy = false }
-        do {
-            guard let expiry = SarayaProtocol.date(invitation.expiresAt), expiry > Date() else {
-                throw SarayaBridgeError.expiredInvitation
-            }
-            let deviceID = try keychain.deviceID()
-            struct Body: Encodable { let secret: String; let deviceId: String; let name: String }
-            let body = try SarayaProtocol.encode(Body(secret: invitation.secret, deviceId: deviceID, name: UIDevice.current.name))
-            var lastError: Error = SarayaBridgeError.noDesktop
-            for candidate in invitation.endpoints {
-                do {
-                    let endpoint = try SarayaProtocol.endpoint(candidate)
-                    let client = PinnedHTTPClient(endpoint: endpoint, fingerprint: invitation.certificateSha256)
-                    if let known = desktops.first(where: { $0.id == invitation.desktopId }) {
-                        guard known.certificateSha256 == invitation.certificateSha256 else {
-                            throw SarayaBridgeError.server("L’empreinte du PC a changé. Révoquez l’ancien jumelage sur les deux appareils avant de l’associer à nouveau.")
-                        }
-                        // Rescanning after a DHCP address change refreshes the address only.
-                        // It never overwrites trust or creates a second pairing for the same phone.
-                        let response = try await client.request(StatusResponse.self, path: "/v1/status", token: known.token)
-                        guard response.desktopId == known.id, response.protocolVersion == 1 else { throw SarayaBridgeError.invalidResponse }
-                        var next = desktops
-                        if let index = next.firstIndex(where: { $0.id == known.id }) { next[index].endpoints = invitation.endpoints }
-                        try keychain.save(next, account: "desktops"); desktops = next
-                        self.invitation = nil; activeEndpoint = endpoint; activeDesktopID = known.id
-                        online = true; status = "Reconnecté à \(known.name)"; error = nil; start(); return
+        do { try await completePairing(invitation) }
+        catch { self.error = error.localizedDescription }
+    }
+
+    private func completePairing(_ invitation: PairingInvitation, roundScan: UUID? = nil) async throws {
+        try requirePairingCurrent(roundScan)
+        try loadKnownDesktops()
+        guard let expiry = SarayaProtocol.date(invitation.expiresAt), expiry > Date() else {
+            throw SarayaBridgeError.expiredInvitation
+        }
+        let deviceID = try keychain.deviceID()
+        struct Body: Encodable { let secret: String; let deviceId: String; let name: String }
+        let body = try SarayaProtocol.encode(Body(secret: invitation.secret, deviceId: deviceID, name: UIDevice.current.name))
+        var lastError: Error = SarayaBridgeError.noDesktop
+        for candidate in invitation.endpoints {
+            try requirePairingCurrent(roundScan)
+            do {
+                let endpoint = try SarayaProtocol.endpoint(candidate)
+                let client = PinnedHTTPClient(endpoint: endpoint, fingerprint: invitation.certificateSha256)
+                if let known = desktops.first(where: { $0.id == invitation.desktopId }) {
+                    guard known.certificateSha256 == invitation.certificateSha256 else {
+                        throw SarayaBridgeError.server("L’empreinte du PC a changé. Révoquez l’ancien jumelage sur les deux appareils avant de l’associer à nouveau.")
                     }
-                    let response = try await client.request(PairResponse.self, path: "/v1/pair", body: body)
-                    guard response.protocolVersion == 1, response.desktopId == invitation.desktopId,
-                          response.token.range(of: "^[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil else {
-                        throw SarayaBridgeError.invalidResponse
-                    }
-                    let desktop = TrustedDesktop(id: response.desktopId, name: response.name,
-                        endpoints: invitation.endpoints, certificateSha256: invitation.certificateSha256, token: response.token)
-                    let next = desktops.filter { $0.id != desktop.id } + [desktop]
-                    try keychain.save(next, account: "desktops")
-                    desktops = next; self.invitation = nil; activeDesktopID = desktop.id; activeEndpoint = endpoint
-                    online = true; status = "Connecté à \(desktop.name)"; error = nil
-                    start(); return
-                } catch { lastError = error }
-            }
-            throw lastError
-        } catch { self.error = error.localizedDescription }
+                    // Rescanning after a DHCP address change refreshes the address only.
+                    // It never overwrites trust or creates a second pairing for the same phone.
+                    let response = try await client.request(StatusResponse.self, path: "/v1/status", token: known.token)
+                    try requirePairingCurrent(roundScan)
+                    guard response.desktopId == known.id, response.protocolVersion == 1 else { throw SarayaBridgeError.invalidResponse }
+                    var next = desktops
+                    if let index = next.firstIndex(where: { $0.id == known.id }) { next[index].endpoints = invitation.endpoints }
+                    try keychain.save(next, account: "desktops"); desktops = next
+                    self.invitation = nil; activeEndpoint = endpoint; activeDesktopID = known.id
+                    online = true; status = "Reconnecté à \(known.name)"; error = nil; start(); return
+                }
+                guard expiry > Date() else { throw SarayaBridgeError.expiredInvitation }
+                let response = try await client.request(PairResponse.self, path: "/v1/pair", body: body)
+                try requirePairingCurrent(roundScan)
+                guard response.protocolVersion == 1, response.desktopId == invitation.desktopId,
+                      response.token.range(of: "^[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil else {
+                    throw SarayaBridgeError.invalidResponse
+                }
+                let desktop = TrustedDesktop(id: response.desktopId, name: response.name,
+                    endpoints: invitation.endpoints, certificateSha256: invitation.certificateSha256, token: response.token)
+                let next = desktops.filter { $0.id != desktop.id } + [desktop]
+                try keychain.save(next, account: "desktops")
+                desktops = next; self.invitation = nil; activeDesktopID = desktop.id; activeEndpoint = endpoint
+                online = true; status = "Connecté à \(desktop.name)"; error = nil
+                start(); return
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch { lastError = error }
+        }
+        throw lastError
     }
     public func refresh() async {
+        guard !busy else { return }
         guard !desktops.isEmpty else { status = "Aucun ordinateur associé"; online = false; return }
         for desktop in desktops {
             let candidates = ([activeDesktopID == desktop.id ? activeEndpoint?.absoluteString : nil].compactMap { $0 }
@@ -165,6 +217,7 @@ public final class SarayaConnectionModel: ObservableObject {
                     let endpoint = try SarayaProtocol.endpoint(candidate)
                     let client = PinnedHTTPClient(endpoint: endpoint, fingerprint: desktop.certificateSha256)
                     let response = try await client.request(StatusResponse.self, path: "/v1/status", token: desktop.token)
+                    guard !busy, !Task.isCancelled else { return }
                     guard response.protocolVersion == 1, response.desktopId == desktop.id else { continue }
                     online = true; activeEndpoint = endpoint; activeDesktopID = desktop.id
                     status = "Connecté à \(desktop.name)"
@@ -181,6 +234,7 @@ public final class SarayaConnectionModel: ObservableObject {
                 } catch { continue }
             }
         }
+        guard !busy, !Task.isCancelled else { return }
         online = false; activeEndpoint = nil; activeDesktopID = nil
         status = "Ordinateur indisponible — vos données restent sur l’iPhone"
     }

@@ -3,6 +3,18 @@ import UIKit
 @testable import SarayaDesktopBridge
 
 final class AppleRingTests: XCTestCase {
+    func testBrightCircleTooCloseToEdgeIsNotAValidCode() {
+        let size = 96
+        var pixels = [UInt8](repeating: 14, count: size * size)
+        for y in 68..<80 {
+            for x in 68..<80 {
+                let dx = Double(x) - 73.5, dy = Double(y) - 73.5
+                if dx * dx + dy * dy <= 36 { pixels[y * size + x] = 245 }
+            }
+        }
+        XCTAssertNil(AppleRingReader.decode(luma: pixels, width: size, height: size))
+    }
+
     func testWindowsScreenshotAndDamagedFrames() throws {
         let url = try XCTUnwrap(Bundle.module.url(forResource: "apple-six-rings", withExtension: "png"))
         let image = try XCTUnwrap(UIImage(contentsOfFile: url.path)?.cgImage)

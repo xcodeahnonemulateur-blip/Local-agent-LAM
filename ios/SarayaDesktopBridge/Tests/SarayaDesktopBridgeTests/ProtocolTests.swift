@@ -10,6 +10,18 @@ final class ProtocolTests: XCTestCase {
             data: ["title": .string(title), "agentId": .string("sarah"), "projectId": .null,
                    "createdAt": .string("2026-11-07T12:00:00.000Z")])
     }
+    func testSixRingIdentityRequiresTheFullChallengedFingerprintAndDesktopID() throws {
+        let pin = String(repeating: "a", count: 64)
+        let invitation = PairingInvitation(protocol: "saraya-pair", version: 1, desktopId: conversationID,
+            name: "PC Saraya", endpoints: ["https://192.168.1.10:50000"], certificateSha256: pin,
+            secret: String(repeating: "b", count: 22), expiresAt: "2026-11-07T12:02:00Z")
+        XCTAssertNoThrow(try PinnedHTTPClient.validateSixRingIdentity(invitation, desktopID: conversationID, fingerprint: pin))
+        XCTAssertThrowsError(try PinnedHTTPClient.validateSixRingIdentity(invitation, desktopID: origin, fingerprint: pin))
+        let samePrefix = String(pin.prefix(32)) + String(repeating: "b", count: 32)
+        XCTAssertThrowsError(try PinnedHTTPClient.validateSixRingIdentity(invitation, desktopID: conversationID,
+            fingerprint: samePrefix))
+    }
+
     func testInvitationExpirationAndLANRestriction() throws {
         let now = try XCTUnwrap(SarayaProtocol.date("2026-11-07T12:00:00.000Z"))
         let valid: [String: Any] = ["protocol": "saraya-pair", "version": 1, "desktopId": conversationID,

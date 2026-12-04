@@ -263,7 +263,9 @@ enum AppleRingReader {
         for (left,top,dx,dy) in candidates.sorted(by: { $0.2 > $1.2 }).prefix(12) {
             let cx = Double(left)+Double(dx-1)/2, cy = Double(top)+Double(dy-1)/2
             let sx = Double(dx)/256, sy = Double(dy)/256
-            guard cx-478*sx >= 0, cx+478*sx < Double(w), cy-478*sy >= 0, cy+478*sy < Double(h) else { continue }
+            // The outer ring must fit even after the coordinates are rounded to pixels.
+            guard cx-475*sx >= 0, cx+475*sx <= Double(w-1),
+                  cy-475*sy >= 0, cy+475*sy <= Double(h-1) else { continue }
             let radii = [185,243,301,359,417,475], counts = [16,24,32,40,48,56]
             // Sample each ring once, then rotate the sampling index. Reject an angle
             // as soon as its marker, checksum or alternating padding disagrees.

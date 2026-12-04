@@ -110,6 +110,17 @@ struct PinnedHTTPClient {
         return try PairingInvitation.parse(String(decoding: data, as: UTF8.self), now: now)
     }
 
+    /// Bind the temporary invitation to the exact certificate and discovery ID
+    /// that passed the six-ring challenge, not just the optical certificate prefix.
+    static func validateSixRingIdentity(_ invitation: PairingInvitation, desktopID: String,
+                                        fingerprint: String) throws -> PairingInvitation {
+        guard let id = UUID(uuidString: desktopID), UUID(uuidString: invitation.desktopId) == id,
+              invitation.certificateSha256 == fingerprint else {
+            throw SarayaBridgeError.invalidCertificate
+        }
+        return invitation
+    }
+
     private func perform<T: Decodable>(_ type: T.Type, path: String, token: String? = nil,
                                       body: Data? = nil, pin: CertificatePinRule,
                                       responseLimit: Int = SarayaProtocol.maxBytes,
