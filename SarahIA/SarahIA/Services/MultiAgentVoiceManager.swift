@@ -7,6 +7,7 @@ import UIKit
 // MARK: - Gestionnaire Audio & Voix système Apple Multi-Agents
 public final class AgentVoiceManager: NSObject, AVSpeechSynthesizerDelegate {
     public static let shared = AgentVoiceManager()
+    static let systemVoiceListDidChange = Notification.Name("SarahSystemVoiceListDidChange")
     
     private let synthesizer = AVSpeechSynthesizer()
     public private(set) var currentSpokenText: String = ""
@@ -33,6 +34,14 @@ public final class AgentVoiceManager: NSObject, AVSpeechSynthesizerDelegate {
             name: UIApplication.didBecomeActiveNotification,
             object: nil
         )
+        if #available(iOS 17.0, *) {
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(availableSystemVoicesDidChange),
+                name: AVSpeechSynthesizer.availableVoicesDidChangeNotification,
+                object: nil
+            )
+        }
         #endif
     }
 
@@ -44,6 +53,11 @@ public final class AgentVoiceManager: NSObject, AVSpeechSynthesizerDelegate {
     @objc public func refreshSystemVoiceSelection() {
         agentVoices.removeAll()
         resolveAllDistinctVoices()
+        NotificationCenter.default.post(name: Self.systemVoiceListDidChange, object: nil)
+    }
+
+    @objc private func availableSystemVoicesDidChange() {
+        DispatchQueue.main.async { [weak self] in self?.refreshSystemVoiceSelection() }
     }
     
     /// Choisit uniquement des voix énumérées par l’API publique d’Apple.
@@ -96,13 +110,16 @@ public final class AgentVoiceManager: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     /// Enregistre la voix choisie (nil = revenir au choix automatique) et l'applique tout de suite.
-    public func setChosenVoice(_ identifier: String?, for agent: AgentType) {
+    @discardableResult
+    public func setChosenVoice(_ identifier: String?, for agent: AgentType) -> Bool {
         if let identifier {
+            guard installedFrenchVoices().contains(where: { $0.identifier == identifier }) else { return false }
             UserDefaults.standard.set(identifier, forKey: Self.choiceKey(for: agent))
         } else {
             UserDefaults.standard.removeObject(forKey: Self.choiceKey(for: agent))
         }
         refreshSystemVoiceSelection()
+        return true
     }
 
     /// Toutes les voix françaises installées sur l'iPhone (France, Canada, Belgique, Suisse),
