@@ -1,0 +1,138 @@
+name: LAM iPhone et Watch - compilation sans publication
+on:
+  push:
+    branches: [ci/lam-unsigned-20261204]
+    paths:
+      - '.github/workflows/lam-unsigned-compile-20261204.yml'
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: macos-26-intel
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Choisir le Xcode stable le plus récent
+        run: |
+          set -euo pipefail
+          ls -d /Applications/Xcode*.app || true
+          latest=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -vi beta | sort -V | tail -1 || true)
+          if [ -n "$latest" ]; then sudo xcode-select -s "$latest/Contents/Developer"; fi
+          xcodebuild -version
+
+      - name: Parse modified iPhone and Watch Swift sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          for source in SarahIA/SarahIA/ContentView.swift SarahIA/SarahIA/Services/TranslationEngine.swift SarahIA/SarahIA/Views/LiveTranslationView.swift SarahIA/SarahIA/Views/BureauOvaleView.swift SarahIA/SarahIA/Views/ChatScreenView.swift SarahIA/SarahiaWatch/SarahiaWatchApp.swift ios/SarayaDesktopBridge/Sources/SarayaDesktopBridge/ConnectionModel.swift; do
+            xcrun swiftc -frontend -parse "$source"
+          done
+
+      - name: Restore missing website voice bridge before compiling
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/restore_website_voice_bridge.py
+          grep -q 'public func speakWebsiteGuide(' SarahIA/SarahIA/ViewModels/ChatViewModel.swift
+          grep -q 'public func speakWebsiteGuideSequence(' SarahIA/SarahIA/ViewModels/ChatViewModel.swift
+          grep -q 'public func cancelWebsiteGuideSpeech()' SarahIA/SarahIA/ViewModels/ChatViewModel.swift
+          grep -q 'public func speakSequence(' SarahIA/SarahIA/Services/MultiAgentVoiceManager.swift
+
+
+      - name: Build llama.cpp v0.4.1 XCFramework
+        run: |
+          set -euo pipefail
+          LLAMA_ROOT="$RUNNER_TEMP/llama.cpp"
+          rm -rf "$LLAMA_ROOT"
+          git clone --depth 1 --branch v0.4.1 https://github.com/ggml-org/llama.cpp.git "$LLAMA_ROOT"
+          cd "$LLAMA_ROOT"
+          ./build-xcframework.sh ios-device
+          test -d build-apple/llama.xcframework
+          find build-apple/llama.xcframework -maxdepth 3 -type d -name 'llama.framework' -print
+
+      - name: Build whisper.cpp v1.9.4 XCFramework
+        run: |
+          set -euo pipefail
+          WHISPER_ROOT="$RUNNER_TEMP/whisper.cpp"
+          rm -rf "$WHISPER_ROOT"
+          git clone --depth 1 --branch v1.9.4 https://github.com/ggml-org/whisper.cpp.git "$WHISPER_ROOT"
+          cd "$WHISPER_ROOT"
+          if [[ "$GITHUB_REF_NAME" == vision-a-native-integration ]]; then
+            # This job links the arm64 iPhone slice. Reuse the pinned upstream recipe for that slice.
+            python3 - <<'PYTHON'
+          from pathlib import Path
+
+          script = Path("build-xcframework.sh").read_text()
+          prefix = script[:script.index('echo "Building for iOS simulator..."')]
+          start = script.index('echo "Building for iOS devices..."')
+          end = script.index('echo "Building for macOS..."', start)
+          device = script[start:end]
+          package = """
+          setup_framework_structure build-ios-device "$IOS_MIN_OS_VERSION" ios
+          combine_static_libraries build-ios-device Release-iphoneos ios false
+          xcodebuild -create-xcframework -framework build-ios-device/framework/whisper.framework -output build-apple/whisper.xcframework
+          """
+          Path("build-ios-xcframework.sh").write_text(prefix + device + package)
+          PYTHON
+            bash build-ios-xcframework.sh
+          else
+            ./build-xcframework.sh
+          fi
+          test -d build-apple/whisper.xcframework
+          find build-apple/whisper.xcframework -maxdepth 3 -type d -name 'whisper.framework' -print
+
+      - name: Install CocoaPods dependencies (Google ML Kit)
+        working-directory: SarahIA
+        run: |
+          set -euo pipefail
+          if ! command -v pod >/dev/null 2>&1; then
+            sudo gem install cocoapods --no-document
+          fi
+          pod install --repo-update
+          test -d Pods/MLKitTranslate
+
+      - name: Build device app with Whisper and Qwen
+        run: |
+          set -euo pipefail
+          PROJECT_FILE="./SarahIA/SarahIA.xcodeproj"
+          PROJECT_DIR=$(dirname "$PROJECT_FILE")
+          PROJECT_NAME=$(basename "$PROJECT_FILE")
+
+          WHISPER_FRAMEWORK=$(find "$RUNNER_TEMP/whisper.cpp/build-apple/whisper.xcframework" -path '*/ios-arm64/whisper.framework' -type d -print -quit)
+          test -n "$WHISPER_FRAMEWORK"
+          test "$(basename "$(dirname "$WHISPER_FRAMEWORK")")" = "ios-arm64"
+          WHISPER_FRAMEWORK_DIR=$(dirname "$WHISPER_FRAMEWORK")
+          echo "Using iPhone Whisper framework: $WHISPER_FRAMEWORK"
+
+          LLAMA_FRAMEWORK=$(find "$RUNNER_TEMP/llama.cpp/build-apple/llama.xcframework" -path '*/ios-arm64/llama.framework' -type d -print -quit)
+          test -n "$LLAMA_FRAMEWORK"
+          test "$(basename "$(dirname "$LLAMA_FRAMEWORK")")" = "ios-arm64"
+          LLAMA_FRAMEWORK_DIR=$(dirname "$LLAMA_FRAMEWORK")
+          echo "Using iPhone llama.cpp framework: $LLAMA_FRAMEWORK"
+
+          cd "$PROJECT_DIR"
+          WORKSPACE_NAME="${PROJECT_NAME%.xcodeproj}.xcworkspace"
+          test -d "$WORKSPACE_NAME"
+          set -o pipefail
+          xcodebuild \
+            -workspace "$WORKSPACE_NAME" \
+            -scheme SarahIA \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$GITHUB_WORKSPACE/DerivedData" \
+            IPHONEOS_DEPLOYMENT_TARGET=16.2 \
+            ENABLE_USER_SCRIPT_SANDBOXING=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY='' \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            SWIFT_TREAT_WARNINGS_AS_ERRORS=NO \
+            CLANG_ENABLE_MODULES=YES \
+            FRAMEWORK_SEARCH_PATHS="\$(inherited) $WHISPER_FRAMEWORK_DIR $LLAMA_FRAMEWORK_DIR" \
+            LD_RUNPATH_SEARCH_PATHS='$(inherited) @executable_path/Frameworks' \
+            build 2>&1 | tee "$GITHUB_WORKSPACE/xcodebuild.log"
+          grep -q '\*\* BUILD SUCCEEDED \*\*' "$GITHUB_WORKSPACE/xcodebuild.log"
+
