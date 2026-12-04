@@ -1,0 +1,21 @@
+#!/usr/bin/env python3
+"""Source contract checks for Watch↔iPhone Translate Live recovery."""
+from pathlib import Path
+import re
+r=Path(__file__).resolve().parents[2] / "SarahIA"
+watch=(r/"SarahiaWatch/SarahiaWatchApp.swift").read_text()
+services=r/"SarahIA/Services"
+bridge=(services/"SarahWatchBridge.swift").read_text()
+live=(services/"LiveTranslationSession.swift").read_text()
+assert '"type": "watch.resume"' in watch and 'type == "watch.resume"' in bridge
+for k in ("requestedAt","sessionStartedAt","stoppedAt","terminal"):
+    assert f'"{k}"' in watch and f'"{k}"' in bridge,k
+assert 'case temporarilyUnavailable = 0' in live
+assert 'case consumed = 1' in live and 'case resumeRequired = 2' in live
+assert 'replyHandler(Data([receipt.rawValue]))' in bridge
+assert 'if status == 1' in watch and 'self.backlog.insert(contentsOf: chunks, at: 0)' in watch
+assert 'guard sessionAt > suppressedLaunchAt' in bridge
+assert 'guard isActive, microphoneSource == .watch else { return .resumeRequired }' in live
+assert re.search(r'isResume\s*&&\s*live\.isActive',bridge)
+assert 'session.activate(options: [])' in watch
+print("PASS: matching resume/stop epoch, packet status, retry buffer and no cross-device mic takeover.")

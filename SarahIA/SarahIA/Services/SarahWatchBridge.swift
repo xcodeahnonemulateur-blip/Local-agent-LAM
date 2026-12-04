@@ -13,9 +13,15 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
     @Published private(set) var isWatchInstalled = false
     @Published private(set) var isWatchReachable = false
 
-    private var lastLaunchNotice: Date?
-    private var noticeInFlight = false
-    private var suppressedLaunchAt: TimeInterval = 0
+    private var launchNoticeSessionAt: TimeInterval?
+    private var noticeInFlightForSessionAt: TimeInterval?
+    private var failedNoticeSessionAt: TimeInterval?
+    private static let stopTimestampKey = "sarah.translateLive.watch.stopTimestamp"
+    private var suppressedLaunchAt = UserDefaults.standard.double(forKey: SarahWatchBridge.stopTimestampKey) {
+        didSet { UserDefaults.standard.set(suppressedLaunchAt, forKey: Self.stopTimestampKey) }
+    }
+    private var activeWatchRequestAt: TimeInterval?
+    private var lastNotificationTapAt: TimeInterval = 0
     private let watchLaunchNoticeID = "watch-translation-start"
 
     private override init() {
@@ -25,6 +31,13 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
         session.delegate = self
         session.activate()
         updateStatus(session)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(phoneDidBecomeActive(_:)),
+            name: UIApplication.didBecomeActiveNotification, object: nil)
+    }
+
+    @objc private func phoneDidBecomeActive(_ notification: Notification) {
+        resumePendingNotification()
     }
 
     private func updateStatus(_ session: WCSession) {
@@ -41,7 +54,8 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
 
     func requestStart() -> Bool {
         guard WCSession.isSupported(), WCSession.default.isReachable else { return false }
-        WCSession.default.sendMessage(["type": "iphone.start"], replyHandler: nil) { error in
+        let requestedAt = Date().timeIntervalSince1970
+        WCSession.default.sendMessage(["type": "iphone.start", "requestedAt": requestedAt], replyHandler: nil) { error in
             DispatchQueue.main.async {
                 LiveTranslationSession.shared.setWatchError("Liaison Apple Watch : \(error.localizedDescription)")
             }
@@ -52,6 +66,7 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
     func requestStop() {
         let stoppedAt = Date().timeIntervalSince1970
         suppressedLaunchAt = max(suppressedLaunchAt, stoppedAt)
+        activeWatchRequestAt = nil
         pendingNotification = nil
         removeLaunchNotice()
         guard WCSession.isSupported(), WCSession.default.activationState == .activated else { return }
@@ -105,63 +120,67 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
-        if userInfo["type"] as? String == "watch.start" {
-            guard let sent = userInfo["requestedAt"] as? Double,
-                  abs(Date().timeIntervalSince1970 - sent) < 120 else { return }
-        } else if userInfo["type"] as? String != "watch.stop" { return }
-        handleMessage(userInfo)
+        guard let type = userInfo["type"] as? String else { return }
+        if type == "watch.stop" {
+            handleStop(userInfo)
+        } else if type == "watch.start", userInfo["mode"] as? String == "translate",
+                  let sent = userInfo["requestedAt"] as? Double {
+            // Queued transfers may arrive on a later launch. They are only a notice
+            // fallback, never authority to start a session or present its screen.
+            DispatchQueue.main.async {
+                let live = LiveTranslationSession.shared
+                guard UIApplication.shared.applicationState != .active,
+                      !(live.isActive && live.microphoneSource == .watch),
+                      self.isFreshRequest(sent), sent > self.suppressedLaunchAt else { return }
+                self.scheduleLocalLaunchNotice(voice: userInfo["voice"] as? Bool, requestedAt: sent, sessionAt: sent)
+            }
+        }
     }
 
     func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
-        handleMessage(message)
+        if message["type"] as? String == "watch.stop" { handleStop(message) }
     }
 
     func session(_ session: WCSession, didReceiveMessage message: [String: Any],
                  replyHandler: @escaping ([String: Any]) -> Void) {
-        if message["type"] as? String == "watch.start", message["mode"] as? String == "translate" {
+        let type = message["type"] as? String
+        if (type == "watch.start" || type == "watch.resume"),
+           message["mode"] as? String == "translate" {
             DispatchQueue.main.async {
-                replyHandler(self.prepareTranslation(voice: message["voice"] as? Bool,
-                                                    requestedAt: message["requestedAt"] as? Double))
+                replyHandler(self.prepareTranslation(message, isResume: type == "watch.resume"))
             }
             return
         }
-        if message["type"] as? String == "watch.voice", let enabled = message["enabled"] as? Bool {
+        if type == "watch.voice", let enabled = message["enabled"] as? Bool {
             DispatchQueue.main.async {
                 let live = LiveTranslationSession.shared
-                if live.isActive && live.microphoneSource == .watch && live.languagePair.isVoiceEnabled != enabled {
-                    live.toggleVoice()
+                guard live.isActive && live.microphoneSource == .watch else {
+                    replyHandler(["ready": false])
+                    return
                 }
-                replyHandler(["enabled": enabled])
+                if live.languagePair.isVoiceEnabled != enabled { live.toggleVoice() }
+                replyHandler(["enabled": live.languagePair.isVoiceEnabled])
             }
             return
         }
+        if type == "watch.stop" { handleStop(message) }
         replyHandler(["text": "iPhone connecté"])
-        handleMessage(message)
     }
 
-    private func handleMessage(_ message: [String: Any]) {
-        guard let type = message["type"] as? String else { return }
+    private func handleStop(_ message: [String: Any]) {
         DispatchQueue.main.async {
-            switch type {
-            case "watch.start":
-                // Le mode vocal de la Watch a une UI dédiée mais son dialogue
-                // avec le LLM n'est pas encore branché dans ce premier prototype.
-                guard (message["mode"] as? String) == "translate" else { return }
-                _ = self.prepareTranslation(voice: message["voice"] as? Bool,
-                                            requestedAt: message["requestedAt"] as? Double)
-            case "watch.stop":
-                let live = LiveTranslationSession.shared
-                if let stoppedAt = message["stoppedAt"] as? Double,
-                   stoppedAt < live.watchSessionStartedAt.timeIntervalSince1970 { return }
-                self.suppressedLaunchAt = max(self.suppressedLaunchAt,
-                    (message["stoppedAt"] as? Double) ?? Date().timeIntervalSince1970)
-                self.pendingNotification = nil
-                self.removeLaunchNotice()
-                if live.microphoneSource == .watch {
-                    live.stop(notifyWatch: false)
-                }
-            default: break
-            }
+            let now = Date().timeIntervalSince1970
+            let stoppedAt = message["stoppedAt"] as? Double ?? now
+            guard stoppedAt.isFinite, stoppedAt <= now + 15,
+                  self.activeWatchRequestAt.map({ stoppedAt >= $0 }) ?? true,
+                  stoppedAt > self.suppressedLaunchAt else { return }
+
+            self.suppressedLaunchAt = stoppedAt
+            self.activeWatchRequestAt = nil
+            self.pendingNotification = nil
+            self.removeLaunchNotice()
+            let live = LiveTranslationSession.shared
+            if live.isActive && live.microphoneSource == .watch { live.stop(notifyWatch: false) }
         }
     }
 
@@ -171,11 +190,14 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
                                       replyHandler: nil, errorHandler: nil)
     }
 
+    private func isValidWatchPCM(_ data: Data) -> Bool {
+        // 'SAR1' = signed PCM16 LE, 16 kHz, mono. Keep the existing wire format.
+        data.count > 4 && data.count <= 65_536 && (data.count - 4) % 2 == 0
+            && data.prefix(4).elementsEqual([0x53, 0x41, 0x52, 0x31])
+    }
+
     func session(_ session: WCSession, didReceiveMessageData messageData: Data) {
-        // 'SAR1' = PCM signé 16-bit LE / 16 kHz / 1 canal.
-        guard messageData.count > 4,
-              messageData.prefix(4).elementsEqual([0x53, 0x41, 0x52, 0x31]),
-              (messageData.count - 4) % 2 == 0 else { return }
+        guard isValidWatchPCM(messageData) else { return }
         DispatchQueue.main.async {
             LiveTranslationSession.shared.ingestWatchPCM(messageData)
         }
@@ -183,15 +205,13 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
 
     func session(_ session: WCSession, didReceiveMessageData messageData: Data,
                  replyHandler: @escaping (Data) -> Void) {
-        guard messageData.count > 4, messageData.count <= 65_536,
-              messageData.prefix(4).elementsEqual([0x53, 0x41, 0x52, 0x31]),
-              (messageData.count - 4) % 2 == 0 else {
+        guard isValidWatchPCM(messageData) else {
             replyHandler(Data())
             return
         }
         DispatchQueue.main.async {
-            LiveTranslationSession.shared.ingestWatchPCM(messageData)
-            replyHandler(Data([1]))
+            let receipt = LiveTranslationSession.shared.ingestWatchPCM(messageData)
+            replyHandler(Data([receipt.rawValue]))
         }
     }
 
@@ -200,51 +220,62 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
     // Notification callbacks may run during cold UIScene creation, before the app is active.
     func resumeTranslationFromNotification(_ info: [AnyHashable: Any]) {
         guard info["watchTranslation"] as? Bool == true,
-              let sent = info["requestedAt"] as? Double,
-              isFreshStart(sent) else { return }
+              let sent = info["requestedAt"] as? Double, isFreshRequest(sent),
+              sent > suppressedLaunchAt, sent > lastNotificationTapAt else { return }
         guard UIApplication.shared.applicationState == .active else {
-            pendingNotification = info
+            let existing = pendingNotification?["requestedAt"] as? Double ?? 0
+            if sent >= existing { pendingNotification = info }
             return
         }
+        lastNotificationTapAt = sent
+        pendingNotification = nil
+        removeLaunchNotice()
         let live = LiveTranslationSession.shared
-        if live.isActive && live.microphoneSource == .watch {
+        if live.isActive && live.microphoneSource == .watch,
+           activeWatchRequestAt.map({ sent >= $0 }) ?? true {
             NotificationCenter.default.post(name: .sarahPresentLiveTranslation, object: nil)
-        } else if !requestStart() {
-            // The Watch keeps retrying independently. The phone must not start its own mic.
-            live.setWatchError("Garde Translate Live ouvert sur ta montre pour reprendre.")
         }
+        // Never send a generic iphone.start on tap. Existing pending/recording Watch
+        // sessions resolve via watch.start/watch.resume after the app is foregrounded.
     }
 
     func resumePendingNotification() {
-        guard let info = pendingNotification else { return }
+        guard UIApplication.shared.applicationState == .active,
+              let info = pendingNotification else { return }
         pendingNotification = nil
         resumeTranslationFromNotification(info)
     }
 
-    private func isFreshStart(_ requestedAt: Double) -> Bool {
-        requestedAt > suppressedLaunchAt && abs(Date().timeIntervalSince1970 - requestedAt) < 120
+    private func isFreshRequest(_ requestedAt: Double) -> Bool {
+        let age = Date().timeIntervalSince1970 - requestedAt
+        return requestedAt.isFinite && age >= -15 && age < 120
     }
 
     private func removeLaunchNotice() {
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [watchLaunchNoticeID])
         center.removeDeliveredNotifications(withIdentifiers: [watchLaunchNoticeID])
-        lastLaunchNotice = nil
+        launchNoticeSessionAt = nil
+        noticeInFlightForSessionAt = nil
+        failedNoticeSessionAt = nil
     }
 
-    private func scheduleLocalLaunchNotice(voice: Bool?, requestedAt: Double) {
-        guard !noticeInFlight,
-              lastLaunchNotice.map({ Date().timeIntervalSince($0) > 45 }) ?? true else { return }
-        noticeInFlight = true
+    private func scheduleLocalLaunchNotice(voice: Bool?, requestedAt: Double, sessionAt: Double) {
+        guard launchNoticeSessionAt != sessionAt, failedNoticeSessionAt != sessionAt,
+              noticeInFlightForSessionAt == nil else { return }
+        noticeInFlightForSessionAt = sessionAt
         let center = UNUserNotificationCenter.current()
         center.getNotificationSettings { settings in
             DispatchQueue.main.async {
-                guard self.isFreshStart(requestedAt), UIApplication.shared.applicationState != .active else {
-                    self.noticeInFlight = false
+                guard self.noticeInFlightForSessionAt == sessionAt else { return }
+                guard self.isFreshRequest(requestedAt), sessionAt > self.suppressedLaunchAt,
+                      UIApplication.shared.applicationState != .active else {
+                    self.noticeInFlightForSessionAt = nil
                     return
                 }
                 guard [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus) else {
-                    self.noticeInFlight = false
+                    self.noticeInFlightForSessionAt = nil
+                    self.failedNoticeSessionAt = sessionAt
                     self.sendStatus("Ouvre LAM et autorise ses notifications dans Réglages sur l’iPhone.")
                     return
                 }
@@ -257,14 +288,17 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
                 if let voice { content.userInfo["voice"] = voice }
                 center.add(UNNotificationRequest(identifier: self.watchLaunchNoticeID, content: content, trigger: nil)) { error in
                     DispatchQueue.main.async {
-                        self.noticeInFlight = false
-                        guard self.isFreshStart(requestedAt), UIApplication.shared.applicationState != .active else {
+                        guard self.noticeInFlightForSessionAt == sessionAt else { return }
+                        self.noticeInFlightForSessionAt = nil
+                        guard self.isFreshRequest(requestedAt), sessionAt > self.suppressedLaunchAt,
+                              UIApplication.shared.applicationState != .active else {
                             self.removeLaunchNotice()
                             return
                         }
                         if error == nil {
-                            self.lastLaunchNotice = Date()
+                            self.launchNoticeSessionAt = sessionAt
                         } else {
+                            self.failedNoticeSessionAt = sessionAt
                             self.sendStatus("Notification indisponible. Ouvre LAM sur l’iPhone.")
                         }
                     }
@@ -281,31 +315,53 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
         return ["ready": true, "sourceLanguage": pair.sourceLanguage, "targetLanguage": pair.targetLanguage]
     }
 
-    private func prepareTranslation(voice: Bool?, requestedAt: Double?) -> [String: Any] {
-        // Old Watch builds do not timestamp interactive requests; keep that path compatible.
+    private func prepareTranslation(_ message: [String: Any], isResume: Bool) -> [String: Any] {
         let now = Date().timeIntervalSince1970
-        let sent = requestedAt ?? now
-        guard isFreshStart(sent) else {
-            return ["ready": false, "text": "Demande expirée. Relance Translate Live."]
-        }
+        // Old Watch builds do not timestamp interactive start messages.
+        let requestedAt = (message["requestedAt"] as? Double) ?? (isResume ? 0 : now)
+        let sessionAt = isResume ? (message["sessionStartedAt"] as? Double ?? 0) : requestedAt
         let live = LiveTranslationSession.shared
-        if live.isActive && live.microphoneSource == .watch { return readinessReply(live) }
-        // iOS may wake the receiver in the background without permitting
-        // a long-running transcription session. Request foreground if needed.
-        guard UIApplication.shared.applicationState == .active else {
-            scheduleLocalLaunchNotice(voice: voice, requestedAt: sent)
-            return ["ready": false, "text": "Vérifie la notification ou ouvre LAM sur l’iPhone."]
+        guard isFreshRequest(requestedAt), sessionAt.isFinite, sessionAt > 0,
+              sessionAt <= requestedAt + 1 else {
+            return ["ready": false, "text": "Nouvelle demande nécessaire sur la montre."]
         }
-        if live.isActive && live.microphoneSource != .watch {
+        guard sessionAt > suppressedLaunchAt,
+              activeWatchRequestAt.map({ sessionAt >= $0 }) ?? true else {
+            return ["ready": false, "terminal": true, "text": "Cette session a été arrêtée."]
+        }
+        if live.isActive && live.microphoneSource == .watch {
+            activeWatchRequestAt = sessionAt
+            return readinessReply(live)
+        }
+        // Do not steal the active phone microphone on an automatic reconnect.
+        if isResume && live.isActive {
+            return ["ready": false, "terminal": true, "text": "Une traduction iPhone est déjà active."]
+        }
+        guard UIApplication.shared.applicationState == .active else {
+            scheduleLocalLaunchNotice(voice: message["voice"] as? Bool, requestedAt: requestedAt, sessionAt: sessionAt)
+            return ["ready": false, "needsForeground": true,
+                    "localNoticeRequested": noticeInFlightForSessionAt == sessionAt || launchNoticeSessionAt == sessionAt,
+                    "text": "Vérifie la notification ou ouvre LAM sur l’iPhone."]
+        }
+        if live.isActive {
             live.stop(notifyWatch: false)
         }
         var pair = live.languagePair
-        if let voice { pair.isVoiceEnabled = voice }
+        // A Watch continuing an existing session can restore that session after a cold launch.
+        if isResume, let source = message["sourceLanguage"] as? String,
+           let target = message["targetLanguage"] as? String,
+           source != target, ["he", "fr", "en"].contains(source), ["he", "fr", "en"].contains(target) {
+            pair.sourceLanguage = source
+            pair.targetLanguage = target
+        }
+        if let voice = message["voice"] as? Bool { pair.isVoiceEnabled = voice }
         live.setLanguages(pair)
         live.startFromWatch()
         guard live.isActive && live.microphoneSource == .watch else {
             return ["ready": false, "text": "Moteur indisponible. Réessaie."]
         }
+        activeWatchRequestAt = sessionAt
+        pendingNotification = nil
         removeLaunchNotice()
         NotificationCenter.default.post(name: .sarahPresentLiveTranslation, object: nil)
         return readinessReply(live)

@@ -1,0 +1,88 @@
+"""Static invariants for Watch Translate Live. This does not run AVFAudio or WatchConnectivity."""
+from pathlib import Path
+import plistlib
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[2]
+WATCH = ROOT / "SarahIA" / "SarahiaWatch"
+
+
+def segment(text, start, end):
+    return text.split(start, 1)[1].split(end, 1)[0]
+
+
+class WatchTranslationSource(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.source = (WATCH / "SarahiaWatchApp.swift").read_text(encoding="utf-8").replace("\r\n", "\n")
+
+    def test_watch_has_background_audio_mode(self):
+        with (WATCH / "Info.plist").open("rb") as file:
+            manifest = plistlib.load(file)
+        self.assertIn("audio", manifest["UIBackgroundModes"])
+
+    def test_first_microphone_activation_requires_foreground_and_uses_watch_route(self):
+        self.assertIn("guard self.sceneIsActive else", self.source)
+        activation = segment(self.source, "    private func startAudioCapture(", "    private func installAndStartAudioEngine(")
+        self.assertIn("hasStartedCapture || sceneIsActive", activation)
+        self.assertIn('mode == "translate" ? .record : .playAndRecord', activation)
+        self.assertIn("session.activate(options: [])", activation)
+        self.assertNotIn("setActive(true)", activation)
+
+    def test_wrist_down_does_not_stop_healthy_capture(self):
+        scene = segment(self.source, "    func sceneChanged(", "    func session(")
+        dark = scene.split("guard phase == .active else", 1)[0]
+        self.assertIn("phase == .background", dark)
+        self.assertNotIn("recoverCaptureIfNeeded", dark)
+        self.assertNotIn("stop()", dark)
+
+    def test_system_interruption_gates_activation_recovery(self):
+        interrupt = segment(self.source, "    private func observeAudioInterruptions()", "    private func scheduleCaptureRecovery(")
+        self.assertIn("self.audioInterrupted = true", interrupt)
+        self.assertIn("contains(.shouldResume)", interrupt)
+        self.assertIn("guard resumePromptly else", interrupt)
+        self.assertIn(".appWasSuspended", interrupt)
+        recovery = segment(self.source, "    private func recoverCaptureIfNeeded(", "    private func startWatchdog(")
+        self.assertIn("!audioInterrupted", recovery)
+        self.assertIn("!sessionActivationInFlight", recovery)
+
+    def test_explicit_stop_invalidates_every_audio_owner(self):
+        stop = segment(self.source, "    func stop(notifyPhone:", "    func togglePhoneVoice()")
+        for marker in ("startEpoch &+= 1", "lastExplicitStopAt", "queuedAudioStart = nil",
+                       "captureID = nil", "backlog.removeAll()", "packetSessionID = UUID()",
+                       "outstandingBatch = nil", "phoneReceiverReady = false", '"sessionStartedAt"'):
+            self.assertIn(marker, stop)
+        self.assertIn("self.startEpoch == epoch", self.source)
+        self.assertIn("self.packetSessionID == packetSession", self.source)
+        self.assertIn("sent > self.lastExplicitStopAt", self.source)
+
+    def test_ack_and_microphone_are_distinct_signals(self):
+        self.assertIn("self.isMicCapturing = true", self.source)
+        self.assertIn("if status == 1", self.source)
+        self.assertIn("Audio reçu par l’iPhone", self.source)
+        self.assertNotIn('"Traduction en direct"', self.source)
+
+    def test_backlog_is_ordered_bounded_and_in_memory(self):
+        window = segment(self.source, "    private func enqueue(", "    private func reportPhoneAudio(")
+        self.assertIn("maxBufferedSeconds", window)
+        self.assertIn("maxBacklogPackets", window)
+        self.assertIn("outstandingBatch == nil", window)
+        self.assertIn("packet.append(contentsOf: chunk.data.dropFirst(4))", window)
+        self.assertIn("self.backlog.insert(contentsOf: chunks, at: 0)", window)
+        self.assertIn("<= 65_536", window)
+        for marker in ("FileManager", "transferFile", "URLSession"):
+            self.assertNotIn(marker, window)
+
+    def test_resume_distinguishes_explicit_stop_and_legacy_receiver(self):
+        resume = segment(self.source, "    private func requestPhoneResumeIfNeeded()", "    func stop(")
+        for marker in ('"watch.resume"', '"sessionStartedAt"', '"requestedAt"', '"sourceLanguage"',
+                       '"targetLanguage"', 'reply["terminal"]', 'reply["ready"] == nil'):
+            self.assertIn(marker, resume)
+        ready = segment(self.source, "    private func attemptPendingStart()", "    private var translationStartPayload")
+        self.assertIn("self.requestOpenNotice()", ready)
+        self.assertIn('reply["localNoticeRequested"]', ready)
+
+
+if __name__ == "__main__":
+    unittest.main()

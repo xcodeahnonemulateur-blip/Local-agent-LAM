@@ -33,7 +33,15 @@ public final class LiveTranslationSession: ObservableObject {
 
     public enum MicrophoneSource: String { case iphone = "iPhone", watch = "Apple Watch" }
     private(set) var watchSessionStartedAt = Date.distantPast
-    private let watchLinkNotice = "Liaison Apple Watch momentanément indisponible."
+    private let watchLinkNotice = "En attente d’audio de l’Apple Watch…"
+    private var lastWatchPacketUptime: TimeInterval = 0
+    private var watchAudioMonitor: Timer?
+
+    enum WatchAudioReceipt: UInt8 {
+        case temporarilyUnavailable = 0
+        case consumed = 1
+        case resumeRequired = 2
+    }
     // Invalide une autorisation micro qui arrive après la fermeture de la vue.
     private var startupEpoch = 0
     private var isStarting = false
@@ -225,31 +233,49 @@ public final class LiveTranslationSession: ObservableObject {
         }
         pipeline.startPipeline(with: languagePair)
         isActive = true
+        beginWatchAudioMonitor()
         #if canImport(UIKit)
         UIApplication.shared.isIdleTimerDisabled = true
         #endif
     }
 
-    /// Appelé sur la file WatchConnectivity ; aucun audio du téléphone.
-    public func ingestWatchPCM(_ packet: Data) {
+    /// Called on main by WatchConnectivity. Never starts the phone microphone.
+    @discardableResult
+    func ingestWatchPCM(_ packet: Data) -> WatchAudioReceipt {
+        guard isActive, microphoneSource == .watch else { return .resumeRequired }
+        lastWatchPacketUptime = ProcessInfo.processInfo.systemUptime
+        if lastError == watchLinkNotice { lastError = nil }
+
         muteLock.lock()
         let muted = audioThreadMuted
         muteLock.unlock()
-        guard isActive, microphoneSource == .watch, !muted else { return }
-        if lastError == watchLinkNotice { lastError = nil }
+        // The user explicitly muted: do not replay this audio when they unmute.
+        guard !muted else { return .consumed }
+        guard pipeline.isRecognitionReady else { return .temporarilyUnavailable }
         let bytes = [UInt8](packet.dropFirst(4))
         let count = bytes.count / 2
         guard count > 0,
               let format = AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1),
               let buffer = AVAudioPCMBuffer(pcmFormat: format,
                                             frameCapacity: AVAudioFrameCount(count)),
-              let samples = buffer.floatChannelData?[0] else { return }
+              let samples = buffer.floatChannelData?[0] else { return .temporarilyUnavailable }
         buffer.frameLength = AVAudioFrameCount(count)
         for n in 0..<count {
             let raw = UInt16(bytes[n * 2]) | (UInt16(bytes[n * 2 + 1]) << 8)
             samples[n] = Float(Int16(bitPattern: raw)) / 32_768.0
         }
-        pipeline.processMicrophoneBuffer(buffer)
+        return pipeline.processMicrophoneBuffer(buffer) ? .consumed : .temporarilyUnavailable
+    }
+
+    private func beginWatchAudioMonitor() {
+        watchAudioMonitor?.invalidate()
+        lastWatchPacketUptime = ProcessInfo.processInfo.systemUptime
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            self?.watchDisconnected()
+        }
+        // UI/telemetry only. Never used to keep the app running.
+        RunLoop.main.add(timer, forMode: .common)
+        watchAudioMonitor = timer
     }
 
     public func setWatchError(_ message: String) {
@@ -257,9 +283,12 @@ public final class LiveTranslationSession: ObservableObject {
     }
 
     public func watchDisconnected() {
-        if isActive && microphoneSource == .watch {
-            // Reachability from phone to watch is not proof that watch-to-phone audio stopped.
-            // Preserve the pipeline and transcript across screen sleep / temporary disconnects.
+        // Phone-to-Watch reachability can disappear when the display sleeps; measure
+        // incoming packets instead and preserve the session and its transcript.
+        guard isActive, microphoneSource == .watch,
+              ProcessInfo.processInfo.systemUptime - lastWatchPacketUptime >= 2 else { return }
+        if micEnergy != 0 { micEnergy = 0 }
+        if lastError == nil && pipeline.isRecognitionReady && !isMuted {
             lastError = watchLinkNotice
         }
     }
@@ -271,6 +300,8 @@ public final class LiveTranslationSession: ObservableObject {
         isStarting = false
         guard isActive else { return }
         pipeline.stopPipeline()
+        watchAudioMonitor?.invalidate()
+        watchAudioMonitor = nil
         if microphoneSource == .watch {
             if notifyWatch { SarahWatchBridge.shared.requestStop() }
         } else {

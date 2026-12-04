@@ -17,9 +17,8 @@ struct SarahiaWatchApp: App {
             WatchHomeView()
                 .environmentObject(link)
                 .preferredColorScheme(.dark)
-                .onChange(of: scenePhase) { _, phase in
-                    if phase == .background { link.didEnterBackground() }
-                    else if phase == .active { link.didBecomeActive() }
+                .onChange(of: scenePhase, initial: true) { _, phase in
+                    link.sceneChanged(phase)
                 }
         }
     }
@@ -233,8 +232,8 @@ private struct WatchListeningView: View {
                         .padding(.vertical, 3)
                     HStack(spacing: 4) {
                         Image(systemName: "waveform").foregroundStyle(.cyan)
-                        Text(link.isWaitingForStart ? "Connexion iPhone…" : (!link.reachable ? "iPhone indisponible" : (link.isRecording ? "J’écoute…" : "Prêt à écouter")))
-                            .foregroundStyle(link.reachable ? Color.white : Color.orange)
+                        Text(link.translationStatus)
+                            .foregroundStyle(link.isPhoneReceiving ? Color.white : Color.orange)
                         Image(systemName: "waveform").foregroundStyle(.cyan)
                     }
                     .font(.system(size: compact ? 10 : 12, weight: .medium))
@@ -460,6 +459,14 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
     @Published private(set) var reachable = false
     @Published private(set) var isRecording = false
     @Published private(set) var isMicCapturing = false
+    @Published private(set) var isPhoneReceiving = false
+
+    var translationStatus: String {
+        if isWaitingForStart { return "En attente de l’iPhone…" }
+        guard isRecording else { return "Prêt à écouter" }
+        guard isMicCapturing else { return "Micro en pause" }
+        return isPhoneReceiving ? "Audio reçu par l’iPhone" : "Micro actif · en attente iPhone"
+    }
     @Published private(set) var inputLevel = 0.0
     @Published private(set) var phoneVoiceEnabled = true
     @Published var message = "Prêt à écouter"
@@ -480,6 +487,14 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
     @Published private(set) var targetLanguage = "fr"
     @Published private(set) var isStarting = false
     private var startEpoch = 0
+    private var sceneIsActive = false
+    private var lastExplicitStopAt: TimeInterval = 0
+    private var sessionActivationInFlight = false
+    private var queuedAudioStart: (mode: String, epoch: Int)?
+    private var hasStartedCapture = false
+    private var resumeProbeInFlight = false
+    private var nextResumeProbeAt: TimeInterval = 0
+    private var lastPhoneAckAt: TimeInterval = 0
     private var retryStart: DispatchWorkItem?
     private var startDeadline = Date.distantPast
     private var queuedStartNotice = false
@@ -491,15 +506,22 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
     private var packetSessionID = UUID()
     private var captureID: UUID?
     private var lastInputAt: TimeInterval = 0
-    private let outstandingPackets = DispatchSemaphore(value: 3)
+    private var phoneReceiverReady = false // sendQueue only
+    private var outstandingBatch: UUID?     // sendQueue only
     private var lastLevelUpdate = ProcessInfo.processInfo.systemUptime
 
     // Poignet baissé / écran éteint : conserver la session autorisée. watchOS peut interrompre le micro.
     // - le son capté pendant une coupure de liaison est gardé (15 s max) puis envoyé dès le retour ;
     // - si watchOS coupe le micro (interruption, changement audio), il est relancé tout seul ;
     // - une surveillance toutes les 2 s relance le micro s'il s'est arrêté sans que l'utilisateur appuie sur Stop.
-    private var backlog: [Data] = []            // utilisé uniquement sur sendQueue
-    private let maxBacklogPackets = 240          // ≈ 15 s de son à 16 kHz
+    private struct CapturedChunk {
+        let data: Data
+        let uptime: TimeInterval
+    }
+    private var backlog: [CapturedChunk] = []    // sendQueue only
+    private let maxBufferedSeconds: TimeInterval = 15
+    private let maxBacklogPackets = 380          // independent memory guard
+    private let maxBatchChunks = 6
     private var watchdog: Timer?
     private var audioObservers: [NSObjectProtocol] = []
 
@@ -542,11 +564,13 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
                 guard self.audioInterrupted else { return }
                 let rawOptions = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
                 let resumePromptly = AVAudioSession.InterruptionOptions(rawValue: rawOptions).contains(.shouldResume)
+                guard resumePromptly else {
+                    self.message = "Reprise non autorisée. Appuie sur Stop, puis LIVE."
+                    return
+                }
                 self.audioInterrupted = false
                 self.nextRecoveryAt = 0
-                // Le système décide toujours si la réactivation du micro est autorisée.
-                // L'absence de l'indication de reprise ne vaut pas un Stop utilisateur.
-                self.scheduleCaptureRecovery(after: resumePromptly ? 0.20 : 1.0, force: true)
+                self.scheduleCaptureRecovery(after: 0.20, force: true)
             @unknown default:
                 break
             }
@@ -581,7 +605,8 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
 
     /// Relance le micro de la traduction s'il s'est arrêté tout seul (jamais après un Stop volontaire).
     private func recoverCaptureIfNeeded(force: Bool = false) {
-        guard isRecording, mode == "translate", !audioInterrupted else { return }
+        guard isRecording, mode == "translate", !audioInterrupted,
+              !sessionActivationInFlight, hasStartedCapture || sceneIsActive else { return }
         let now = ProcessInfo.processInfo.systemUptime
         let lastInput = sendQueue.sync { lastInputAt }
         guard force || (now >= nextRecoveryAt && (!audioEngine.isRunning || now - lastInput > 4)) else { return }
@@ -596,6 +621,12 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
             guard let self, self.isRecording else { return }
             self.recoverCaptureIfNeeded()
+            if self.mode == "translate" {
+                let elapsed = ProcessInfo.processInfo.systemUptime - self.lastPhoneAckAt
+                if elapsed > 4 { self.isPhoneReceiving = false }
+                let needsPhone = self.sendQueue.sync { !self.phoneReceiverReady }
+                if needsPhone { self.requestPhoneResumeIfNeeded() }
+            }
             self.sendQueue.async { self.flushBacklog() }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -617,11 +648,18 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         startNoticeAccepted = false
         audioInterrupted = false
         nextRecoveryAt = 0
+        hasStartedCapture = false
+        resumeProbeInFlight = false
+        nextResumeProbeAt = 0
+        lastPhoneAckAt = 0
+        isPhoneReceiving = false
         startEpoch &+= 1
         startDeadline = Date().addingTimeInterval(120)
         sendQueue.sync {
             packetSessionID = UUID()
             backlog.removeAll()
+            outstandingBatch = nil
+            phoneReceiverReady = mode != "translate"
         }
         attemptPendingStart()
     }
@@ -631,10 +669,13 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         retryStart?.cancel()
         retryStart = nil
         guard Date() < startDeadline else {
-            pendingStartMode = nil
+            stop()
             message = "Ouvre Local Agent LLM sur l’iPhone puis appuie sur LIVE."
             return
         }
+        // Only a foreground session can begin the first capture; existing recording
+        // does not depend on scene visibility.
+        guard sceneIsActive else { scheduleStartRetry(); return }
         guard WCSession.default.activationState == .activated, WCSession.default.isReachable else {
             if mode == "translate" { requestOpenNotice() }
             if !startNoticeAccepted { message = "Connexion à l’iPhone…" }
@@ -650,11 +691,19 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
                     DispatchQueue.main.async {
                         guard let self, self.startEpoch == epoch, self.pendingStartMode != nil else { return }
                         self.updateLanguages(from: reply)
-                        if reply["ready"] as? Bool == true {
+                        if reply["terminal"] as? Bool == true {
+                            self.stop(notifyPhone: false)
+                            self.message = reply["text"] as? String ?? "Relance Translate Live."
+                        } else if reply["ready"] as? Bool == true, self.sceneIsActive {
+                            self.sendQueue.sync { self.phoneReceiverReady = true }
                             self.requestCapturePermission(mode: mode, epoch: epoch)
                         } else {
                             self.isStarting = false
                             self.message = reply["text"] as? String ?? "Ouvre Local Agent LLM sur l’iPhone."
+                            if reply["needsForeground"] as? Bool == true,
+                               reply["localNoticeRequested"] as? Bool == false {
+                                self.requestOpenNotice()
+                            }
                             self.scheduleStartRetry()
                         }
                     }
@@ -719,6 +768,11 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
                     self.message = "Autorise le microphone dans Réglages pour Sarahia sur la montre."
                     return
                 }
+                guard self.sceneIsActive else {
+                    self.isStarting = false
+                    self.scheduleStartRetry()
+                    return
+                }
                 self.startAudioCapture(mode: mode)
             }
         }
@@ -735,12 +789,62 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     private func startAudioCapture(mode: String) {
+        let epoch = startEpoch
+        guard hasStartedCapture || sceneIsActive else {
+            isStarting = false
+            if pendingStartMode != nil { scheduleStartRetry() }
+            return
+        }
+        guard !sessionActivationInFlight else {
+            queuedAudioStart = (mode, epoch)
+            return
+        }
+        let session = AVAudioSession.sharedInstance()
         do {
-            let session = AVAudioSession.sharedInstance()
-            // Translate Live only records on the watch; the iPhone plays the translation.
-            try session.setCategory(mode == "translate" ? .record : .playAndRecord, mode: .default)
-            try session.setActive(true)
+            // Record from the Watch's own input without requiring a playback route.
+            try session.setCategory(mode == "translate" ? .record : .playAndRecord,
+                                    mode: .default, policy: .default, options: [])
+        } catch {
+            captureStartFailed(mode: mode, error: error)
+            return
+        }
+        sessionActivationInFlight = true
+        // The asynchronous activation API supports the watchOS recording
+        // category/route; synchronous setActive is not used to activate here.
+        session.activate(options: []) { [weak self] activated, error in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.sessionActivationInFlight = false
+                let deferred = self.queuedAudioStart
+                self.queuedAudioStart = nil
+                guard self.startEpoch == epoch else {
+                    if let deferred, deferred.epoch == self.startEpoch {
+                        self.startAudioCapture(mode: deferred.mode)
+                    } else if activated {
+                        try? session.setActive(false)
+                    }
+                    return
+                }
+                guard self.hasStartedCapture || self.sceneIsActive else {
+                    try? session.setActive(false)
+                    self.isStarting = false
+                    if self.pendingStartMode != nil { self.scheduleStartRetry() }
+                    return
+                }
+                guard !self.audioInterrupted else { return }
+                guard activated else {
+                    let failure = error ?? NSError(domain: "SarahiaWatch", code: 2,
+                        userInfo: [NSLocalizedDescriptionKey: "Activation du micro indisponible"])
+                    self.captureStartFailed(mode: mode, error: failure)
+                    return
+                }
+                self.installAndStartAudioEngine(mode: mode)
+            }
+        }
+    }
 
+    private func installAndStartAudioEngine(mode: String) {
+        do {
             let input = audioEngine.inputNode
             let inputFormat = input.outputFormat(forBus: 0)
             guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0,
@@ -789,8 +893,9 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
             queuedStartTransfer = nil
             isStarting = false
             isRecording = true
-            isMicCapturing = true
-            message = "Micro Apple Watch actif"
+            hasStartedCapture = true
+            isMicCapturing = false
+            message = "Micro Apple Watch en préparation…"
             if mode == "translate" { startWatchdog() }
              if mode != "translate", WCSession.default.activationState == .activated, WCSession.default.isReachable {
                 WCSession.default.sendMessage(["type": "watch.start", "mode": mode, "voice": phoneVoiceEnabled],
@@ -799,31 +904,31 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
                     })
             }
         } catch {
-            pendingStartMode = nil
-            isStarting = false
-            // Keep a granted and user-requested translation session alive across route failures.
-            let keepTranslationRequested = mode == "translate"
-            isRecording = keepTranslationRequested
-            isMicCapturing = false
-            inputLevel = 0
-            if audioEngine.isRunning { audioEngine.stop() }
-            if tapInstalled { audioEngine.inputNode.removeTap(onBus: 0); tapInstalled = false }
-            sendQueue.sync { audioConverter = nil; captureID = nil }
-            // Ne désactive pas la session en cas d'échec temporaire pendant une reprise.
-            if keepTranslationRequested {
-                nextRecoveryAt = ProcessInfo.processInfo.systemUptime + 3
-                if watchdog == nil { startWatchdog() }
-                message = "Micro momentanément interrompu, reprise en cours…"
-            } else {
-                try? AVAudioSession.sharedInstance().setActive(false)
-                message = "Micro : \(error.localizedDescription)"
-            }
+            captureStartFailed(mode: mode, error: error)
+        }
+    }
+
+    private func captureStartFailed(mode: String, error: Error) {
+        pendingStartMode = nil
+        isStarting = false
+        isRecording = mode == "translate"
+        isMicCapturing = false
+        inputLevel = 0
+        if audioEngine.isRunning { audioEngine.stop() }
+        if tapInstalled { audioEngine.inputNode.removeTap(onBus: 0); tapInstalled = false }
+        sendQueue.sync { audioConverter = nil; captureID = nil }
+        if isRecording {
+            nextRecoveryAt = ProcessInfo.processInfo.systemUptime + 3
+            if watchdog == nil { startWatchdog() }
+            message = "Micro momentanément interrompu, reprise en cours…"
+        } else {
+            try? AVAudioSession.sharedInstance().setActive(false)
+            message = "Micro : \(error.localizedDescription)"
         }
     }
 
     private func transmit(_ source: AVAudioPCMBuffer, to format: AVAudioFormat) {
         guard let converter = audioConverter, converter.inputFormat.isEqual(source.format) else { return }
-        lastInputAt = ProcessInfo.processInfo.systemUptime
         let ratio = format.sampleRate / source.format.sampleRate
         let capacity = AVAudioFrameCount(ceil(Double(source.frameLength) * ratio) + 64)
         guard let dest = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else { return }
@@ -838,6 +943,8 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         guard convertError == nil, result != .error, dest.frameLength > 0,
               let samples = dest.int16ChannelData?[0] else { return }
         let sampleCount = Int(dest.frameLength)
+        lastInputAt = ProcessInfo.processInfo.systemUptime
+        let currentCaptureID = captureID
         var sum: Double = 0
         for index in 0..<sampleCount {
             let sample = Double(samples[index]) / 32_768.0
@@ -848,7 +955,12 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
             lastLevelUpdate = now
             let level = min(1, sqrt(sum / Double(sampleCount)) * 10)
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.isMicCapturing, !self.audioInterrupted else { return }
+                guard let self, self.isRecording, !self.audioInterrupted,
+                      self.sendQueue.sync(execute: { currentCaptureID != nil && self.captureID == currentCaptureID }) else { return }
+                if !self.isMicCapturing {
+                    self.isMicCapturing = true
+                    self.message = self.isPhoneReceiving ? "Micro Apple Watch actif" : "L’iPhone n’a pas encore confirmé la réception."
+                }
                 self.inputLevel = self.inputLevel * 0.25 + level * 0.75
             }
         }
@@ -857,42 +969,140 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         enqueue(packet)
     }
 
-    /// Sur sendQueue : garde le son dans l'ordre et l'envoie dès que l'iPhone est joignable.
+    /// Un seul lot en vol pour conserver l'ordre quand la liaison revient.
+    /// Les données restent en RAM et expirent, sans fichier ni transfert externe.
     private func enqueue(_ packet: Data) {
-        backlog.append(packet)
-        if backlog.count > maxBacklogPackets { backlog.removeFirst(backlog.count - maxBacklogPackets) }
+        guard packet.count <= 65_536 else { return }
+        backlog.append(CapturedChunk(data: packet, uptime: ProcessInfo.processInfo.systemUptime))
+        pruneBacklog()
         flushBacklog()
     }
 
-    /// Sur sendQueue uniquement.
-    private func flushBacklog() {
-        while !backlog.isEmpty, WCSession.default.activationState == .activated, WCSession.default.isReachable,
-              outstandingPackets.wait(timeout: .now()) == .success {
-            let packet = backlog.removeFirst()
-            let packetSession = packetSessionID
-            let slots = outstandingPackets
-            WCSession.default.sendMessageData(packet, replyHandler: { _ in
-                slots.signal()
-            }, errorHandler: { [weak self] _ in
-                slots.signal()
-                guard let self else { return }
-                // Paquet non livré : on le remet en tête pour le renvoyer, rien n'est perdu.
-                self.sendQueue.async {
-                    guard self.packetSessionID == packetSession else { return }
-                    self.backlog.insert(packet, at: 0)
-                    if self.backlog.count > self.maxBacklogPackets { self.backlog.removeLast() }
-                }
-                DispatchQueue.main.async {
-                    guard self.isMicCapturing, !self.audioInterrupted,
-                          self.sendQueue.sync(execute: { self.packetSessionID == packetSession }) else { return }
-                    self.message = "Liaison momentanément indisponible… la traduction continue"
-                }
-            })
+    private func pruneBacklog() {
+        let cutoff = ProcessInfo.processInfo.systemUptime - maxBufferedSeconds
+        while let chunk = backlog.first, chunk.uptime < cutoff { backlog.removeFirst() }
+        if backlog.count > maxBacklogPackets {
+            backlog.removeFirst(backlog.count - maxBacklogPackets)
         }
+    }
+
+    // sendQueue only. Reuse SAR1; concatenate PCM bodies under the receiver limit.
+    private func flushBacklog() {
+        pruneBacklog()
+        guard phoneReceiverReady, outstandingBatch == nil, !backlog.isEmpty,
+              WCSession.default.activationState == .activated, WCSession.default.isReachable else { return }
+        var packet = Data([0x53, 0x41, 0x52, 0x31])
+        var sent: [CapturedChunk] = []
+        while let chunk = backlog.first, sent.count < maxBatchChunks,
+              packet.count + chunk.data.count - 4 <= 65_536 {
+            sent.append(backlog.removeFirst())
+            packet.append(contentsOf: chunk.data.dropFirst(4))
+        }
+        guard !sent.isEmpty else { return }
+        let chunks = sent
+        let batchID = UUID()
+        let packetSession = packetSessionID
+        outstandingBatch = batchID
+
+        WCSession.default.sendMessageData(packet, replyHandler: { [weak self] reply in
+            self?.finishAudioBatch(batchID, packetSession: packetSession, chunks: chunks, status: reply.first)
+        }, errorHandler: { [weak self] _ in
+            self?.finishAudioBatch(batchID, packetSession: packetSession, chunks: chunks, status: nil)
+        })
+    }
+
+    private func finishAudioBatch(_ batchID: UUID, packetSession: UUID,
+                                  chunks: [CapturedChunk], status: UInt8?) {
+        sendQueue.async {
+            guard self.packetSessionID == packetSession, self.outstandingBatch == batchID else { return }
+            self.outstandingBatch = nil
+            if status == 1 {
+                self.reportPhoneAudio(accepted: true, packetSession: packetSession)
+                self.flushBacklog()
+            } else {
+                // Explicit transient/no-receiver or uncertain delivery: keep one
+                // short local retry window. Flush again only after phone readiness.
+                self.backlog.insert(contentsOf: chunks, at: 0)
+                self.pruneBacklog()
+                self.phoneReceiverReady = false
+                self.reportPhoneAudio(accepted: false, packetSession: packetSession)
+            }
+        }
+    }
+
+    private func reportPhoneAudio(accepted: Bool, packetSession: UUID) {
+        DispatchQueue.main.async {
+            guard self.isRecording, self.mode == "translate",
+                  self.sendQueue.sync(execute: { self.packetSessionID == packetSession }) else { return }
+            if accepted {
+                self.lastPhoneAckAt = ProcessInfo.processInfo.systemUptime
+                if !self.isPhoneReceiving {
+                    self.isPhoneReceiving = true
+                    if self.isMicCapturing && !self.audioInterrupted { self.message = "Micro Apple Watch actif" }
+                }
+            } else {
+                self.isPhoneReceiving = false
+                if !self.audioInterrupted {
+                    self.message = "Audio conservé brièvement. Reconnexion à l’iPhone…"
+                }
+                self.requestPhoneResumeIfNeeded()
+            }
+        }
+    }
+
+    private func requestPhoneResumeIfNeeded() {
+        guard mode == "translate", isRecording, hasStartedCapture, !resumeProbeInFlight,
+              WCSession.default.activationState == .activated, WCSession.default.isReachable else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now >= nextResumeProbeAt else { return }
+        nextResumeProbeAt = now + 3
+        resumeProbeInFlight = true
+        let epoch = startEpoch
+        let payload: [String: Any] = [
+            "type": "watch.resume", "mode": "translate",
+            "sessionStartedAt": sessionStartedAt.timeIntervalSince1970,
+            "requestedAt": Date().timeIntervalSince1970,
+            "sourceLanguage": sourceLanguage, "targetLanguage": targetLanguage,
+            "voice": phoneVoiceEnabled
+        ]
+        WCSession.default.sendMessage(payload, replyHandler: { [weak self] reply in
+            DispatchQueue.main.async {
+                guard let self, self.startEpoch == epoch, self.isRecording else { return }
+                self.resumeProbeInFlight = false
+                if reply["terminal"] as? Bool == true {
+                    self.stop(notifyPhone: false)
+                    self.message = reply["text"] as? String ?? "La session iPhone est arrêtée."
+                    return
+                }
+                self.updateLanguages(from: reply)
+                if reply["ready"] as? Bool == true || reply["ready"] == nil {
+                    // Older companions return a generic reply, not a readiness
+                    // field. Try SAR1 but only show live once an ACK arrives.
+                    self.sendQueue.async {
+                        self.phoneReceiverReady = true
+                        self.flushBacklog()
+                    }
+                } else if !self.audioInterrupted {
+                    self.message = reply["text"] as? String ?? "Ouvre LAM sur l’iPhone pour reprendre."
+                }
+            }
+        }, errorHandler: { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self, self.startEpoch == epoch, self.isRecording else { return }
+                self.resumeProbeInFlight = false
+                if !self.audioInterrupted { self.message = "Ouvre LAM sur l’iPhone pour reprendre." }
+            }
+        })
     }
 
     func stop(notifyPhone: Bool = true) {
         startEpoch &+= 1
+        lastExplicitStopAt = Date().timeIntervalSince1970
+        queuedAudioStart = nil
+        resumeProbeInFlight = false
+        lastPhoneAckAt = 0
+        isPhoneReceiving = false
+        hasStartedCapture = false
         retryStart?.cancel()
         retryStart = nil
         pendingStartMode = nil
@@ -910,14 +1120,17 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
             captureID = nil
             backlog.removeAll()
             packetSessionID = UUID()
+            outstandingBatch = nil
+            phoneReceiverReady = false
         }
         isRecording = false
         isMicCapturing = false
         inputLevel = 0
-        try? AVAudioSession.sharedInstance().setActive(false)
+        if !sessionActivationInFlight { try? AVAudioSession.sharedInstance().setActive(false) }
         if notifyPhone, WCSession.isSupported(), WCSession.default.activationState == .activated {
             let session = WCSession.default
-            let stopMessage: [String: Any] = ["type": "watch.stop", "mode": mode, "stoppedAt": Date().timeIntervalSince1970]
+            let stopMessage: [String: Any] = ["type": "watch.stop", "mode": mode,
+                "sessionStartedAt": sessionStartedAt.timeIntervalSince1970, "stoppedAt": lastExplicitStopAt]
             if session.isReachable {
                 session.sendMessage(stopMessage, replyHandler: nil, errorHandler: { _ in
                     session.transferUserInfo(stopMessage)
@@ -941,19 +1154,22 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         })
     }
 
-    func didEnterBackground() {
-        // L'extinction de l'écran n'est pas une interruption audio. Ne reconfigure
-        // surtout pas un moteur en train de tourner pendant cette transition.
-        guard isRecording, mode == "translate" else { return }
-        sendQueue.async { self.flushBacklog() }
-    }
-
-    func didBecomeActive() {
+    func sceneChanged(_ phase: ScenePhase) {
+        sceneIsActive = phase == .active
+        if phase == .background, isRecording, mode == "translate" {
+            // The screen can darken without an audio interruption.
+            // Do not tear down or reactivate a healthy recording.
+            sendQueue.async { self.flushBacklog() }
+        }
+        guard phase == .active else { return }
+        if pendingStartMode != nil { attemptPendingStart() }
         guard isRecording else { return }
-        // Only recover an existing user-requested session; never start a stopped one.
         if mode == "translate" {
             nextRecoveryAt = 0
             recoverCaptureIfNeeded()
+            if sendQueue.sync(execute: { !phoneReceiverReady }) {
+                requestPhoneResumeIfNeeded()
+            }
         } else if !audioEngine.isRunning {
             stop()
             message = "Micro interrompu. Appuie pour reprendre."
@@ -986,12 +1202,13 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
                     return
                 }
                 // Keep the microphone session active; only live transport may be paused.
-                if !self.audioInterrupted { self.message = "Liaison momentanément indisponible…" }
-            } else if self.mode == "translate", !self.audioInterrupted {
-                // No stop/start cycle on a reachability change (e.g. wrist down/up).
-                self.recoverCaptureIfNeeded()
-                if self.isMicCapturing { self.message = "Micro Apple Watch actif" }
-                self.sendQueue.async { self.flushBacklog() }
+                self.isPhoneReceiving = false
+                self.sendQueue.async { self.phoneReceiverReady = false }
+                if !self.audioInterrupted { self.message = "iPhone indisponible · le micro peut continuer." }
+            } else if self.mode == "translate" {
+                // Reachability alone is not proof of a running receiver.
+                self.nextResumeProbeAt = 0
+                self.requestPhoneResumeIfNeeded()
             }
         }
     }
@@ -1021,10 +1238,24 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         DispatchQueue.main.async {
             switch message["type"] as? String {
             case "iphone.start":
+                if self.isRecording {
+                    self.nextResumeProbeAt = 0
+                    self.requestPhoneResumeIfNeeded()
+                    return
+                }
+                if let sent = message["requestedAt"] as? Double {
+                    guard sent > self.lastExplicitStopAt,
+                          abs(Date().timeIntervalSince1970 - sent) < 120 else { return }
+                } else {
+                    // Compatibility with older companions: never start from their
+                    // untimestamped command after Stop, or while the screen is off.
+                    guard self.sceneIsActive, self.lastExplicitStopAt == 0 else { return }
+                }
                 self.start(mode: "translate")
             case "iphone.stop":
                 self.applyPhoneStop(message)
             case "phone.transcript":
+                guard self.isRecording, self.mode == "translate" else { return }
                 self.updateLanguages(from: message)
                 self.recognizedText = message["he"] as? String ?? ""
                 self.frenchText = message["fr"] as? String ?? ""
