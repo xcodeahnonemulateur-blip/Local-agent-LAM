@@ -246,27 +246,25 @@ public final class TranslationEngine {
         let source = normalizedSource(sourceLang, text: clean)
         if source == target { return TranslationResult(text: clean, engine: .none) }
 
-        // 1. Dictionnaire instantané
-        let lower = clean.lowercased()
-        let dictKey = "\(source)|\(target)|\(lower)"
+        let cacheKey = "\(source)|\(target)|\(clean)"
+        let cached = cachedResult(cacheKey)
+        if let cached, cached.engine == .onDevice { return record(cached) }
+
+        // Les packs système sont partagés avec Traduire. Un résultat Google en
+        // cache n'empêche pas de basculer vers Apple après l'installation du pack.
+        if let onDevice = await translateOnDevice(clean, from: source, to: target) {
+            return record(store(TranslationResult(text: onDevice, engine: .onDevice), key: cacheKey))
+        }
+
+        let dictKey = "\(source)|\(target)|\(clean.lowercased())"
         if let localMatch = fastLocalDict[dictKey] {
             return record(TranslationResult(text: localMatch, engine: .dictionary))
         }
+        if let cached { return record(cached) }
 
-        // 2. Cache (garde le moteur d'origine pour l'attribution)
-        let cacheKey = "\(source)|\(target)|\(clean)"
-        if let cached = cachedResult(cacheKey) {
-            return record(cached)
-        }
-
-        // 3. Google ML Kit (pack hors ligne de Google Traduction)
+        // Secours local Google ML Kit quand aucun pack Apple prêt ne répond.
         if let google = await GoogleOfflineTranslator.shared.translate(clean, from: source, to: target) {
             return record(store(TranslationResult(text: google, engine: .googleOffline), key: cacheKey))
-        }
-
-        // 4. Moteur iOS hors ligne (si disponible sur l'appareil)
-        if let onDevice = await translateOnDevice(clean, from: source, to: target) {
-            return record(store(TranslationResult(text: onDevice, engine: .onDevice), key: cacheKey))
         }
 
         guard quality == .best else { return nil }
@@ -283,9 +281,23 @@ public final class TranslationEngine {
 
     // MARK: - Packs hors ligne
 
-    /// Télécharge à l'avance les packs Google hors ligne des langues données (une seule fois, ~30 Mo chacun).
+    /// Prépare le secours Google seulement si le pack système n’est pas déjà installé.
     public func prepareOfflinePacks(for languages: [String]) {
-        GoogleOfflineTranslator.shared.prepare(languages: languages)
+        guard GoogleOfflineTranslator.isAvailable else { return }
+        let codes = Array(Set(languages)).filter { ["he", "fr", "en"].contains($0) }.sorted()
+        guard codes.count >= 2 else { return }
+        Task {
+            for (index, source) in codes.enumerated() {
+                for target in codes.dropFirst(index + 1) {
+                    #if canImport(Translation) && compiler(>=6.2)
+                    if #available(iOS 26.0, *),
+                       case .installed = await onDeviceStatus(from: source, to: target),
+                       case .installed = await onDeviceStatus(from: target, to: source) { continue }
+                    #endif
+                    GoogleOfflineTranslator.shared.prepare(languages: [source, target])
+                }
+            }
+        }
     }
 
     /// `true` si la traduction Google hors ligne est intégrée à cette version de Sarah.

@@ -118,9 +118,8 @@ public struct ContentView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.35) {
                 // Do not keep a second inference context in RAM while the chat loads.
                 if !engine.isInstalled && !LiveTranslationSession.shared.isActive { showEngineInstaller = true }
-                // Packs de traduction Google hébreu ⇄ français (~60 Mo, une seule fois) :
-                // Google ne permet pas de les inclure dans l'app, Sarah les récupère dès le premier lancement.
-                TranslationEngine.shared.prepareOfflinePacks(for: ["he", "fr"])
+                // Réutilise les langues système téléchargées ; prépare autrement le secours local.
+                TranslationEngine.shared.prepareOfflinePacks(for: ["he", "fr", "en"])
             }
         }
         // La voix continue fonctionne dans le mini-orbe tant que l'application
@@ -565,7 +564,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
             if !wasInstalled {
                 NotificationCenter.default.post(name: Notification.Name("SarahModelDownloadCompleted"), object: nil)
                 if UIApplication.shared.applicationState == .active {
-                    TranslationEngine.shared.prepareOfflinePacks(for: ["he", "fr"])
+                    TranslationEngine.shared.prepareOfflinePacks(for: ["he", "fr", "en"])
                 }
             }
         } else if cancelled {

@@ -1,6 +1,9 @@
 import AVFoundation
 import Combine
 import SwiftUI
+#if canImport(Translation) && compiler(>=6.2)
+import Translation
+#endif
 import UIKit
 
 /// Translate Live : maquette iPhone paysage validée (FR en haut, HE en bas).
@@ -236,6 +239,12 @@ private struct LiveTranslationSettingsView: View {
                     } label: {
                         Label("Inverser les langues", systemImage: "arrow.left.arrow.right")
                     }
+                    #if canImport(Translation) && compiler(>=6.2)
+                    if #available(iOS 26.0, *) {
+                        AppleOfflineTranslationPackRow(source: pair.sourceLanguage, target: pair.targetLanguage)
+                            .id(pair.sourceLanguage + "|" + pair.targetLanguage)
+                    }
+                    #endif
                 }
 
                 Section("Voix") {
@@ -414,3 +423,61 @@ enum SarahTranslationOrientation {
             .setNeedsUpdateOfSupportedInterfaceOrientations()
     }
 }
+
+#if canImport(Translation) && compiler(>=6.2)
+/// Les modèles sont gérés par iOS et partagés avec l’application Traduire.
+@available(iOS 26.0, *)
+private struct AppleOfflineTranslationPackRow: View {
+    let source: String
+    let target: String
+    @State private var status: TranslationEngine.OnDeviceStatus?
+    @State private var configuration: TranslationSession.Configuration?
+    @State private var downloading = false
+    @State private var downloadMessage: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if let status {
+                switch status {
+                case .installed:
+                    Label("Packs Apple installés pour cette paire", systemImage: "checkmark.circle")
+                case .downloadable:
+                    Button {
+                        guard !downloading else { return }
+                        downloadMessage = nil
+                        downloading = true
+                        configuration = TranslationSession.Configuration(
+                            source: Locale.Language(identifier: source),
+                            target: Locale.Language(identifier: target)
+                        )
+                    } label: {
+                        Label(downloading ? "Préparation des packs Apple…" : "Télécharger les packs Apple",
+                              systemImage: "arrow.down.circle")
+                    }
+                    .disabled(downloading)
+                case .unsupported:
+                    Label("Packs Apple indisponibles pour cette paire", systemImage: "info.circle")
+                }
+            } else {
+                Text("Vérification des packs Apple…")
+            }
+            if let downloadMessage { Text(downloadMessage).font(.footnote).foregroundStyle(.secondary) }
+        }
+        .task {
+            status = await TranslationEngine.shared.onDeviceStatus(from: source, to: target)
+        }
+        .translationTask(configuration) { translator in
+            var failure: String?
+            do { try await translator.prepareTranslation() }
+            catch { failure = "Téléchargement annulé ou indisponible. Réessaie avec Internet." }
+            guard !Task.isCancelled else { return }
+            let checked = await TranslationEngine.shared.onDeviceStatus(from: source, to: target)
+            guard !Task.isCancelled else { return }
+            status = checked
+            downloadMessage = failure
+            downloading = false
+            configuration = nil
+        }
+    }
+}
+#endif
