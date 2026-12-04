@@ -110,7 +110,10 @@ public struct ChatScreenView: View {
             // Le bureau est toujours présent (préparé dès l'ouverture de l'app) : le bouton Vision
             // l'affiche instantanément. Il occupe tout l'écran, y compris sous les boutons du haut
             // et sous la barre de saisie, qui sont posés par-dessus.
-            BureauOvaleView(viewModel: viewModel, isVisible: viewModel.isShowingBureau) { owner in
+            BureauOvaleView(viewModel: viewModel, isVisible: viewModel.isShowingBureau,
+                            onSwipeToChat: { startX, translation in
+                applyModeSwipe(startX: startX, dx: translation.width, dy: translation.height)
+            }) { owner in
                 guard !isShowingLiveTranslation, !isShowingAgentChat else { return }
                 agentChatDesktop = owner
                 keyboard.dismiss()
@@ -125,6 +128,7 @@ public struct ChatScreenView: View {
 
             VStack(spacing: 0) {
                 topBar
+                    .simultaneousGesture(modeSwipeGesture(fromBureau: true))
                     .padding(.top, 6)
                     .padding(.horizontal, 12)
                     .padding(.bottom, 8)
@@ -175,7 +179,7 @@ public struct ChatScreenView: View {
             // La barre reste disponible pendant le brief, y compris dans Vision.
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .simultaneousGesture(modeSwipeGesture)
+        .simultaneousGesture(modeSwipeGesture(fromBureau: false))
         .safeAreaInset(edge: .bottom, spacing: 0) {
             composerDock
         }
@@ -503,22 +507,26 @@ public struct ChatScreenView: View {
 
     // A window-wide simultaneous gesture rather than a transparent overlay:
     // keep the message scroll, taps and SceneKit controls under the finger.
-    private var modeSwipeGesture: some Gesture {
-        DragGesture(minimumDistance: 24, coordinateSpace: .local)
+    private func modeSwipeGesture(fromBureau: Bool) -> some Gesture {
+        DragGesture(minimumDistance: 24, coordinateSpace: .global)
             .onEnded { value in
-                guard !viewModel.isDrawerOpen, !viewModel.isShowingVoiceOrbModal,
-                      !isShowingSettings, !isShowingAgentChat, !isShowingLiveTranslation,
-                      !isShowingActionSheet, !isShowingPhotoPicker, !isShowingCamera,
-                      !isShowingFileImporter, !viewModel.isShowingWebsiteBuilder,
-                      let showBureau = Self.swipeDestination(
-                        startX: value.startLocation.x,
-                        dx: value.translation.width,
-                        dy: value.translation.height,
-                        showingBureau: viewModel.isShowingBureau
-                      ) else { return }
-                HapticService.shared.buttonTap()
-                selectMode(showBureau: showBureau)
+                guard viewModel.isShowingBureau == fromBureau else { return }
+                _ = applyModeSwipe(startX: value.startLocation.x,
+                                   dx: value.translation.width, dy: value.translation.height)
             }
+    }
+
+    private func applyModeSwipe(startX: CGFloat, dx: CGFloat, dy: CGFloat) -> Bool {
+        guard !viewModel.isDrawerOpen, !viewModel.isShowingVoiceOrbModal,
+              !isShowingSettings, !isShowingAgentChat, !isShowingLiveTranslation,
+              !isShowingActionSheet, !isShowingPhotoPicker, !isShowingCamera,
+              !isShowingFileImporter, !viewModel.isShowingWebsiteBuilder,
+              let showBureau = Self.swipeDestination(startX: startX, dx: dx, dy: dy,
+                                                     showingBureau: viewModel.isShowingBureau)
+        else { return false }
+        HapticService.shared.buttonTap()
+        selectMode(showBureau: showBureau)
+        return true
     }
 
     static func swipeDestination(startX: CGFloat, dx: CGFloat, dy: CGFloat,
