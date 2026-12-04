@@ -19,17 +19,8 @@ jobs:
         run: |
           set -euo pipefail
           for attempt in $(seq 1 124); do
-            data=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VALIDATION_RUN" --jq '[.head_sha, .status, (.conclusion // "-")] | @tsv')
-          IFS=
-            if [[ "$head" != "$VALIDATED_SHA" ]]; then echo "::error::Le commit contrôlé ne correspond pas à cette version"; exit 1; fi
-            if [[ "$status" == "completed" ]]; then
-              if [[ "$conclusion" != "success" ]]; then echo "::error::Compilation non validée ($conclusion) : aucun envoi TestFlight"; exit 1; fi
-              echo "Compilation exacte validée : $head"; exit 0
-            fi
-            sleep 30
-          done
-          echo "::error::Compilation toujours non confirmée : aucun envoi TestFlight"; exit 1
-\t' read -r head status conclusion <<< "$data"
+            data=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VALIDATION_RUN" --jq '[.head_sha, .status, (.conclusion // "-")] | join(" ")')
+            read -r head status conclusion <<< "$data"
             if [[ "$head" != "$VALIDATED_SHA" ]]; then echo "::error::Le commit contrôlé ne correspond pas à cette version"; exit 1; fi
             if [[ "$status" == "completed" ]]; then
               if [[ "$conclusion" != "success" ]]; then echo "::error::Compilation non validée ($conclusion) : aucun envoi TestFlight"; exit 1; fi
