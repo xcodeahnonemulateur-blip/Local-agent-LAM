@@ -9,6 +9,9 @@ workflows:
     environment:
       xcode: latest
       cocoapods: default
+    cache:
+      cache_paths:
+        - $HOME/.cache/lam-whisper-xcframework-v1
     triggering:
       events: []
     scripts:
@@ -39,14 +42,9 @@ workflows:
           cd "$WORK/llama.cpp" && ./build-xcframework.sh ios-device
           test -d build-apple/llama.xcframework
 
-      - name: Compiler whisper.cpp v1.9.4
+      - name: Restaurer ou compiler le XCFramework Whisper
         script: |
-          set -euo pipefail
-          WORK="$HOME/lamdeps"
-          rm -rf "$WORK/whisper.cpp"
-          git clone --depth 1 --branch v1.9.4 https://github.com/ggml-org/whisper.cpp.git "$WORK/whisper.cpp"
-          cd "$WORK/whisper.cpp" && ./build-xcframework.sh
-          test -d build-apple/whisper.xcframework
+          bash .github/scripts/build-whisper-cached.sh "$HOME/lamdeps/whisper.cpp" "$HOME/.cache/lam-whisper-xcframework-v1"
 
       - name: Whisper multilingue vérifié, licences et catalogue
         script: |

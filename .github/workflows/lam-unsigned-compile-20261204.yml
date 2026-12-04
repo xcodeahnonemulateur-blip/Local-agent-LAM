@@ -52,36 +52,29 @@ jobs:
           test -d build-apple/llama.xcframework
           find build-apple/llama.xcframework -maxdepth 3 -type d -name 'llama.framework' -print
 
-      - name: Build whisper.cpp v1.9.4 XCFramework
+      - name: Identify Whisper cache
+        id: whisper
         run: |
-          set -euo pipefail
-          WHISPER_ROOT="$RUNNER_TEMP/whisper.cpp"
-          rm -rf "$WHISPER_ROOT"
-          git clone --depth 1 --branch v1.9.4 https://github.com/ggml-org/whisper.cpp.git "$WHISPER_ROOT"
-          cd "$WHISPER_ROOT"
-          if [[ "$GITHUB_REF_NAME" == vision-a-native-integration ]]; then
-            # This job links the arm64 iPhone slice. Reuse the pinned upstream recipe for that slice.
-            python3 - <<'PYTHON'
-          from pathlib import Path
+          key=$(bash .github/scripts/build-whisper-cached.sh --key)
+          echo "key=lam-whisper-xcframework-$key" >> "$GITHUB_OUTPUT"
 
-          script = Path("build-xcframework.sh").read_text()
-          prefix = script[:script.index('echo "Building for iOS simulator..."')]
-          start = script.index('echo "Building for iOS devices..."')
-          end = script.index('echo "Building for macOS..."', start)
-          device = script[start:end]
-          package = """
-          setup_framework_structure build-ios-device "$IOS_MIN_OS_VERSION" ios
-          combine_static_libraries build-ios-device Release-iphoneos ios false
-          xcodebuild -create-xcframework -framework build-ios-device/framework/whisper.framework -output build-apple/whisper.xcframework
-          """
-          Path("build-ios-xcframework.sh").write_text(prefix + device + package)
-          PYTHON
-            bash build-ios-xcframework.sh
-          else
-            ./build-xcframework.sh
-          fi
-          test -d build-apple/whisper.xcframework
-          find build-apple/whisper.xcframework -maxdepth 3 -type d -name 'whisper.framework' -print
+      - uses: actions/cache/restore@v4
+        id: whisper-cache
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/lam-whisper-cache-v1
+          key: ${{ steps.whisper.outputs.key }}
+
+      - name: Build or restore Whisper XCFramework
+        run: |
+          bash .github/scripts/build-whisper-cached.sh "$RUNNER_TEMP/whisper.cpp" "$RUNNER_TEMP/lam-whisper-cache-v1"
+
+      - uses: actions/cache/save@v4
+        if: steps.whisper-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/lam-whisper-cache-v1
+          key: ${{ steps.whisper.outputs.key }}
 
       - name: Install CocoaPods dependencies (Google ML Kit)
         working-directory: SarahIA
