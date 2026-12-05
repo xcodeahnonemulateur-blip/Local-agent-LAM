@@ -346,8 +346,8 @@ public final class ChatViewModel: ObservableObject {
 
     func finishWebsiteHandoff(_ id: UUID) {
         guard bureauWebsiteRequest?.messageID == id else { return }
-        bureauWebsiteRequest = nil
         isShowingWebsiteBuilder = true
+        bureauWebsiteRequest = nil
     }
     @Published public var isShowingWebsiteBuilder: Bool = false
     @Published public var websiteVoiceCommand: String = ""
@@ -1094,6 +1094,7 @@ public final class ChatViewModel: ObservableObject {
         // Le même parcours sert aussi à reprendre et améliorer la dernière maquette créée.
         if opensWebsite {
             bureauAgentCall = nil
+            isShowingBureau = true
             bureauWebsiteRequest = BureauWebsiteRequest(messageID: userMessage.id, text: text)
             let isRefinement = WebsiteBrief.isRefinementRequest(text) && websiteDraft != nil
             withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
