@@ -495,10 +495,12 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
     private var resumeProbeInFlight = false
     private var nextResumeProbeAt: TimeInterval = 0
     private var lastPhoneAckAt: TimeInterval = 0
+    private var lastTranscriptAt: TimeInterval = 0
     private var retryStart: DispatchWorkItem?
     private var startDeadline = Date.distantPast
     private var queuedStartNotice = false
-    private var startNoticeAccepted = false
+    private var relayNoticeRequested = false
+    private var phoneHasAcceptedStart = false
     private var queuedStartTransfer: WCSessionUserInfoTransfer?
     private var audioInterrupted = false
     private var nextRecoveryAt: TimeInterval = 0
@@ -624,6 +626,11 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
             if self.mode == "translate" {
                 let elapsed = ProcessInfo.processInfo.systemUptime - self.lastPhoneAckAt
                 if elapsed > 4 { self.isPhoneReceiving = false }
+                if !self.phoneHasAcceptedStart && Date() >= self.startDeadline {
+                    self.stop()
+                    self.message = "Ouvre Local Agent LLM sur l’iPhone puis appuie sur LIVE."
+                    return
+                }
                 let needsPhone = self.sendQueue.sync { !self.phoneReceiverReady }
                 if needsPhone { self.requestPhoneResumeIfNeeded() }
             }
@@ -639,13 +646,14 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         sessionStartedAt = Date()
         recognizedText = ""
         frenchText = ""
+        lastTranscriptAt = 0
         guard WCSession.isSupported() else {
             message = "WatchConnectivity indisponible."
             return
         }
         pendingStartMode = mode
         queuedStartNotice = false
-        startNoticeAccepted = false
+        relayNoticeRequested = false
         audioInterrupted = false
         nextRecoveryAt = 0
         hasStartedCapture = false
@@ -676,49 +684,23 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         // Only a foreground session can begin the first capture; existing recording
         // does not depend on scene visibility.
         guard sceneIsActive else { scheduleStartRetry(); return }
-        guard WCSession.default.activationState == .activated, WCSession.default.isReachable else {
-            if mode == "translate" { requestOpenNotice() }
-            if !startNoticeAccepted { message = "Connexion à l’iPhone…" }
+        if mode == "translate", WCSession.default.activationState == .activated,
+           !WCSession.default.isCompanionAppInstalled {
+            stop(notifyPhone: false)
+            message = "Installe d’abord Local Agent LLM sur l’iPhone jumelé."
+            return
+        }
+        if mode != "translate", !WCSession.default.isReachable {
+            message = "Connexion à l’iPhone…"
             scheduleStartRetry()
             return
         }
 
+        // Do not wait for the iPhone's recognizer before starting the Watch mic.
+        // On watchOS the first recording has to begin while this app is active.
         isStarting = true
-        let epoch = startEpoch
-        if mode == "translate" {
-            WCSession.default.sendMessage(translationStartPayload,
-                replyHandler: { [weak self] reply in
-                    DispatchQueue.main.async {
-                        guard let self, self.startEpoch == epoch, self.pendingStartMode != nil else { return }
-                        self.updateLanguages(from: reply)
-                        if reply["terminal"] as? Bool == true {
-                            self.stop(notifyPhone: false)
-                            self.message = reply["text"] as? String ?? "Relance Translate Live."
-                        } else if reply["ready"] as? Bool == true, self.sceneIsActive {
-                            self.sendQueue.sync { self.phoneReceiverReady = true }
-                            self.requestCapturePermission(mode: mode, epoch: epoch)
-                        } else {
-                            self.isStarting = false
-                            self.message = reply["text"] as? String ?? "Ouvre Local Agent LLM sur l’iPhone."
-                            if reply["needsForeground"] as? Bool == true,
-                               reply["localNoticeRequested"] as? Bool == false {
-                                self.requestOpenNotice()
-                            }
-                            self.scheduleStartRetry()
-                        }
-                    }
-                }, errorHandler: { [weak self] _ in
-                    DispatchQueue.main.async {
-                        guard let self, self.startEpoch == epoch, self.pendingStartMode != nil else { return }
-                        self.isStarting = false
-                        self.message = "Réveil de l’iPhone…"
-                        self.requestOpenNotice()
-                        self.scheduleStartRetry()
-                    }
-                })
-        } else {
-            requestCapturePermission(mode: mode, epoch: epoch)
-        }
+        requestCapturePermission(mode: mode, epoch: startEpoch)
+        if mode == "translate" { requestPhoneResumeIfNeeded() }
     }
 
     private var translationStartPayload: [String: Any] {
@@ -726,23 +708,24 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
          "requestedAt": sessionStartedAt.timeIntervalSince1970]
     }
 
-    private func requestOpenNotice() {
-        guard !queuedStartNotice, pendingStartMode == "translate",
+    private func requestOpenNotice(payload: [String: Any], allowRelay: Bool = false) {
+        guard mode == "translate", (pendingStartMode != nil || isRecording),
               WCSession.default.activationState == .activated else { return }
-        queuedStartNotice = true
+        // Native delivery is independent of the optional external relay.
+        if !queuedStartNotice {
+            queuedStartNotice = true
+            queuedStartTransfer = WCSession.default.transferUserInfo(payload)
+        }
+        guard allowRelay, !relayNoticeRequested else { return }
+        relayNoticeRequested = true
         let epoch = startEpoch
-        let info = translationStartPayload
-        // Push contains no audio, uses only the configured optional relay.
         SarahWatchPushRelay.requestStart { [weak self] accepted in
             DispatchQueue.main.async {
-                guard let self, self.startEpoch == epoch, self.pendingStartMode != nil else { return }
-                self.startNoticeAccepted = accepted
-                if accepted {
-                    self.message = "Notification demandée. Vérifie ton iPhone."
-                } else if WCSession.default.activationState == .activated {
-                    self.queuedStartTransfer = WCSession.default.transferUserInfo(info)
-                    self.message = "Demande en attente. Ouvre LAM sur l’iPhone si besoin."
-                }
+                guard let self, self.startEpoch == epoch,
+                      self.pendingStartMode != nil || self.isRecording,
+                      !self.isPhoneReceiving, accepted,
+                      !self.sendQueue.sync(execute: { self.phoneReceiverReady }) else { return }
+                self.message = "Notification demandée. Vérifie ton iPhone."
             }
         }
     }
@@ -889,14 +872,15 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
             audioEngine.prepare()
             try audioEngine.start()
             pendingStartMode = nil
-            queuedStartTransfer?.cancel()
-            queuedStartTransfer = nil
             isStarting = false
             isRecording = true
             hasStartedCapture = true
             isMicCapturing = false
             message = "Micro Apple Watch en préparation…"
-            if mode == "translate" { startWatchdog() }
+            if mode == "translate" {
+                startWatchdog()
+                requestPhoneResumeIfNeeded()
+            }
              if mode != "translate", WCSession.default.activationState == .activated, WCSession.default.isReachable {
                 WCSession.default.sendMessage(["type": "watch.start", "mode": mode, "voice": phoneVoiceEnabled],
                     replyHandler: nil, errorHandler: { [weak self] error in
@@ -1005,19 +989,26 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         outstandingBatch = batchID
 
         WCSession.default.sendMessageData(packet, replyHandler: { [weak self] reply in
-            self?.finishAudioBatch(batchID, packetSession: packetSession, chunks: chunks, status: reply.first)
+            self?.finishAudioBatch(batchID, packetSession: packetSession, chunks: chunks, reply: reply)
         }, errorHandler: { [weak self] _ in
-            self?.finishAudioBatch(batchID, packetSession: packetSession, chunks: chunks, status: nil)
+            self?.finishAudioBatch(batchID, packetSession: packetSession, chunks: chunks, reply: nil)
         })
     }
 
     private func finishAudioBatch(_ batchID: UUID, packetSession: UUID,
-                                  chunks: [CapturedChunk], status: UInt8?) {
+                                  chunks: [CapturedChunk], reply: Data?) {
+        let status = reply?.first
         sendQueue.async {
             guard self.packetSessionID == packetSession, self.outstandingBatch == batchID else { return }
             self.outstandingBatch = nil
             if status == 1 {
-                self.reportPhoneAudio(accepted: true, packetSession: packetSession)
+                let transcript: [String: String]?
+                if let reply, reply.count > 1, reply.count <= 8_193 {
+                    transcript = (try? JSONSerialization.jsonObject(with: Data(reply.dropFirst()))) as? [String: String]
+                } else {
+                    transcript = nil
+                }
+                self.reportPhoneAudio(accepted: true, packetSession: packetSession, transcript: transcript)
                 self.flushBacklog()
             } else {
                 // Explicit transient/no-receiver or uncertain delivery: keep one
@@ -1030,11 +1021,13 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         }
     }
 
-    private func reportPhoneAudio(accepted: Bool, packetSession: UUID) {
+    private func reportPhoneAudio(accepted: Bool, packetSession: UUID,
+                                  transcript: [String: String]? = nil) {
         DispatchQueue.main.async {
             guard self.isRecording, self.mode == "translate",
                   self.sendQueue.sync(execute: { self.packetSessionID == packetSession }) else { return }
             if accepted {
+                if let transcript { self.applyPhoneTranscript(transcript) }
                 self.lastPhoneAckAt = ProcessInfo.processInfo.systemUptime
                 if !self.isPhoneReceiving {
                     self.isPhoneReceiving = true
@@ -1051,23 +1044,34 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     private func requestPhoneResumeIfNeeded() {
-        guard mode == "translate", isRecording, hasStartedCapture, !resumeProbeInFlight,
-              WCSession.default.activationState == .activated, WCSession.default.isReachable else { return }
+        guard mode == "translate", (pendingStartMode != nil || isRecording), !resumeProbeInFlight,
+              WCSession.default.activationState == .activated else { return }
+        guard WCSession.default.isCompanionAppInstalled else {
+            stop(notifyPhone: false)
+            message = "Installe d’abord Local Agent LLM sur l’iPhone jumelé."
+            return
+        }
         let now = ProcessInfo.processInfo.systemUptime
         guard now >= nextResumeProbeAt else { return }
         nextResumeProbeAt = now + 3
-        resumeProbeInFlight = true
         let epoch = startEpoch
-        let payload: [String: Any] = [
+        let isResume = phoneHasAcceptedStart
+        let payload: [String: Any] = isResume ? [
             "type": "watch.resume", "mode": "translate",
             "sessionStartedAt": sessionStartedAt.timeIntervalSince1970,
             "requestedAt": Date().timeIntervalSince1970,
             "sourceLanguage": sourceLanguage, "targetLanguage": targetLanguage,
             "voice": phoneVoiceEnabled
-        ]
+        ] : translationStartPayload
+        guard WCSession.default.isReachable else {
+            requestOpenNotice(payload: payload, allowRelay: true)
+            return
+        }
+        resumeProbeInFlight = true
         WCSession.default.sendMessage(payload, replyHandler: { [weak self] reply in
             DispatchQueue.main.async {
-                guard let self, self.startEpoch == epoch, self.isRecording else { return }
+                guard let self, self.startEpoch == epoch,
+                      self.pendingStartMode != nil || self.isRecording else { return }
                 self.resumeProbeInFlight = false
                 if reply["terminal"] as? Bool == true {
                     self.stop(notifyPhone: false)
@@ -1076,6 +1080,11 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
                 }
                 self.updateLanguages(from: reply)
                 if reply["ready"] as? Bool == true || reply["ready"] == nil {
+                    self.phoneHasAcceptedStart = true
+                    self.queuedStartTransfer?.cancel()
+                    self.queuedStartTransfer = nil
+                    self.queuedStartNotice = false
+                    self.relayNoticeRequested = false
                     // Older companions return a generic reply, not a readiness
                     // field. Try SAR1 but only show live once an ACK arrives.
                     self.sendQueue.async {
@@ -1084,12 +1093,18 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
                     }
                 } else if !self.audioInterrupted {
                     self.message = reply["text"] as? String ?? "Ouvre LAM sur l’iPhone pour reprendre."
+                    if reply["needsForeground"] as? Bool == true,
+                       reply["localNoticeRequested"] as? Bool != true {
+                        self.requestOpenNotice(payload: payload, allowRelay: true)
+                    }
                 }
             }
         }, errorHandler: { [weak self] _ in
             DispatchQueue.main.async {
-                guard let self, self.startEpoch == epoch, self.isRecording else { return }
+                guard let self, self.startEpoch == epoch,
+                      self.pendingStartMode != nil || self.isRecording else { return }
                 self.resumeProbeInFlight = false
+                self.requestOpenNotice(payload: payload, allowRelay: true)
                 if !self.audioInterrupted { self.message = "Ouvre LAM sur l’iPhone pour reprendre." }
             }
         })
@@ -1100,6 +1115,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         lastExplicitStopAt = Date().timeIntervalSince1970
         queuedAudioStart = nil
         resumeProbeInFlight = false
+        phoneHasAcceptedStart = false
         lastPhoneAckAt = 0
         isPhoneReceiving = false
         hasStartedCapture = false
@@ -1187,13 +1203,18 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
             SarahWatchPushRelay.store(session.receivedApplicationContext)
             if let error = error { self.message = "WatchConnectivity : \(error.localizedDescription)" }
             self.attemptPendingStart()
+            self.requestPhoneResumeIfNeeded()
         }
     }
 
     func sessionReachabilityDidChange(_ session: WCSession) {
         DispatchQueue.main.async {
             self.reachable = session.isReachable
-            if !self.isRecording { self.attemptPendingStart(); return }
+            if !self.isRecording {
+                self.attemptPendingStart()
+                self.requestPhoneResumeIfNeeded()
+                return
+            }
             guard self.isRecording else { return }
             if !session.isReachable {
                 guard self.mode == "translate" else {
@@ -1234,6 +1255,17 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         }
     }
 
+    private func applyPhoneTranscript(_ payload: [String: Any]) {
+        guard isRecording, mode == "translate" else { return }
+        if let timestamp = payload["updatedAt"] as? String, let updatedAt = Double(timestamp) {
+            guard updatedAt.isFinite, updatedAt > lastTranscriptAt else { return }
+            lastTranscriptAt = updatedAt
+        }
+        updateLanguages(from: payload)
+        recognizedText = payload["he"] as? String ?? ""
+        frenchText = payload["fr"] as? String ?? ""
+    }
+
     func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
         DispatchQueue.main.async {
             switch message["type"] as? String {
@@ -1255,10 +1287,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
             case "iphone.stop":
                 self.applyPhoneStop(message)
             case "phone.transcript":
-                guard self.isRecording, self.mode == "translate" else { return }
-                self.updateLanguages(from: message)
-                self.recognizedText = message["he"] as? String ?? ""
-                self.frenchText = message["fr"] as? String ?? ""
+                self.applyPhoneTranscript(message)
             case "phone.status":
                 self.message = message["text"] as? String ?? ""
             default: break

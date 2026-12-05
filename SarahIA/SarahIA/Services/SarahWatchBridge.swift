@@ -20,7 +20,12 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
     private var suppressedLaunchAt = UserDefaults.standard.double(forKey: SarahWatchBridge.stopTimestampKey) {
         didSet { UserDefaults.standard.set(suppressedLaunchAt, forKey: Self.stopTimestampKey) }
     }
-    private var activeWatchRequestAt: TimeInterval?
+    private var activeWatchRequestAt: TimeInterval? {
+        didSet {
+            if activeWatchRequestAt != oldValue { latestWatchTranscript = nil }
+        }
+    }
+    private var latestWatchTranscript: [String: String]?
     private var lastNotificationTapAt: TimeInterval = 0
     private let watchLaunchNoticeID = "watch-translation-start"
 
@@ -82,14 +87,15 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     func sendTranscript(hebrew: String, french: String) {
-        guard WCSession.isSupported(), WCSession.default.isReachable else { return }
         let pair = LiveTranslationSession.shared.languagePair
-        WCSession.default.sendMessage(["type": "phone.transcript",
-                                       "he": hebrew,
-                                       "fr": french,
-                                       "sourceLanguage": pair.sourceLanguage,
-                                       "targetLanguage": pair.targetLanguage],
-                                      replyHandler: nil, errorHandler: nil)
+        let payload = ["type": "phone.transcript", "he": hebrew, "fr": french,
+                       "updatedAt": String(Date().timeIntervalSince1970),
+                       "sourceLanguage": pair.sourceLanguage, "targetLanguage": pair.targetLanguage]
+        latestWatchTranscript = payload
+        // Phone-to-Watch interactive delivery can drop when the display goes dark.
+        // The next Watch-initiated audio receipt also carries the latest text.
+        guard WCSession.isSupported(), WCSession.default.isReachable else { return }
+        WCSession.default.sendMessage(payload, replyHandler: nil, errorHandler: nil)
     }
 
     func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState,
@@ -123,16 +129,20 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
         guard let type = userInfo["type"] as? String else { return }
         if type == "watch.stop" {
             handleStop(userInfo)
-        } else if type == "watch.start", userInfo["mode"] as? String == "translate",
+        } else if (type == "watch.start" || type == "watch.resume"),
+                  userInfo["mode"] as? String == "translate",
                   let sent = userInfo["requestedAt"] as? Double {
+            let sessionAt = type == "watch.resume" ? (userInfo["sessionStartedAt"] as? Double ?? 0) : sent
             // Queued transfers may arrive on a later launch. They are only a notice
             // fallback, never authority to start a session or present its screen.
             DispatchQueue.main.async {
                 let live = LiveTranslationSession.shared
                 guard UIApplication.shared.applicationState != .active,
                       !(live.isActive && live.microphoneSource == .watch),
-                      self.isFreshRequest(sent), sent > self.suppressedLaunchAt else { return }
-                self.scheduleLocalLaunchNotice(voice: userInfo["voice"] as? Bool, requestedAt: sent, sessionAt: sent)
+                      self.isFreshRequest(sent), sessionAt.isFinite, sessionAt > self.suppressedLaunchAt,
+                      sessionAt <= sent + 1,
+                      self.activeWatchRequestAt.map({ sessionAt >= $0 }) ?? true else { return }
+                self.scheduleLocalLaunchNotice(voice: userInfo["voice"] as? Bool, requestedAt: sent, sessionAt: sessionAt)
             }
         }
     }
@@ -211,7 +221,12 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
         }
         DispatchQueue.main.async {
             let receipt = LiveTranslationSession.shared.ingestWatchPCM(messageData)
-            replyHandler(Data([receipt.rawValue]))
+            var reply = Data([receipt.rawValue])
+            if receipt == .consumed, let transcript = self.latestWatchTranscript,
+               let json = try? JSONSerialization.data(withJSONObject: transcript), json.count <= 8_192 {
+                reply.append(json)
+            }
+            replyHandler(reply)
         }
     }
 
@@ -273,7 +288,9 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
                     self.noticeInFlightForSessionAt = nil
                     return
                 }
-                guard [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus) else {
+                guard [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus),
+                      settings.alertSetting == .enabled || settings.lockScreenSetting == .enabled
+                        || settings.notificationCenterSetting == .enabled else {
                     self.noticeInFlightForSessionAt = nil
                     self.failedNoticeSessionAt = sessionAt
                     self.sendStatus("Ouvre LAM et autorise ses notifications dans Réglages sur l’iPhone.")

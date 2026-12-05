@@ -12,7 +12,13 @@ for k in ("requestedAt","sessionStartedAt","stoppedAt","terminal"):
     assert f'"{k}"' in watch and f'"{k}"' in bridge,k
 assert 'case temporarilyUnavailable = 0' in live
 assert 'case consumed = 1' in live and 'case resumeRequired = 2' in live
-assert 'replyHandler(Data([receipt.rawValue]))' in bridge
+assert 'var reply = Data([receipt.rawValue])' in bridge
+assert 'reply.append(json)' in bridge and 'let status = reply?.first' in watch
+assert 'Data(reply.dropFirst())' in watch and 'updatedAt > lastTranscriptAt' in watch
+queued=bridge.split('func session(_ session: WCSession, didReceiveUserInfo',1)[1].split('func session(',1)[0]
+assert 'type == "watch.resume"' in queued and 'scheduleLocalLaunchNotice' in queued
+assert 'sessionAt > self.suppressedLaunchAt' in queued
+assert 'settings.notificationCenterSetting == .enabled' in bridge
 assert 'if status == 1' in watch and 'self.backlog.insert(contentsOf: chunks, at: 0)' in watch
 assert 'guard sessionAt > suppressedLaunchAt' in bridge
 assert 'guard isActive, microphoneSource == .watch else { return .resumeRequired }' in live

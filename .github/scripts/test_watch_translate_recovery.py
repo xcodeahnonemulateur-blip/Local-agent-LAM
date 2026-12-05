@@ -80,8 +80,22 @@ class WatchTranslationSource(unittest.TestCase):
                        '"targetLanguage"', 'reply["terminal"]', 'reply["ready"] == nil'):
             self.assertIn(marker, resume)
         ready = segment(self.source, "    private func attemptPendingStart()", "    private var translationStartPayload")
-        self.assertIn("self.requestOpenNotice()", ready)
-        self.assertIn('reply["localNoticeRequested"]', ready)
+        self.assertIn("requestCapturePermission(mode:", ready)
+        self.assertNotIn('reply["ready"]', ready)
+        self.assertIn('reply["localNoticeRequested"]', resume)
+
+    def test_native_notification_queue_does_not_wait_for_opt_in_relay(self):
+        notice = segment(self.source, "    private func requestOpenNotice(", "    private func scheduleStartRetry(")
+        self.assertLess(notice.index("transferUserInfo(payload)"), notice.index("SarahWatchPushRelay.requestStart"))
+        self.assertIn("!queuedStartNotice", notice)
+        self.assertIn("isCompanionAppInstalled", self.source)
+
+    def test_transcript_from_watch_initiated_ack_preserves_legacy_byte(self):
+        receipt = segment(self.source, "    private func finishAudioBatch(", "    private func requestPhoneResumeIfNeeded()")
+        self.assertIn("let status = reply?.first", receipt)
+        self.assertIn("Data(reply.dropFirst())", receipt)
+        self.assertIn("applyPhoneTranscript(transcript)", receipt)
+        self.assertIn("updatedAt > lastTranscriptAt", self.source)
 
 
 if __name__ == "__main__":
