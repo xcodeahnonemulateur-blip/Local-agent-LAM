@@ -134,7 +134,7 @@ enum BureauAgentCallCommand {
         let raw = input.trimmingCharacters(in: .whitespacesAndNewlines)
         let bare = raw.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
         let quotes: [(Character, Character)] = [("«", "»"), ("“", "”"), ("\"", "\"")]
-        let bounded = raw.trimmingCharacters(in: CharacterSet(charactersIn: ".?! 	\n"))
+        let bounded = raw.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".?!")))
         if quotes.contains(where: { bounded.first == $0.0 && bounded.last == $0.1 }) {
             let tokens = bare.split(whereSeparator: \.isWhitespace)
             guard (1...6).contains(tokens.count), tokens.allSatisfy({ isSimpleWord(String($0)) }) else { return nil }
