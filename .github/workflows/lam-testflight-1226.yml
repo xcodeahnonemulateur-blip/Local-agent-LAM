@@ -35,6 +35,7 @@ jobs:
           python3 .github/scripts/test_native_french_voice_selection.py
           python3 .github/scripts/test_yohan_translation.py
           python3 .github/scripts/test_chat_vision_swipe.py
+          python3 .github/scripts/test_raphael_website_pov.py
           python3 .github/scripts/test_bureau_point_translation.py
           python3 .github/scripts/test_watch_translate_recovery.py
           python3 .github/scripts/test_watch_phone_recovery_contract.py
