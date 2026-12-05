@@ -2,6 +2,7 @@ import Foundation
 import AVFoundation
 import Combine
 import UserNotifications
+import Speech
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -14,6 +15,12 @@ public final class LiveTranslationSession: ObservableObject {
 
     @Published public private(set) var isActive = false
     @Published public private(set) var languagePair = LiveLanguagePair()
+    @Published private(set) var englishAccent = LiveEnglishAccent.saved
+    @Published var prioritizesContinuousWatchListening =
+        UserDefaults.standard.object(forKey: "sarah.translateLive.continuousWatch") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(prioritizesContinuousWatchListening,
+                                          forKey: "sarah.translateLive.continuousWatch") }
+    }
     @Published public private(set) var items: [LiveTranscriptItem] = []
     @Published public private(set) var micEnergy: Float = 0
     @Published public private(set) var isMuted = false
@@ -345,6 +352,22 @@ public final class LiveTranslationSession: ObservableObject {
     public func swapLanguages() {
         HapticService.shared.buttonTap()
         setLanguages(languagePair.swapped)
+    }
+
+    var englishAccentChoices: [String] {
+        let speech = SFSpeechRecognizer.supportedLocales().map(\.identifier)
+        let voices = AVSpeechSynthesisVoice.speechVoices().map(\.language)
+        return LiveEnglishAccent.choices(speech + voices)
+    }
+
+    func setEnglishAccent(_ identifier: String) {
+        guard let accent = LiveEnglishAccent.canonical(identifier), accent != englishAccent else { return }
+        UserDefaults.standard.set(accent, forKey: LiveEnglishAccent.storageKey)
+        englishAccent = accent
+        // Changing pronunciation only does not reset in-flight source recognition.
+        if isActive && languagePair.sourceLanguage == "en" {
+            pipeline.startPipeline(with: languagePair)
+        }
     }
 
     public func setLanguages(_ pair: LiveLanguagePair) {
