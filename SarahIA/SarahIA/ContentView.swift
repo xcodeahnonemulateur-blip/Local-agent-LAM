@@ -1,4 +1,5 @@
 import SwiftUI
+import StoreKit
 import CryptoKit
 import Foundation
 import UIKit
@@ -18,6 +19,12 @@ public struct ContentView: View {
     @State private var showEngineInstaller = false
     @State private var isShowingStartupAnimation = true
     @State private var didScheduleStartupDismissal = false
+
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var reviewRequestTask: Task<Void, Never>?
+    @AppStorage("lam.review.firstUse") private var reviewFirstUse = 0.0
+    @AppStorage("lam.review.lastAttempt") private var reviewLastAttempt = 0.0
+    @AppStorage("lam.review.lastVersion") private var reviewLastVersion = ""
 
     public init() {}
 
@@ -94,7 +101,18 @@ public struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("SarahEngineInstallRequested"))) { _ in
             if !engine.isInstalled && !LiveTranslationSession.shared.isActive { showEngineInstaller = true }
         }
+        .onChange(of: viewModel.isGeneratingResponse) { isGenerating in
+            reviewRequestTask?.cancel()
+            guard !isGenerating else { return }
+            scheduleReviewAfterCompletedResponse()
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase != .active { reviewRequestTask?.cancel() }
+        }
+        .onDisappear { reviewRequestTask?.cancel() }
         .onAppear {
+            if reviewFirstUse == 0 { reviewFirstUse = Date().timeIntervalSince1970 }
+
             // Toujours repartir d'un état visuel interactif et déterministe.
             viewModel.isDrawerOpen = false
             viewModel.drawerProgress = 0
@@ -152,6 +170,56 @@ public struct ContentView: View {
                 break
             }
         }
+    }
+
+    @MainActor
+    private func scheduleReviewAfterCompletedResponse() {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        guard reviewSceneIfIdle() != nil, reviewIsDue(version: version) else { return }
+        reviewRequestTask = Task { @MainActor in
+            // Do not interrupt the user at the instant a reply arrives.
+            do { try await Task.sleep(nanoseconds: 8_000_000_000) } catch { return }
+            guard !Task.isCancelled,
+                  reviewIsDue(version: version),
+                  let scene = reviewSceneIfIdle() else { return }
+            // StoreKit does not report whether it actually showed the prompt.
+            reviewLastVersion = version
+            reviewLastAttempt = Date().timeIntervalSince1970
+            if #available(iOS 18.0, *) {
+                AppStore.requestReview(in: scene)
+            } else {
+                SKStoreReviewController.requestReview(in: scene)
+            }
+        }
+    }
+
+    private func reviewIsDue(version: String) -> Bool {
+        let now = Date().timeIntervalSince1970
+        let day: TimeInterval = 86_400
+        return reviewFirstUse > 0 && now - reviewFirstUse >= 14 * day
+            && !version.isEmpty && version != reviewLastVersion
+            && (reviewLastAttempt == 0 || now - reviewLastAttempt >= 180 * day)
+    }
+
+    @MainActor
+    private func reviewSceneIfIdle() -> UIWindowScene? {
+        guard scenePhase == .active, !isShowingStartupAnimation,
+              !isShowingSettings, !showEngineInstaller, !didRequestVoiceTestFromSettings,
+              !viewModel.isDrawerOpen, !viewModel.isShowingBureau, !viewModel.isSearchActive,
+              !viewModel.isShowingVAICodingStudio, !viewModel.isShowingWebsiteBuilder,
+              !viewModel.isShowingVoiceOrbModal, !viewModel.isContinuousConversationActive,
+              !viewModel.isMicRunning, !viewModel.isSpeaking, viewModel.voiceStatus == .idle,
+              !viewModel.isGeneratingResponse, !LiveTranslationSession.shared.isActive else { return nil }
+
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .filter { $0.activationState == .foregroundActive }
+        guard scenes.count == 1, let scene = scenes.first,
+              let window = scene.windows.first(where: { $0.isKeyWindow }),
+              let root = window.rootViewController as? UIHostingController<ContentView>,
+              root.presentedViewController == nil,
+              root.viewIfLoaded?.window === window,
+              !window.hasReviewBlockingInput else { return nil }
+        return scene
     }
 
     @ViewBuilder
@@ -214,6 +282,13 @@ public struct ContentView: View {
 
                 viewModel.openDrawer()
             }
+    }
+}
+
+private extension UIView {
+    var hasReviewBlockingInput: Bool {
+        (isFirstResponder && conforms(to: UIKeyInput.self))
+            || subviews.contains(where: { $0.hasReviewBlockingInput })
     }
 }
 
