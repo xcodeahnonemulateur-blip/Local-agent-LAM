@@ -1,0 +1,29 @@
+name: LAMLite
+options:
+  deploymentTarget:
+    iOS: "15.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+targets:
+  LAMLite:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources: [Sources]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.localagentllm.apple.lite
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: LAM Lite
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_LSRequiresIPhoneOS: YES
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/LAMLiteBridge.h
+        HEADER_SEARCH_PATHS: "$(inherited) $(LAM_LITE_ENGINE)/include"
+        LIBRARY_SEARCH_PATHS: "$(inherited) $(LAM_LITE_ENGINE)/lib"
+        OTHER_LDFLAGS: "$(inherited) -lLAMLiteEngine -lc++"
+    dependencies:
+      - sdk: SceneKit.framework
