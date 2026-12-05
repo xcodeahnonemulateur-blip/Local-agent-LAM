@@ -136,7 +136,7 @@ public struct ChatScreenView: View {
                 // Conserver cette unique instance quand le bouton Chat/Vision change.
                 // Les cartes et leurs états ne sont jamais recréés dans une deuxième vue.
                 if viewModel.isShowingWebsiteBuilder {
-                    websiteWorkspace(compact: viewModel.isShowingBureau) {
+                    websiteWorkspace(compact: false) {
                         WebsiteBuilderFlowView(viewModel: viewModel, inVision: viewModel.isShowingBureau)
                     }
                 } else if viewModel.isShowingBureau, let activity = websiteActivity {
@@ -224,6 +224,9 @@ public struct ChatScreenView: View {
             if !isShowingLiveTranslation {
                 presentContinuousTranslation()
             }
+        }
+        .onChange(of: viewModel.bureauWebsiteRequest?.messageID) { id in
+            if id != nil { keyboard.dismiss() }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
             viewModel.officeVisitActive = false
