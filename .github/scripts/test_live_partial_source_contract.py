@@ -46,7 +46,7 @@ class PartialTranslationContract(unittest.TestCase):
         self.assertIn("let matchingPartial = partial.flatMap { $0.matches(text) ? $0 : nil }", final)
         self.assertIn('translated: matchingPartial?.translatedText ?? "…"', final)
         self.assertIn("let finalText = result?.text ?? matchingPartial?.translatedText", final)
-        self.assertIn("if result != nil || matchingPartial != nil", final)
+        self.assertIn("if willSpeak && (result != nil || matchingPartial != nil)", final)
         self.assertIn("self.speak(finalText", final)
 
     def test_both_recognition_engines_share_the_final_gate(self):
