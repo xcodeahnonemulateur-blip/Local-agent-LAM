@@ -92,8 +92,18 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
 
     private var currentSegmentId = UUID().uuidString
     private var currentOriginalText = ""
-    private var currentPartialTranslation = ""
-    private var currentPartialAttribution: String?
+    private struct PartialTranslation {
+        let sourceText: String
+        let translatedText: String
+        let attribution: String?
+
+        func matches(_ text: String) -> Bool {
+            sourceText.trimmingCharacters(in: .whitespacesAndNewlines) ==
+                text.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+    }
+
+    private var currentPartialTranslation: PartialTranslation?
     private var silenceTimer: Timer?
 
     private var isPartialTranslationInFlight = false
@@ -265,8 +275,7 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         recognitionGeneration += 1
         currentSegmentId = UUID().uuidString
         currentOriginalText = ""
-        currentPartialTranslation = ""
-        currentPartialAttribution = nil
+        currentPartialTranslation = nil
         pendingPartialText = nil
 
         let mode = chooseRecognitionMode()
@@ -397,15 +406,13 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
 
         let segmentId = currentSegmentId
         let partial = currentPartialTranslation
-        let partialAttribution = currentPartialAttribution
         let pair = currentLanguagePair
         let willSpeak = pair.isVoiceEnabled
 
         // On coupe la session : la phrase suivante repartira de zéro (plus de texte accumulé)
         endRecognitionSession()
         currentOriginalText = ""
-        currentPartialTranslation = ""
-        currentPartialAttribution = nil
+        currentPartialTranslation = nil
         pendingPartialText = nil
 
         if willSpeak {
@@ -415,7 +422,7 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
             startRecognitionSession()
         }
 
-        translateAndSpeak(text: text, segmentId: segmentId, pair: pair, partial: partial, partialAttribution: partialAttribution, willSpeak: willSpeak)
+        translateAndSpeak(text: text, segmentId: segmentId, pair: pair, partial: partial, willSpeak: willSpeak)
     }
 
     // MARK: - Mode Whisper (hors ligne)
@@ -569,15 +576,13 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         let segmentId = currentSegmentId
         let partialText = currentOriginalText
         let partial = currentPartialTranslation
-        let partialAttribution = currentPartialAttribution
         let pair = currentLanguagePair
         let willSpeak = pair.isVoiceEnabled
 
         // Nouveau segment pour la phrase suivante (l'écoute continue si Sarah ne parle pas)
         currentSegmentId = UUID().uuidString
         currentOriginalText = ""
-        currentPartialTranslation = ""
-        currentPartialAttribution = nil
+        currentPartialTranslation = nil
         pendingPartialText = nil
 
         if willSpeak {
@@ -594,7 +599,7 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
                     if willSpeak { self.resumeListening() }
                     return
                 }
-                self.translateAndSpeak(text: text, segmentId: segmentId, pair: pair, partial: partial, partialAttribution: partialAttribution, willSpeak: willSpeak)
+                self.translateAndSpeak(text: text, segmentId: segmentId, pair: pair, partial: partial, willSpeak: willSpeak)
             }
         }
     }
@@ -602,10 +607,11 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
     // MARK: - Sous-titres en direct (communs aux deux moteurs)
 
     private func showPartial(_ text: String) {
-        // 1. Le texte original s'affiche tout de suite
-        publishLocalItem(original: text, translated: currentPartialTranslation.isEmpty ? "…" : currentPartialTranslation, isFinal: false)
+        // A translation for an earlier prefix must not be shown with a newer source.
+        let matchingPartial = currentPartialTranslation.flatMap { $0.matches(text) ? $0 : nil }
+        publishLocalItem(original: text, partial: matchingPartial)
 
-        // 2. Traduction rapide, limitée à 4 par seconde
+        // Schedule the current text under the existing rate limit.
         pendingPartialText = text
         schedulePartialTranslation()
     }
@@ -616,9 +622,11 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         let wait = partialTranslationInterval - Date().timeIntervalSince(lastPartialTranslationDate)
         if wait > 0 {
             isPartialTranslationInFlight = true
+            let epoch = pipelineEpoch
             DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
-                self?.isPartialTranslationInFlight = false
-                self?.schedulePartialTranslation()
+                guard let self, self.isPipelineRunning, self.pipelineEpoch == epoch else { return }
+                self.isPartialTranslationInFlight = false
+                self.schedulePartialTranslation()
             }
             return
         }
@@ -642,10 +650,13 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
                 guard let self = self, self.isPipelineRunning,
                       self.pipelineEpoch == epoch else { return }
                 self.isPartialTranslationInFlight = false
-                if let result = result, segmentId == self.currentSegmentId {
-                    self.currentPartialTranslation = result.text
-                    self.currentPartialAttribution = result.engine.attribution
-                    self.publishLocalItem(original: self.currentOriginalText, translated: result.text, isFinal: false)
+                if let result, segmentId == self.currentSegmentId {
+                    let partial = PartialTranslation(sourceText: text, translatedText: result.text,
+                                                     attribution: result.engine.attribution)
+                    if partial.matches(self.currentOriginalText) {
+                        self.currentPartialTranslation = partial
+                        self.publishLocalItem(original: self.currentOriginalText, partial: partial)
+                    }
                 }
                 self.schedulePartialTranslation()
             }
@@ -654,17 +665,20 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
 
     // MARK: - Phrase terminée : traduction finale + voix
 
-    private func translateAndSpeak(text: String, segmentId: String, pair: LiveLanguagePair, partial: String, partialAttribution: String?, willSpeak: Bool) {
+    private func translateAndSpeak(text: String, segmentId: String, pair: LiveLanguagePair, partial: PartialTranslation?, willSpeak: Bool) {
+        // Whisper's final source can be longer than its last partial. Only a
+        // translation of this exact final source is eligible for display or speech.
+        let matchingPartial = partial.flatMap { $0.matches(text) ? $0 : nil }
         // Le texte reconnu s'affiche figé tout de suite, la traduction finale suit
         publishItem(
             id: segmentId,
             isSpeech: true,
             original: text,
             originalLanguage: pair.sourceLanguage,
-            translated: partial.isEmpty ? "…" : partial,
+            translated: matchingPartial?.translatedText ?? "…",
             targetLanguage: pair.targetLanguage,
             isFinal: false,
-            attribution: partial.isEmpty ? nil : partialAttribution
+            attribution: matchingPartial?.attribution
         )
 
         let epoch = pipelineEpoch
@@ -678,9 +692,9 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
             await MainActor.run {
                 guard let self = self, self.isPipelineRunning, epoch == self.pipelineEpoch else { return }
                 // Ne pas présenter l'hébreu inchangé comme une traduction française.
-                let hasPartial = !partial.isEmpty && partial != "…"
-                let finalText = result?.text ?? (hasPartial ? partial : "Traduction indisponible : préparez les langues hors ligne.")
-                let attribution = result?.engine.attribution ?? (hasPartial ? partialAttribution : nil)
+                let finalText = result?.text ?? matchingPartial?.translatedText
+                    ?? "Traduction indisponible : préparez les langues hors ligne."
+                let attribution = result != nil ? result?.engine.attribution : matchingPartial?.attribution
                 self.publishItem(
                     id: segmentId,
                     isSpeech: true,
@@ -692,7 +706,7 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
                     attribution: attribution
                 )
                 if willSpeak {
-                    if result != nil || hasPartial {
+                    if result != nil || matchingPartial != nil {
                         self.speak(finalText, language: pair.targetLanguage)
                     } else {
                         self.resumeListening()
@@ -813,16 +827,16 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
 
     // MARK: - Publication vers l'UI
 
-    private func publishLocalItem(original: String, translated: String, isFinal: Bool) {
+    private func publishLocalItem(original: String, partial: PartialTranslation?) {
         publishItem(
             id: currentSegmentId,
             isSpeech: true,
             original: original,
             originalLanguage: currentLanguagePair.sourceLanguage,
-            translated: translated,
+            translated: partial?.translatedText ?? "…",
             targetLanguage: currentLanguagePair.targetLanguage,
-            isFinal: isFinal,
-            attribution: currentPartialTranslation.isEmpty ? nil : currentPartialAttribution
+            isFinal: false,
+            attribution: partial?.attribution
         )
     }
 
