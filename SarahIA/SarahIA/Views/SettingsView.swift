@@ -2035,6 +2035,15 @@ private struct AboutSettingsView: View {
                     .foregroundColor(.secondary)
             }
 
+            Section("App Store") {
+                if let reviewURL = URL(string: "https://apps.apple.com/app/id6836798813?action=write-review") {
+                    Link(destination: reviewURL) {
+                        Label("Écrire un avis sur l’App Store", systemImage: "star.bubble")
+                    }
+                    .accessibilityIdentifier("lam.store.write-review")
+                }
+            }
+
             Section("Informations légales") {
                 NavigationLink(destination: LegalNoticesView()) {
                     SettingsHomeRow(
