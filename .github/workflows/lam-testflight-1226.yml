@@ -1,5 +1,5 @@
 name: LAM 1226 - iPhone et Watch vers TestFlight via GitHub
-run-name: LAM 1226 - Watch, gestes Vision et Yohan, GitHub seul
+run-name: LAM 1226 - correctifs Watch et Vision, contrôle du routage
 on:
   push:
     branches: [ci/lam-native-testflight-1226]
