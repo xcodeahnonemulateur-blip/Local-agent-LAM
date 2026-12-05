@@ -111,6 +111,13 @@ final class OfficeDirector {
     private let cameraRig = SCNNode()
     private let cameraTilt = SCNNode()
     private let cameraNode = SCNNode()
+    private let raphaelDeskCamera = SCNNode()
+    private weak var renderedOffice: SCNView?
+    private weak var raphaelMonitor: SCNNode?
+    private weak var raphaelScreenMaterial: SCNMaterial?
+    private var raphaelDesktopImage: UIImage?
+    private lazy var raphaelLauncherImage = makeDesktopScreen(for: .esther, openingWebsite: true)
+    private var raphaelFocusID: UUID?
     private let gestures = GestureBridge()
     var openAgentChat: ((AgentType) -> Void)?
     var onSwipeToChat: ((CGFloat, CGSize) -> Bool)?
@@ -165,10 +172,15 @@ final class OfficeDirector {
         cameraRig.position = SCNVector3(0, 0.6, 0.4)
         scene.rootNode.addChildNode(cameraRig)
         view.pointOfView = cameraNode
+        renderedOffice = view
+        raphaelDeskCamera.camera = SCNCamera()
+        raphaelDeskCamera.camera?.usesOrthographicProjection = true
+        raphaelDeskCamera.camera?.zFar = 200
+        scene.rootNode.addChildNode(raphaelDeskCamera)
         applyCamera()
         installGestures(on: view)
         (view as? OfficeViewport)?.onLayout = { [weak self] size in
-            guard let self = self else { return }
+            guard let self = self, size.width > 0, size.height > 0 else { return }
             // Échelle qui fait tenir tout le bureau à l'écran, quel que soit le format.
             self.fitScale = max(8.4, 10.4 * Double(size.height / size.width) * 0.82)
             self.applyCamera()
@@ -191,7 +203,54 @@ final class OfficeDirector {
         cameraNode.camera?.orthographicScale = fitScale * zoom
     }
 
+    private func revealRaphaelMac(for requestID: UUID) {
+        guard isVisible, model.bureauWebsiteRequest?.messageID == requestID else { return }
+        guard let view = renderedOffice, let monitor = raphaelMonitor else {
+            completeWebsiteHandoffSoon(requestID)
+            return
+        }
+
+        raphaelFocusID = requestID
+        // Match the orbit camera first, then move to the visible side of the
+        // actual monitor. Its front surface is on its positive local Z axis.
+        SCNTransaction.begin()
+        SCNTransaction.disableActions = true
+        raphaelDeskCamera.worldTransform = cameraNode.presentation.worldTransform
+        raphaelDeskCamera.camera?.orthographicScale = cameraNode.camera?.orthographicScale ?? fitScale
+        view.pointOfView = raphaelDeskCamera
+        SCNTransaction.commit()
+
+        let reduceMotion = UIAccessibility.isReduceMotionEnabled
+        let travel: TimeInterval = reduceMotion ? 0 : 0.75
+        let aspect = Double(view.bounds.width / max(1, view.bounds.height))
+        SCNTransaction.begin()
+        SCNTransaction.disableActions = reduceMotion
+        SCNTransaction.animationDuration = travel
+        raphaelDeskCamera.worldPosition = monitor.convertPosition(SCNVector3(0, 0.055, 0.78), to: nil)
+        raphaelDeskCamera.worldOrientation = monitor.worldOrientation
+        raphaelDeskCamera.camera?.orthographicScale = max(0.65, 0.69 / max(0.40, aspect))
+        SCNTransaction.commit()
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + travel) { [weak self] in
+            guard let self, self.isVisible, self.raphaelFocusID == requestID,
+                  self.model.bureauWebsiteRequest?.messageID == requestID else { return }
+            self.raphaelScreenMaterial?.diffuse.contents = self.raphaelLauncherImage
+            DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0.15 : 0.55)) { [weak self] in
+                guard let self, self.isVisible, self.raphaelFocusID == requestID else { return }
+                self.model.finishWebsiteHandoff(requestID)
+            }
+        }
+    }
+
+    private func restoreOfficeCamera() {
+        guard raphaelFocusID != nil else { return }
+        raphaelFocusID = nil
+        renderedOffice?.pointOfView = cameraNode
+        if let image = raphaelDesktopImage { raphaelScreenMaterial?.diffuse.contents = image }
+    }
+
     private func resetCamera() {
+        guard raphaelFocusID == nil else { return }
         yaw = defaultYaw
         pitch = defaultPitch
         zoom = 1.0
@@ -269,12 +328,14 @@ final class OfficeDirector {
                 }
                 if gesture.state != .ended { return }
             }
+            guard self.raphaelFocusID == nil else { return }
             self.yaw = origin.yaw - Float(move.x) * 0.008
             self.pitch = min(self.pitchRange.upperBound, max(self.pitchRange.lowerBound, origin.pitch + Float(move.y) * 0.004))
             self.applyCamera()
         }
         gestures.onPinch = { [weak self] gesture in
             guard let self = self else { return }
+            guard self.raphaelFocusID == nil else { return }
             self.zoom = min(self.zoomRange.upperBound, max(self.zoomRange.lowerBound, self.zoom / Double(gesture.scale)))
             gesture.scale = 1
             self.applyCamera()
@@ -607,7 +668,7 @@ final class OfficeDirector {
     }()
 
     /// Texture de bureau inspirée de macOS, pas un système simulé.
-    private func makeDesktopScreen(for agent: AgentType) -> UIImage {
+    private func makeDesktopScreen(for agent: AgentType, openingWebsite: Bool = false) -> UIImage {
         let size = CGSize(width: 576, height: 324)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -650,12 +711,18 @@ final class OfficeDirector {
                 UIBezierPath(ovalIn: CGRect(x: 129 + CGFloat(index) * 15, y: 72, width: 9, height: 9)).fill()
             }
             drawScreenText("Bureau de " + agent.displayName, x: 232, y: 71, size: 12, color: ink)
-            for (index, name) in ["Bureau", "Documents", "Projets"].enumerated() {
+            let desktopItems = ["Bureau", "Documents", agent == .esther ? "Créer un site" : "Projets"]
+            for (index, name) in desktopItems.enumerated() {
                 drawScreenText(name, x: 134, y: 106 + CGFloat(index) * 25, size: 10, color: ink)
                 let x = 239 + CGFloat(index) * 67
-                tint.withAlphaComponent(0.7).setFill()
+                let launching = openingWebsite && index == 2
+                (launching ? UIColor.systemBlue : tint.withAlphaComponent(0.7)).setFill()
                 UIBezierPath(roundedRect: CGRect(x: x, y: 128, width: 43, height: 32), cornerRadius: 6).fill()
-                drawScreenText(name, x: x, y: 165, size: 9, color: ink)
+                drawScreenText(name, x: x, y: 165, size: 9, color: launching ? .systemBlue : ink)
+                if launching {
+                    UIImage(systemName: "cursorarrow.click")?.withTintColor(.white, renderingMode: .alwaysOriginal)
+                        .draw(in: CGRect(x: x + 24, y: 141, width: 25, height: 25))
+                }
             }
 
             let apps: [(String, UIColor)] = [
@@ -830,12 +897,16 @@ final class OfficeDirector {
         let monitor = shape(SCNBox(width: 1.06, height: 0.61, length: 0.06, chamferRadius: 0.028),
                             isRaphael ? silver : ink, at: SCNVector3(0.07, 1.24, 1.08), in: station)
         monitor.eulerAngles.y = .pi
-        let screen = texturePlate(makeDesktopScreen(for: agent), width: 1.00, height: 0.563, z: 0.032, parent: monitor)
+        let desktop = makeDesktopScreen(for: agent)
+        let screen = texturePlate(desktop, width: 1.00, height: 0.563, z: 0.032, parent: monitor)
         if agent == .ethel {
             installAgentChatIcon(on: screen, width: 1.00, height: 0.563, owner: .ethel)
         }
         if isRaphael {
             monitor.name = "raphael.workstation.mac"
+            raphaelMonitor = monitor
+            raphaelScreenMaterial = screen.geometry?.firstMaterial
+            raphaelDesktopImage = desktop
             let backLogo = texturePlate(macBookMark(), width: 0.18, height: 0.18, z: -0.032, parent: monitor)
             backLogo.eulerAngles.y = .pi
         }
@@ -1023,6 +1094,7 @@ final class OfficeDirector {
         isVisible = visible
         view.isPlaying = visible
         if !visible {
+            restoreOfficeCamera()
             displayedAgentCall = nil
             displayedAgentCallStage = nil
             stop()
@@ -1050,6 +1122,10 @@ final class OfficeDirector {
         guard isBuilt else { return }
         let now = Date()
         refreshOfficePresence(at: now)
+        if let focusID = raphaelFocusID,
+           !model.isShowingWebsiteBuilder && model.bureauWebsiteRequest?.messageID != focusID {
+            restoreOfficeCamera()
+        }
         if updateAgentCall() { return }
         let busyWithWebsite = model.bureauWebsiteRequest != nil
         let currentMeetingEnd = model.officeMeetingEnd.flatMap { $0 > now ? $0 : nil }
@@ -1106,7 +1182,7 @@ final class OfficeDirector {
                 handoff = request.messageID
                 lastMessage = model.messages.last?.id
                 let id = request.messageID
-                guard isVisible, scheduledAbsentAgent != .esther else {
+                guard isVisible, scheduledAbsentAgent != .esther, actors[.esther] != nil, actors[.sarah] != nil else {
                     // Le vrai outil de création reste accessible même si le scénario ne montre pas Raphaël au bureau.
                     completeWebsiteHandoffSoon(id)
                     return
@@ -1115,8 +1191,14 @@ final class OfficeDirector {
                     agent: .esther,
                     sarahLines: ["Raphaël, viens à mon bureau.", "Voici la demande : « " + shortText(request.text, 120) + " »"],
                     reply: "D’accord Sarah, je m’en occupe.",
-                    onReply: { [weak self] in self?.model.finishWebsiteHandoff(id) }
+                    onReply: nil,
+                    onReturn: { [weak self] in self?.revealRaphaelMac(for: id) }
                 )
+                // If another scene event cancels the walk, the tool still opens.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 16) { [weak self] in
+                    guard let self, self.raphaelFocusID != id else { return }
+                    self.model.finishWebsiteHandoff(id)
+                }
             }
             return
         }
@@ -1337,7 +1419,8 @@ final class OfficeDirector {
     }
 
     /// Sarah appelle l'agent, il vient par l'allée et la porte, répond, puis retourne à son poste.
-    private func visitSarah(agent: AgentType, sarahLines: [String], reply: String, onReply: (() -> Void)?) {
+    private func visitSarah(agent: AgentType, sarahLines: [String], reply: String,
+                            onReply: (() -> Void)?, onReturn: (() -> Void)? = nil) {
         guard let actor = actors[agent], let home = homes[agent], let sarah = actors[.sarah] else { return }
         actor.removeAction(forKey: "visit")
         let spot = spotNearSarah(for: agent)
@@ -1356,7 +1439,7 @@ final class OfficeDirector {
                     self.label(second, on: sarah, name: "speech", height: 2.25)
                 }
             })
-            steps.append(.wait(duration: 2.6))
+            steps.append(.wait(duration: onReturn == nil ? 2.6 : 1.2))
         }
         steps.append(.run { [weak self] node in
             DispatchQueue.main.async {
@@ -1366,12 +1449,17 @@ final class OfficeDirector {
                 onReply?()
             }
         })
-        steps.append(.wait(duration: 4.0))
+        steps.append(.wait(duration: onReturn == nil ? 4.0 : 1.0))
         steps.append(walk(along: outbound))
         steps.append(.run { node in
-            DispatchQueue.main.async { node.eulerAngles = SCNVector3(0, yaw, 0) }
+            DispatchQueue.main.async {
+                node.eulerAngles = SCNVector3(0, yaw, 0)
+                onReturn?()
+            }
         })
-        actor.runAction(.sequence(steps), forKey: "visit")
+        let visit = SCNAction.sequence(steps)
+        if onReturn != nil { visit.speed = 1.8 }
+        actor.runAction(visit, forKey: "visit")
     }
 
     /// Reconstruit l'entrée à son instant courant, pas à l'instant de l'ouverture de Vision.
