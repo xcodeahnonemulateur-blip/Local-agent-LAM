@@ -1,0 +1,41 @@
+name: LAM Lite · contrôle iPhone iOS 15
+on:
+  push:
+    branches: [ci/lam-lite-ios15]
+    paths: ['.github/workflows/lam-lite-ios15.yml']
+permissions:
+  contents: read
+concurrency:
+  group: lam-testflight-single-provider
+  cancel-in-progress: false
+
+jobs:
+  unsigned-ios15:
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Vérifier les sources Lite
+        run: python3 legacy/ios15/test_lite_contract.py
+      - name: Compiler llama.cpp pour arm64 et iOS 15
+        run: bash legacy/ios15/build-engine.sh "$RUNNER_TEMP/lam-lite-engine"
+      - name: Compiler LAM Lite sans signature
+        working-directory: legacy/ios15
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+          xcodebuild -project LAMLite.xcodeproj -scheme LAMLite -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/lam-lite-ios15" \
+            CODE_SIGNING_ALLOWED=NO LAM_LITE_ENGINE="$RUNNER_TEMP/lam-lite-engine" build
+          app="$RUNNER_TEMP/lam-lite-ios15/Build/Products/Release-iphoneos/LAMLite.app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$app/Info.plist")" = 15.0
+          xcrun lipo -archs "$app/LAMLite" | grep -qw arm64
+          cp "$RUNNER_TEMP/lam-lite-engine/llama.cpp-MIT.txt" "$app/"
+      - uses: actions/upload-artifact@v4
+        if: github.event.repository.private
+        with:
+          name: LAMLite-ios15-unsigned-not-installable
+          path: ${{ runner.temp }}/lam-lite-ios15/Build/Products/Release-iphoneos/LAMLite.app
+          retention-days: 7
