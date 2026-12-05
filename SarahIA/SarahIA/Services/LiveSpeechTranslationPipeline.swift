@@ -81,6 +81,7 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
 
     private let speechSynthesizer = AVSpeechSynthesizer()
     private var speakingUtterance: AVSpeechUtterance?
+    private var playbackPausedMicrophone = false
 
     // MARK: - État (thread principal uniquement)
 
@@ -89,6 +90,8 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
     private var pipelineEpoch = 0 // Invalidation des réponses d'une ancienne session
     /// Incrémenté à chaque nouvelle session : les résultats d'une ancienne session sont ignorés.
     private var recognitionGeneration = 0
+    private var appleEmptyTerminations = 0
+    private var preferWhisperUntil: TimeInterval = 0
 
     private var currentSegmentId = UUID().uuidString
     private var currentOriginalText = ""
@@ -128,6 +131,8 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
             self.currentLanguagePair = languagePair
             self.isPipelineRunning = true
             self.hasShownUnavailableNotice = false
+            self.appleEmptyTerminations = 0
+            self.preferWhisperUntil = 0
             let recognitionEpoch = self.pipelineEpoch
 
             // Packs de traduction Google + modèle Whisper : prêts pour le hors ligne
@@ -135,7 +140,15 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
             LiveWhisperTranscriber.shared.prepare()
 
             let localeId = self.localeIdentifier(for: languagePair.sourceLanguage)
-            self.localSpeechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: localeId))
+            if languagePair.sourceLanguage == "en",
+               !SFSpeechRecognizer.supportedLocales().contains(where: {
+                   LiveEnglishAccent.canonical($0.identifier) == localeId
+               }) {
+                // Whisper still receives the language 'en', not a regional locale.
+                self.localSpeechRecognizer = nil
+            } else {
+                self.localSpeechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: localeId))
+            }
             self.localSpeechRecognizer?.delegate = self
 
             self.requestSpeechAuthorizationIfNeeded { [weak self] authorized in
@@ -186,6 +199,7 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         setMicSuspended(false)
 
         speakingUtterance = nil
+        playbackPausedMicrophone = false
         if speechSynthesizer.isSpeaking {
             speechSynthesizer.stopSpeaking(at: .immediate)
         }
@@ -255,6 +269,8 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
     // MARK: - Choix du moteur de reconnaissance
 
     private func chooseRecognitionMode() -> RecognitionMode {
+        if LiveWhisperTranscriber.isAvailable &&
+           ProcessInfo.processInfo.systemUptime < preferWhisperUntil { return .whisper }
         let appleAuthorized = SFSpeechRecognizer.authorizationStatus() == .authorized
         let appleWorks: Bool = {
             guard appleAuthorized, let recognizer = localSpeechRecognizer, recognizer.isAvailable else { return false }
@@ -366,6 +382,7 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         if let result = result {
             let transcription = result.bestTranscription.formattedString.trimmingCharacters(in: .whitespacesAndNewlines)
             if !transcription.isEmpty && transcription != currentOriginalText {
+                appleEmptyTerminations = 0
                 currentOriginalText = transcription
                 showPartial(transcription)
 
@@ -376,7 +393,8 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
                 }
             }
             if result.isFinal {
-                finalizeAppleSegment()
+                if currentOriginalText.isEmpty { recoverEmptyAppleSession(generation: generation) }
+                else { finalizeAppleSegment() }
                 return
             }
         }
@@ -387,13 +405,26 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
             if !currentOriginalText.isEmpty {
                 finalizeAppleSegment()
             } else {
-                let epoch = pipelineEpoch
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
-                    guard let self = self, self.isPipelineRunning, self.pipelineEpoch == epoch,
-                          generation == self.recognitionGeneration else { return }
-                    self.startRecognitionSession()
-                }
+                recoverEmptyAppleSession(generation: generation)
             }
+        }
+    }
+
+    private func recoverEmptyAppleSession(generation: Int) {
+        guard generation == recognitionGeneration else { return }
+        appleEmptyTerminations += 1
+        endRecognitionSession()
+        if appleEmptyTerminations >= 2 && LiveWhisperTranscriber.isAvailable {
+            preferWhisperUntil = ProcessInfo.processInfo.systemUptime + 30
+            startRecognitionSession()
+            return
+        }
+        let epoch = pipelineEpoch
+        let expectedGeneration = recognitionGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            guard let self, self.isPipelineRunning, self.pipelineEpoch == epoch,
+                  self.recognitionGeneration == expectedGeneration else { return }
+            self.startRecognitionSession()
         }
     }
 
@@ -415,12 +446,8 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         currentPartialTranslation = nil
         pendingPartialText = nil
 
-        if willSpeak {
-            // Micro coupé dès maintenant pour ne pas capter la voix de Sarah
-            setMicSuspended(true)
-        } else {
-            startRecognitionSession()
-        }
+        // Continue listening while the previous sentence is being translated.
+        startRecognitionSession()
 
         translateAndSpeak(text: text, segmentId: segmentId, pair: pair, partial: partial, willSpeak: willSpeak)
     }
@@ -585,20 +612,13 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         currentPartialTranslation = nil
         pendingPartialText = nil
 
-        if willSpeak {
-            setMicSuspended(true)
-        }
-
         Task { [weak self] in
             let finalText = await LiveWhisperTranscriber.shared.transcribe(samples, language: pair.sourceLanguage)
             await MainActor.run {
                 guard let self = self, self.isPipelineRunning,
                       self.pipelineEpoch == epoch else { return }
                 let text = (finalText ?? partialText).trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !text.isEmpty else {
-                    if willSpeak { self.resumeListening() }
-                    return
-                }
+                guard !text.isEmpty else { return }
                 self.translateAndSpeak(text: text, segmentId: segmentId, pair: pair, partial: partial, willSpeak: willSpeak)
             }
         }
@@ -705,12 +725,8 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
                     isFinal: true,
                     attribution: attribution
                 )
-                if willSpeak {
-                    if result != nil || matchingPartial != nil {
-                        self.speak(finalText, language: pair.targetLanguage)
-                    } else {
-                        self.resumeListening()
-                    }
+                if willSpeak && (result != nil || matchingPartial != nil) {
+                    self.speak(finalText, language: pair.targetLanguage)
                 }
             }
         }
@@ -719,14 +735,20 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
     // MARK: - Synthèse vocale
 
     private func speak(_ text: String, language: String) {
+        let live = LiveTranslationSession.shared
+        let headphones = LiveTranslationSession.headphonesConnected
+        let continuousWatch = live.microphoneSource == .watch && live.prioritizesContinuousWatchListening
+        // Prevent the open Watch mic from hearing the phone's spoken translation.
+        // On this path the subtitles remain live; readback is offered in headphones.
         guard currentLanguagePair.isVoiceEnabled,
-              (!LiveTranslationSession.shared.headphonesOnly || LiveTranslationSession.headphonesConnected),
-              !text.isEmpty, text != "…", let voice = bestVoice(for: language) else {
-            resumeListening()
-            return
-        }
+              (!(live.headphonesOnly || continuousWatch) || headphones),
+              !text.isEmpty, text != "…", let voice = bestVoice(for: language) else { return }
 
-        setMicSuspended(true)
+        if continuousWatch && speechSynthesizer.isSpeaking { return }
+        if playbackPausedMicrophone || !continuousWatch {
+            setMicSuspended(!continuousWatch)
+        }
+        playbackPausedMicrophone = !continuousWatch
 
         let utterance = MultiAgentVoiceManager.shared.makeUtterance(text: text)
         utterance.voice = voice
@@ -758,10 +780,14 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
     }
 
     private func resumeListening() {
+        // With the Watch and headphones there was no pause: never reset that live session.
+        guard playbackPausedMicrophone else { return }
         let epoch = pipelineEpoch
         DispatchQueue.main.asyncAfter(deadline: .now() + resumeListeningDelay) { [weak self] in
             guard let self = self, self.isPipelineRunning, self.pipelineEpoch == epoch,
                   !self.speechSynthesizer.isSpeaking else { return }
+            guard self.playbackPausedMicrophone else { return }
+            self.playbackPausedMicrophone = false
             self.setMicSuspended(false)
             self.startRecognitionSession()
         }
@@ -769,12 +795,12 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
 
     /// Voix de meilleure qualité installée pour la langue (Premium > Améliorée > Standard).
     private static func voicePreferenceKey(_ code: String) -> String {
-        "sarah.translateLive.voice." + code
+        "sarah.translateLive.voice." + (code == "en" ? LiveEnglishAccent.saved : code)
     }
 
     /// The public iOS catalog only. This does not read or select Siri’s private voice.
     static func systemVoices(for code: String) -> [AVSpeechSynthesisVoice] {
-        AVSpeechSynthesisVoice.speechVoices()
+        let variants = AVSpeechSynthesisVoice.speechVoices()
             .filter { $0.language.split(separator: "-").first?.lowercased() == code.lowercased() }
             .sorted {
                 if $0.quality != $1.quality { return $0.quality.rawValue > $1.quality.rawValue }
@@ -782,6 +808,9 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
                 if $0.name != $1.name { return $0.name.localizedStandardCompare($1.name) == .orderedAscending }
                 return $0.identifier < $1.identifier
             }
+        guard code == "en" else { return variants }
+        let selected = variants.filter { LiveEnglishAccent.canonical($0.language) == LiveEnglishAccent.saved }
+        return selected.isEmpty ? variants : selected
     }
 
     static func selectedVoiceID(for code: String) -> String {
@@ -889,7 +918,7 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
 
     private func localeIdentifier(for langCode: String) -> String {
         switch langCode {
-        case "en": return "en-US"
+        case "en": return LiveEnglishAccent.saved
         case "he": return "he-IL"
         case "fr": return "fr-FR"
         default: return "fr-FR"
