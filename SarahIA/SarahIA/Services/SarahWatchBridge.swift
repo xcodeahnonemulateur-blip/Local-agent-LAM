@@ -132,7 +132,7 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
         } else if (type == "watch.start" || type == "watch.resume"),
                   userInfo["mode"] as? String == "translate",
                   let sent = userInfo["requestedAt"] as? Double {
-            let sessionAt = type == "watch.resume" ? (userInfo["sessionStartedAt"] as? Double ?? 0) : sent
+            let sessionAt = (userInfo["sessionStartedAt"] as? Double) ?? (type == "watch.resume" ? 0 : sent)
             // Queued transfers may arrive on a later launch. They are only a notice
             // fallback, never authority to start a session or present its screen.
             DispatchQueue.main.async {
@@ -336,7 +336,7 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
         let now = Date().timeIntervalSince1970
         // Old Watch builds do not timestamp interactive start messages.
         let requestedAt = (message["requestedAt"] as? Double) ?? (isResume ? 0 : now)
-        let sessionAt = isResume ? (message["sessionStartedAt"] as? Double ?? 0) : requestedAt
+        let sessionAt = (message["sessionStartedAt"] as? Double) ?? (isResume ? 0 : requestedAt)
         let live = LiveTranslationSession.shared
         guard isFreshRequest(requestedAt), sessionAt.isFinite, sessionAt > 0,
               sessionAt <= requestedAt + 1 else {
@@ -352,7 +352,7 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
         }
         // Do not steal the active phone microphone on an automatic reconnect.
         if isResume && live.isActive {
-            return ["ready": false, "terminal": true, "text": "Une traduction iPhone est déjà active."]
+            return ["ready": false, "text": "Une traduction iPhone est déjà active. Arrête-la pour connecter la montre."]
         }
         guard UIApplication.shared.applicationState == .active else {
             scheduleLocalLaunchNotice(voice: message["voice"] as? Bool, requestedAt: requestedAt, sessionAt: sessionAt)

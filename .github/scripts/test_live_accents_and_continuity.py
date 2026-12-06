@@ -39,6 +39,20 @@ class TranslateLiveContract(unittest.TestCase):
         self.assertIn('Écoute continue sur Apple Watch', ui)
         self.assertIn('var prioritizesContinuousWatchListening', session)
 
+    def test_idle_whisper_requires_all_queued_inferences_to_finish(self):
+        worker = pipe.split("func transcribe(_ samples:", 1)[1].split("// MARK: Moteur", 1)[0]
+        self.assertIn("if skipIfBusy && pendingInferences > 0", worker)
+        self.assertLess(worker.index("pendingInferences += 1"), worker.index("queue.async"))
+        self.assertLess(worker.index("runInference"), worker.index("pendingInferences -= 1"))
+        self.assertIn("self.lock.lock()\n                    self.pendingInferences -= 1\n                    self.lock.unlock()", worker)
+
+    def test_stale_whisper_partial_cannot_unlock_a_new_request(self):
+        end = pipe.split("private func endRecognitionSession()", 1)[1].split("private func showUnavailableNoticeOnce", 1)[0]
+        self.assertIn("whisperPartialRequestID = nil", end)
+        partial = pipe.split("private func runWhisperPartial()", 1)[1].split("private func finalizeWhisperSegment", 1)[0]
+        self.assertIn("whisperPartialRequestID = requestID", partial)
+        self.assertLess(partial.index("self.whisperPartialRequestID == requestID"), partial.index("self.whisperPartialRequestID = nil"))
+
     @unittest.skipUnless(shutil.which("swift"), "Swift not available")
     def test_actual_accent_parser(self):
         code = pair.split('/// Paire de langues', 1)[0]
