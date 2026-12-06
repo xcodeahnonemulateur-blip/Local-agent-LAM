@@ -10,6 +10,13 @@ public struct SidebarView: View {
     @ObservedObject var viewModel: ChatViewModel
     @Binding var isShowingSettings: Bool
 
+    private enum Catalog: String, Identifiable {
+        case connections, skills
+        var id: String { rawValue }
+    }
+
+    @State private var catalog: Catalog?
+    @State private var opensWebsiteAfterCatalog = false
     @State private var isSearching = false
     @State private var isShowingArchives = false
     @State private var conversationPendingDeletion: Conversation?
@@ -46,6 +53,11 @@ public struct SidebarView: View {
                             .transition(.move(edge: .top).combined(with: .opacity))
                     }
 
+                    if !isShowingArchives {
+                        catalogLinks(horizontal: horizontal)
+                            .padding(.top, 12)
+                    }
+
                     ScrollView(.vertical, showsIndicators: false) {
                         LazyVStack(alignment: .leading, spacing: 22) {
                             if isShowingArchives {
@@ -74,6 +86,28 @@ public struct SidebarView: View {
         }
         .preferredColorScheme(.dark)
         .accessibilityIdentifier("sarah.sidebar")
+        .sheet(item: $catalog, onDismiss: openWebsiteIfRequested) { selected in
+            NavigationView {
+                Group {
+                    switch selected {
+                    case .connections:
+                        ConnectionsSettingsView()
+                    case .skills:
+                        SkillsSettingsView {
+                            opensWebsiteAfterCatalog = true
+                            catalog = nil
+                        }
+                    }
+                }
+                .toolbar {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Button("Terminé") { catalog = nil }
+                    }
+                }
+            }
+            .navigationViewStyle(.stack)
+            .preferredColorScheme(.dark)
+        }
         .confirmationDialog(
             "Supprimer cette discussion ?",
             isPresented: $isShowingDeleteConfirmation,
@@ -91,6 +125,49 @@ public struct SidebarView: View {
         } message: {
             Text("Cette action est définitive.")
         }
+    }
+
+    private func openWebsiteIfRequested() {
+        guard opensWebsiteAfterCatalog else { return }
+        opensWebsiteAfterCatalog = false
+        viewModel.closeDrawer()
+        viewModel.isShowingWebsiteBuilder = true
+    }
+
+    private func catalogLinks(horizontal: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            catalogLink(title: "Connexions", icon: "at", tint: .cyan, catalog: .connections)
+            catalogLink(title: "Skills", icon: "sparkles.rectangle.stack", tint: .purple, catalog: .skills)
+        }
+        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+        .padding(.horizontal, horizontal)
+    }
+
+    private func catalogLink(title: String, icon: String, tint: Color, catalog: Catalog) -> some View {
+        Button {
+            HapticService.shared.buttonTap()
+            self.catalog = catalog
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .foregroundStyle(tint)
+                    .frame(width: 23)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("lam.drawer." + catalog.rawValue)
     }
 
     // MARK: - Header

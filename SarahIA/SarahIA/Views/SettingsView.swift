@@ -5,7 +5,7 @@ import SarayaDesktopBridge
 
 /// Vue Réglages de Sarah AI Multi-Agents : moteurs locaux, voix et runtime de code agentique optionnel :
 /// - Section Mode : Bouton et sélecteur interactif des Modes (Sarah, Nathan, Esther, Tom, Yohan, Ethel)
-/// - Section Connexions : Instagram, TikTok, YouTube, Twitter/X, GitHub, Google
+/// - Connexions locales et raccourcis vers les fonctions natives
 /// - Écosystème des 6 Agents & Voix Siri dédiées
 /// - Contrôles de vitesse, tonalité et détection vocale VAD
 @available(iOS 15.0, *)
@@ -73,7 +73,17 @@ public struct SettingsView: View {
                                 icon: "link",
                                 tint: .sarahCyan,
                                 title: "Connexions",
-                                detail: "Services disponibles et leur état"
+                                detail: "Appareils et intégrations"
+                            )
+
+                            settingsDivider
+
+                            settingsLink(
+                                destination: SkillsSettingsView(openWebsiteStudio: openWebsiteStudio),
+                                icon: "sparkles.rectangle.stack",
+                                tint: .purple,
+                                title: "Skills",
+                                detail: "Fonctions de Local Agent LLM"
                             )
 
                             settingsDivider
@@ -285,6 +295,12 @@ public struct SettingsView: View {
             pitch: Float(speechPitch),
             vadSensitivity: Float(vadSensitivity)
         )
+        presentationMode.wrappedValue.dismiss()
+    }
+
+    private func openWebsiteStudio() {
+        HapticService.shared.buttonTap()
+        viewModel.isShowingWebsiteBuilder = true
         presentationMode.wrappedValue.dismiss()
     }
 
@@ -856,118 +872,196 @@ private struct AgentsSettingsView: View {
 }
 
 @available(iOS 15.0, *)
-private struct ConnectionsSettingsView: View {
-    private struct Connection: Identifiable {
-        let id: String
-        let icon: String
-        let tint: Color
-        let title: String
-        let detail: String
-        let signInURL: URL
+private struct SettingsCapabilityGrid<Content: View>: View {
+    private let title: String
+    private let intro: String
+    private let content: Content
+
+    init(title: String, intro: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.intro = intro
+        self.content = content()
     }
 
-    private let connections: [Connection] = [
-        Connection(
-            id: "instagram",
-            icon: "camera.fill",
-            tint: Color(red: 0.85, green: 0.15, blue: 0.55),
-            title: "Instagram",
-            detail: "Photos et publications",
-            signInURL: URL(string: "https://www.instagram.com/accounts/login/")!
-        ),
-        Connection(
-            id: "tiktok",
-            icon: "music.note",
-            tint: Color(red: 0.95, green: 0.15, blue: 0.35),
-            title: "TikTok",
-            detail: "Vidéos et publications",
-            signInURL: URL(string: "https://www.tiktok.com/login")!
-        ),
-        Connection(
-            id: "youtube",
-            icon: "play.rectangle.fill",
-            tint: .red,
-            title: "YouTube",
-            detail: "Chaîne et vidéos",
-            signInURL: URL(string: "https://youtube.com")!
-        ),
-        Connection(
-            id: "x",
-            icon: "xmark.circle.fill",
-            tint: .secondary,
-            title: "Twitter / X",
-            detail: "Publications et interactions",
-            signInURL: URL(string: "https://twitter.com/login")!
-        ),
-        Connection(
-            id: "github",
-            icon: "chevron.left.forwardslash.chevron.right",
-            tint: .secondary,
-            title: "GitHub",
-            detail: "Dépôts et code",
-            signInURL: URL(string: "https://github.com/login")!
-        ),
-        Connection(
-            id: "google",
-            icon: "g.circle.fill",
-            tint: Color(red: 0.98, green: 0.45, blue: 0.15),
-            title: "Google / Firebase",
-            detail: "Services et synchronisation",
-            signInURL: URL(string: "https://accounts.google.com")!
-        )
-    ]
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(intro)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                content
+            }
+            .padding(18)
+            .frame(maxWidth: 700)
+            .frame(maxWidth: .infinity)
+        }
+        .background(Color.black.ignoresSafeArea())
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+@available(iOS 15.0, *)
+private struct SettingsCapabilityTile: View {
+    let title: String
+    let detail: String
+    let icon: String
+    let tint: Color
+    var actionable = false
 
     var body: some View {
-        List {
-            Section {
-                Text("Aucun service n’est actuellement authentifié dans Sarah IA. Ouvrir un service affiche sa page de connexion sans le marquer comme connecté dans l’application.")
-                    .font(.footnote)
-                    .foregroundColor(.secondary)
-            }
-
-            Section("Services") {
-                ForEach(connections) { connection in
-                    Button {
-                        HapticService.shared.buttonTap()
-                        UIApplication.shared.open(connection.signInURL)
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: connection.icon)
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundColor(connection.tint)
-                                .frame(width: 34, height: 34)
-                                .background(connection.tint.opacity(0.12))
-                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(connection.title)
-                                    .foregroundColor(.primary)
-                                Text(connection.detail)
-                                    .font(.footnote)
-                                    .foregroundColor(.secondary)
-                            }
-
-                            Spacer()
-
-                            VStack(alignment: .trailing, spacing: 2) {
-                                Text("Non configuré")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                                Image(systemName: "arrow.up.right")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundColor(.sarahCyan)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PlainButtonStyle())
-                    .accessibilityHint("Ouvre la page de connexion de \(connection.title)")
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Image(systemName: icon)
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 38, height: 38)
+                    .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+                    .accessibilityHidden(true)
+                Spacer(minLength: 4)
+                if actionable {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                 }
             }
+            Text(title)
+                .font(.headline)
+                .foregroundStyle(.primary)
+            Text(detail)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .listStyle(InsetGroupedListStyle())
-        .navigationTitle("Connexions")
-        .navigationBarTitleDisplayMode(.inline)
+        .padding(12)
+        .frame(maxWidth: .infinity, minHeight: 117, alignment: .topLeading)
+        .background(Color.white.opacity(0.075), in: RoundedRectangle(cornerRadius: 16))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16)
+                .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 16))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+@available(iOS 15.0, *)
+struct ConnectionsSettingsView: View {
+    @ObservedObject private var watch = SarahWatchBridge.shared
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var columns: [GridItem] {
+        [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 290 : 142), spacing: 10)]
+    }
+
+    init() {}
+
+    private var watchDetail: String {
+        if watch.isWatchReachable { return "Disponible pour Translate Live" }
+        if watch.isWatchInstalled { return "App installée, montre non joignable" }
+        return "App Watch non détectée"
+    }
+
+    var body: some View {
+        SettingsCapabilityGrid(
+            title: "Connexions",
+            intro: "Gère les appareils que LAM peut utiliser. Aucun compte de service externe n’est relié ici."
+        ) {
+            Text("Sur l’iPhone")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
+                SettingsCapabilityTile(title: "Apple Watch", detail: watchDetail, icon: "applewatch", tint: .blue)
+                NavigationLink(destination: AirPodsTranslationSettingsView()) {
+                    SettingsCapabilityTile(title: "AirPods et écouteurs", detail: "Réglages audio de Translate Live",
+                                           icon: "airpodspro", tint: .cyan, actionable: true)
+                }
+                .buttonStyle(.plain)
+            }
+
+            Text("Sur l’ordinateur")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.top, 4)
+            NavigationLink(destination: LAMDesktopPairingScreen()) {
+                SettingsCapabilityTile(title: "Connexion Desktop", detail: "Jumelage local avec le scanner Orbit rond",
+                                       icon: "desktopcomputer", tint: .blue, actionable: true)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("lam.connections.desktop")
+
+            Text("Services non intégrés")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.top, 4)
+            Text("Ces services ne peuvent pas encore être connectés à LAM.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
+                unavailableTile("Gmail", "envelope.fill", .red)
+                unavailableTile("Google Agenda", "calendar", .blue)
+                unavailableTile("Google Drive", "folder.fill", .green)
+                unavailableTile("GitHub", "chevron.left.forwardslash.chevron.right", .gray)
+                unavailableTile("Suno", "music.note", .purple)
+            }
+        }
+    }
+
+    private func unavailableTile(_ title: String, _ icon: String, _ tint: Color) -> some View {
+        SettingsCapabilityTile(title: title, detail: "Non disponible", icon: icon, tint: tint)
+    }
+}
+
+@available(iOS 15.0, *)
+struct SkillsSettingsView: View {
+    let openWebsiteStudio: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var showsLiveTranslation = false
+
+    init(openWebsiteStudio: @escaping () -> Void) {
+        self.openWebsiteStudio = openWebsiteStudio
+    }
+
+    private var columns: [GridItem] {
+        [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 290 : 142), spacing: 10)]
+    }
+
+    var body: some View {
+        SettingsCapabilityGrid(
+            title: "Skills",
+            intro: "Retrouve les fonctions intégrées à LAM. Certaines demandent un modèle téléchargé."
+        ) {
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
+                if #available(iOS 16.2, *) {
+                    Button {
+                        showsLiveTranslation = true
+                    } label: {
+                        SettingsCapabilityTile(title: "Translate Live", detail: "Traduction vocale en direct",
+                                               icon: "waveform", tint: .cyan, actionable: true)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("lam.skills.translate")
+                }
+                Button(action: openWebsiteStudio) {
+                    SettingsCapabilityTile(title: "Agent développeur", detail: "Ouvrir l’atelier de création de sites",
+                                           icon: "chevron.left.forwardslash.chevron.right", tint: .blue, actionable: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("lam.skills.website")
+                NavigationLink(destination: LocalGenerationSettingsView()) {
+                    SettingsCapabilityTile(title: "Création locale", detail: "Voir les modèles et les options de création",
+                                           icon: "wand.and.stars", tint: .purple, actionable: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("lam.skills.localCreation")
+            }
+        }
+        .fullScreenCover(isPresented: $showsLiveTranslation) {
+            if #available(iOS 16.2, *) {
+                LiveTranslationView()
+            }
+        }
     }
 }
 
