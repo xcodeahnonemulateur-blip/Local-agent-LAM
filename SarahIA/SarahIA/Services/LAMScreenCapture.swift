@@ -25,6 +25,7 @@ final class LAMScreenCapture: NSObject, SCContentSharingPickerObserver, SCStream
     private var startTask: Task<Void, Never>?
     private var frame: (image: UIImage, uptime: TimeInterval)?
     private var frameEpoch = UUID()
+    private var lastRenderUptime: TimeInterval?
     private var onState: ((State) -> Void)?
 
     private override init() {}
@@ -36,7 +37,6 @@ final class LAMScreenCapture: NSObject, SCContentSharingPickerObserver, SCStream
         onState(.choosing)
         var configuration = SCContentSharingPickerConfiguration()
         configuration.showsMicrophoneControl = false
-        configuration.allowsChangingSelectedContent = false
         picker.defaultConfiguration = configuration
         picker.add(self)
         picker.isActive = true
@@ -61,6 +61,7 @@ final class LAMScreenCapture: NSObject, SCContentSharingPickerObserver, SCStream
 
     private func clearFrame() {
         frame = nil
+        lastRenderUptime = nil
         frameEpoch = UUID()
     }
 
@@ -101,7 +102,6 @@ final class LAMScreenCapture: NSObject, SCContentSharingPickerObserver, SCStream
         let scale = 1_600.0 / max(1, max(rect.width, rect.height))
         streaming.width = max(2, Int(rect.width * scale) / 2 * 2)
         streaming.height = max(2, Int(rect.height * scale) / 2 * 2)
-        streaming.minimumFrameInterval = CMTime(value: 1, timescale: 2)
         streaming.capturesAudio = false
         let next = SCStream(filter: filter, configuration: streaming, delegate: self)
         do {
@@ -181,6 +181,10 @@ final class LAMScreenCapture: NSObject, SCContentSharingPickerObserver, SCStream
             return
         }
         guard let buffer = sample.imageBuffer else { clearFrame(); return }
+        // iOS does not expose a stream frame-rate limit. Throttle conversion,
+        // after checking status so hidden or replaced content still clears immediately.
+        if let lastRenderUptime, now - lastRenderUptime < 0.5 { return }
+        lastRenderUptime = now
         let ci = CIImage(cvPixelBuffer: buffer)
         guard let image = renderer.createCGImage(ci, from: ci.extent) else { clearFrame(); return }
         frame = (UIImage(cgImage: image), now)

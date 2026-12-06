@@ -221,7 +221,7 @@ final class OfficeDirector {
         // actual monitor. Its front surface is on its positive local Z axis.
         SCNTransaction.begin()
         SCNTransaction.disableActions = true
-        raphaelDeskCamera.worldTransform = cameraNode.presentation.worldTransform
+        raphaelDeskCamera.setWorldTransform(cameraNode.presentation.worldTransform)
         raphaelDeskCamera.camera?.orthographicScale = cameraNode.camera?.orthographicScale ?? fitScale
         view.pointOfView = raphaelDeskCamera
         SCNTransaction.commit()

@@ -57,15 +57,16 @@ public struct SettingsView: View {
                                 detail: "Les assistants et leurs rôles"
                             )
 
-                            settingsDivider
-
-                            settingsLink(
-                                destination: LAMDesktopPairingScreen(),
-                                icon: "desktopcomputer",
-                                tint: .blue,
-                                title: "Connexion Desktop",
-                                detail: "Scanner Orbit et jumelage local"
-                            )
+                            if #available(iOS 16.0, *) {
+                                settingsDivider
+                                settingsLink(
+                                    destination: LAMDesktopPairingScreen(),
+                                    icon: "desktopcomputer",
+                                    tint: .blue,
+                                    title: "Connexion Desktop",
+                                    detail: "Scanner Orbit et jumelage local"
+                                )
+                            }
 
                             settingsDivider
 
@@ -1015,12 +1016,17 @@ struct ConnectionsSettingsView: View {
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.top, 4)
-            NavigationLink(destination: LAMDesktopPairingScreen()) {
-                SettingsCapabilityTile(title: "Connexion Desktop", detail: "Jumelage local avec le scanner Orbit rond",
-                                       icon: "desktopcomputer", tint: .blue, actionable: true)
+            if #available(iOS 16.0, *) {
+                NavigationLink(destination: LAMDesktopPairingScreen()) {
+                    SettingsCapabilityTile(title: "Connexion Desktop", detail: "Jumelage local avec le scanner Orbit rond",
+                                           icon: "desktopcomputer", tint: .blue, actionable: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("lam.connections.desktop")
+            } else {
+                SettingsCapabilityTile(title: "Connexion Desktop", detail: "Nécessite iOS 16 ou plus récent",
+                                       icon: "desktopcomputer", tint: .blue)
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("lam.connections.desktop")
 
             Text("Services non intégrés")
                 .font(.headline)

@@ -55,7 +55,7 @@ jobs:
           python3 .github/scripts/test_live_accents_and_continuity.py
           python3 .github/scripts/test_native_rating_policy.py
           xcrun swiftc -frontend -parse SarahIA/SarahiaWatch/SarahiaWatchApp.swift
-          for file in SarahIA/SarahIA/Views/{BureauOvaleView,ChatScreenView,SettingsView}.swift SarahIA/SarahIA/ViewModels/ChatViewModel.swift SarahIA/SarahIA/Services/{SarahActionCoordinator,MultiAgentVoiceManager,SpeechManager,TranslationEngine}.swift; do
+          for file in SarahIA/SarahIA/Views/{BureauOvaleView,ChatScreenView,SettingsView}.swift SarahIA/SarahIA/ViewModels/ChatViewModel.swift SarahIA/SarahIA/Services/{SarahActionCoordinator,MultiAgentVoiceManager,SpeechManager,TranslationEngine,LAMScreenCapture}.swift; do
             xcrun swiftc -frontend -parse "$file"
           done
 
