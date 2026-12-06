@@ -194,7 +194,7 @@ public struct SidebarView: View {
         topInset: CGFloat
     ) -> some View {
         HStack(alignment: .center, spacing: 12) {
-            Text(isShowingArchives ? "Archives" : "Sarah")
+            Text(isShowingArchives ? LocalizedStringKey("Archives") : LocalizedStringKey("Sarah"))
                 .font(.system(size: titleSize, weight: .bold, design: .rounded))
                 .foregroundColor(.white)
                 .lineLimit(1)
@@ -204,7 +204,7 @@ public struct SidebarView: View {
 
             if isShowingArchives {
                 circularButton(
-                    systemName: "chevron.left",
+                    systemName: "chevron.backward",
                     size: circleSize
                 ) {
                     HapticService.shared.buttonTap()
