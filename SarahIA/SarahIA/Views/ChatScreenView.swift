@@ -207,6 +207,9 @@ public struct ChatScreenView: View {
         .fullScreenCover(isPresented: $viewModel.isShowingVAICodingStudio) {
             VAICodingStudioView(viewModel: viewModel)
         }
+        .sheet(isPresented: $viewModel.isShowingMotionDesign) {
+            if #available(iOS 16.0, *) { MotionDesignStudioView() }
+        }
         .sheet(isPresented: $isShowingAgentChat) {
             BureauAgentChatView(viewModel: viewModel, store: viewModel.bureauAgentChatStore,
                                 desktop: agentChatDesktop)

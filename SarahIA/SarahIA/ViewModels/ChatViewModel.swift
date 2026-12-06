@@ -276,6 +276,7 @@ public final class ChatViewModel: ObservableObject {
     }
     private var didRequestVoiceStart = false
     @Published public var isShowingVAICodingStudio: Bool = false
+    @Published var isShowingMotionDesign = false
     struct BureauWebsiteRequest {
         let startedAt = Date()
         let messageID: UUID
@@ -1026,6 +1027,20 @@ public final class ChatViewModel: ObservableObject {
         AIProgressiveScheduler.shared.cancelAllTasks()
     }
 
+    static func isMotionDesignRequest(_ text: String) -> Bool {
+        var phrase = LiveTranslationCommand.normalize(text)
+        for name in ["dis moi sarah ", "dis a raphael ", "sarah ", "raphael "] where phrase.hasPrefix(name) {
+            phrase.removeFirst(name.count)
+            break
+        }
+        let invocations = ["motion design", "fais moi un motion design", "fais un motion design",
+                           "cree un motion design", "cree moi un motion design",
+                           "genere un motion design", "genere moi un motion design",
+                           "ouvre motion design", "je veux creer un motion design",
+                           "ouvre l atelier motion design", "peux tu faire un motion design"]
+        return invocations.contains { phrase == $0 || phrase.hasPrefix($0 + " ") }
+    }
+
     // MARK: - Envoi de Message & Orchestration Multi-Agents
     
     public func sendMessage(_ explicitText: String? = nil) {
@@ -1076,6 +1091,23 @@ public final class ChatViewModel: ObservableObject {
             isTyping = false
             voiceStatus = .idle
             SarahActionCoordinator.shared.dispatch(.openLiveTranslation)
+            return
+        }
+
+        if #available(iOS 16.0, *), Self.isMotionDesignRequest(text) {
+            bureauAgentCall = nil
+            activeAgent = .esther // Raphaël, agent développeur.
+            let dismissVoice = isShowingVoiceOrbModal
+            stopVoiceConversation()
+            isShowingVoiceOrbModal = false
+            let reply = "🎬 Raphaël ouvre Motion Design. Choisis la vidéo, le titre et, si tu veux, une voix off. Rien ne sera envoyé en ligne."
+            appendMessage(Message(content: reply, isFromUser: false))
+            let conversation = currentConversationId
+            DispatchQueue.main.asyncAfter(deadline: .now() + (dismissVoice ? 0.4 : 0)) { [weak self] in
+                guard let self, self.currentConversationId == conversation,
+                      UIApplication.shared.applicationState == .active else { return }
+                self.isShowingMotionDesign = true
+            }
             return
         }
 
