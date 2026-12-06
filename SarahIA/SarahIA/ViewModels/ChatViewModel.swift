@@ -212,10 +212,12 @@ enum BureauAgentChatLocal {
     }
 
     static func reply(to text: String, as agent: AgentType, history: String) async -> String {
-        guard (SarahEnginePackInstaller.chatURL != nil || ModelSelectionEngine.shared.isLocalGGUFAllowed()),
-              BackgroundModelDownloader.isModelDownloaded,
-              let modelURL = BackgroundModelDownloader.localModelURL else {
-            return "Le modèle de conversation local n’est pas installé. Ouvre Réglages pour le préparer."
+        guard QwenLocalCodeRuntime.shared.isRuntimeLinked else {
+            return "Cette version ne contient pas le moteur de conversation. Une mise à jour de LAM est nécessaire."
+        }
+        guard let modelURL = BackgroundModelDownloader.readyConversationModelURL else {
+            BackgroundModelDownloader.requestConversationModelInstaller()
+            return "Installe le modèle de conversation dans Sarah Engine, puis réessaie ce message."
         }
         let system = "Tu es \(agent.displayName), un agent local dans le bureau de Sarah. Réponds avec concision en français, sans lancer aucune action, sans accès réseau, ni prétendre avoir utilisé le micro ou la caméra."
         let prompt = history.isEmpty ? text : "Historique de ce fil :\n" + history + "\n\nDernier message :\n" + text

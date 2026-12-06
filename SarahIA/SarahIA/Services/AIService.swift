@@ -535,9 +535,13 @@ public final class AIService {
         }
         
         // Only genuine generative inference for conversation; never substitute a code template.
-        guard BackgroundModelDownloader.isModelDownloaded else {
-            BackgroundModelDownloader.shared.startQwenModelDownload()
-            completion("Installe le modèle Sarah Engine pour pouvoir discuter hors ligne.")
+        guard QwenLocalCodeRuntime.shared.isRuntimeLinked else {
+            completion("Cette version ne contient pas le moteur de conversation. Une mise à jour de LAM est nécessaire.")
+            return
+        }
+        guard BackgroundModelDownloader.readyConversationModelURL != nil else {
+            BackgroundModelDownloader.requestConversationModelInstaller()
+            completion("Installe le modèle de conversation dans Sarah Engine, puis réessaie ce message.")
             return
         }
         generateLocalAssistantResponse(prompt: trimmed) { [weak self] result in
@@ -571,9 +575,7 @@ public final class AIService {
             return
         }
 
-        guard (SarahEnginePackInstaller.chatURL != nil || ModelSelectionEngine.shared.isLocalGGUFAllowed()),
-              BackgroundModelDownloader.isModelDownloaded,
-              let modelURL = BackgroundModelDownloader.localModelURL else {
+        guard let modelURL = BackgroundModelDownloader.readyConversationModelURL else {
             completion(.failure(NSError(
                 domain: "SarahLocalUnderstanding",
                 code: 425,
