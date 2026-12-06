@@ -38,7 +38,7 @@ public final class SarayaConnectionModel: ObservableObject {
             while !Task.isCancelled {
                 guard let self else { return }
                 if !self.busy { await self.refresh() }
-                do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { return }
             }
         }
     }
