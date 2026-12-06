@@ -1,5 +1,6 @@
 """Source contracts only. An iPhone 7 run is still required."""
 from pathlib import Path
+import plistlib
 import re
 import unittest
 
@@ -17,7 +18,21 @@ class LegacyBootstrap(unittest.TestCase):
         self.assertNotIn("@main", legacy)
         proj = read(ROOT / "SarahIA/SarahIA.xcodeproj/project.pbxproj")
         self.assertIn("/* LAMLegacyHomeView.swift in Sources */", proj)
-        self.assertIn("IPHONEOS_DEPLOYMENT_TARGET = 16.2;", proj)  # intentionally unchanged in this candidate
+        self.assertEqual(set(re.findall(r"IPHONEOS_DEPLOYMENT_TARGET = ([\d.]+);", proj)), {"15.5"})
+
+    def test_plist_and_cocoapods_agree_with_device_floor(self):
+        info = plistlib.loads((APP / "Info.plist").read_bytes())
+        self.assertEqual(info["MinimumOSVersion"], "15.5")
+        pod = read(ROOT / "SarahIA/Podfile")
+        self.assertIn("platform :ios, '15.5'", pod)
+        self.assertIn("pod 'GoogleMLKit/Translate', '8.0.0'", pod)
+        self.assertNotIn("config.build_settings['IPHONEOS_DEPLOYMENT_TARGET']", pod)
+
+    def test_translation_orientation_uses_ios15_fallback(self):
+        orientation = read(APP / "Views/LiveTranslationView.swift").split("enum SarahTranslationOrientation", 1)[1]
+        rotation = orientation.split("#if canImport(Translation)", 1)[0]
+        self.assertLess(rotation.index("if #available(iOS 16.0, *)"), rotation.index("requestGeometryUpdate"))
+        self.assertIn("UIViewController.attemptRotationToDeviceOrientation()", rotation)
 
     def test_legacy_has_a_signed_bundle_asset_not_a_download(self):
         self.assertIn('folder = "LegacyModels"', legacy)
