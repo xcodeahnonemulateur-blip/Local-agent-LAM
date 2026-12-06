@@ -20,4 +20,7 @@ assert "guard let modelURL = BackgroundModelDownloader.readyConversationModelURL
 assert "requestConversationModelInstaller()" in bureau
 assert "SarahEngineInstallRequested" in downloader and "SarahEngineInstallRequested" in ui
 assert "isRuntimeLinked" in chat_gate and "isRuntimeLinked" in bureau
+pack_lookup = ui.split("private static func installed(_ asset: Asset)", 1)[1].split("static var chatURL", 1)[0]
+assert 'asset.name.hasSuffix(".gguf")' in pack_lookup and "file.read(upToCount: 4)" in pack_lookup
+assert "engine.refreshInstallationStatus()" in ui
 print("Chat and Bureau shared model readiness checks passed")

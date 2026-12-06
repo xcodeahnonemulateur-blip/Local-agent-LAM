@@ -108,6 +108,7 @@ public struct ContentView: View {
             SarahEngineInstallerView(engine: engine)
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("SarahEngineInstallRequested"))) { _ in
+            engine.refreshInstallationStatus()
             if !engine.isInstalled && !LiveTranslationSession.shared.isActive { showEngineInstaller = true }
         }
         .onChange(of: viewModel.isGeneratingResponse) { isGenerating in
@@ -715,6 +716,11 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
               let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
               let size = attributes[.size] as? NSNumber,
               size.int64Value == asset.size else { return nil }
+        if asset.name.hasSuffix(".gguf") {
+            guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
+            defer { try? file.close() }
+            guard (try? file.read(upToCount: 4)) == Data([0x47, 0x47, 0x55, 0x46]) else { return nil }
+        }
         return url
     }
     static var chatURL: URL? { installed(recommended[0]) }
@@ -856,6 +862,8 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
         status = "Annulation…"
         refresh()
     }
+
+    func refreshInstallationStatus() { refresh() }
 
     private func refresh() {
         let assets = Self.recommended

@@ -32,6 +32,7 @@ with tempfile.TemporaryDirectory() as work:
     llm = Llama(model_path=str(model), n_ctx=2048, n_threads=2, n_gpu_layers=0, seed=42, verbose=False)
     cases = [
         ("Bonjour Sarah, comment vas-tu ?", None),
+        ("Bonjour, comment ça va ? Bonjour, comment ça va ?", None),
         ("Quelle est la capitale de la France ? Réponds en une phrase.", "paris"),
         # Le modèle « lite » (0,5 milliard de paramètres) se trompe parfois sur ce fait : obligatoire seulement pour « standard ».
         ("De quelle couleur est habituellement le ciel par temps clair ?", "bleu" if sys.argv[1] == "standard" else None),
