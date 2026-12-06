@@ -212,7 +212,7 @@ voice_path.write_text(voice)
 vm_path = Path("SarahIA/SarahIA/ViewModels/ChatViewModel.swift")
 vm = vm_path.read_text()
 
-bridge_marker = '''    public func toggleMicrophone() {
+bridge_marker = '''    public func toggleMicrophone(forceMuteToggle: Bool = false) {
 '''
 bridge = '''    /// Speaks one contextual instruction from the website builder.
     public func speakWebsiteGuide(_ text: String) {

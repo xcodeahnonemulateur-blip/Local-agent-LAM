@@ -1043,6 +1043,49 @@ public final class ChatViewModel: ObservableObject {
         startVoiceConversation()
     }
 
+    /// Speaks one contextual instruction from the website builder.
+    public func speakWebsiteGuide(_ text: String) {
+        ensureVoicePipelinePrepared()
+        guard isContinuousConversationActive else { return }
+        activeAgent = .esther
+        voiceManager.speak(text: text, for: .esther)
+    }
+
+    /// Reads card descriptions sequentially. The next highlighted card is selected
+    /// only when the previous spoken phrase has actually finished.
+    public func speakWebsiteGuideSequence(
+        _ texts: [String],
+        onItemStart: @escaping (Int) -> Void,
+        completion: @escaping () -> Void
+    ) {
+        ensureVoicePipelinePrepared()
+        guard isContinuousConversationActive else {
+            completion()
+            return
+        }
+        activeAgent = .esther
+        voiceManager.speakSequence(
+            texts: texts,
+            for: .esther,
+            onItemStart: onItemStart,
+            completion: completion
+        )
+    }
+
+    /// Cancels only the current website narration, not the whole voice session.
+    public func cancelWebsiteGuideSpeech() {
+        guard isContinuousConversationActive else { return }
+        voiceManager.stop()
+        currentSpeakingText = nil
+        isSpeaking = false
+        if !isVoiceMicrophoneMuted && !AppleSpeechRecognizer.shared.isListening {
+            AppleSpeechRecognizer.shared.startListening(
+                autoFinalizeOnSilence: true,
+                preserveActiveSpeech: true
+            )
+        }
+    }
+
     public func toggleMicrophone(forceMuteToggle: Bool = false) {
         guard isContinuousConversationActive else { return }
         ensureVoicePipelinePrepared()
