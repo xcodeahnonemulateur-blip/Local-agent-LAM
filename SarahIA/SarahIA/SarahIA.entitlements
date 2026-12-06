@@ -6,6 +6,7 @@
 	<array>
 		<string>group.com.sarahia.app</string>
 		<string>group.com.sarahia.shared</string>
+		<string>group.com.localagentllm.apple.inbox</string>
 	</array>
 </dict>
 </plist>

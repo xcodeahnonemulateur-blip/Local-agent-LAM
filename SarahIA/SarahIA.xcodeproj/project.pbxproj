@@ -112,13 +112,19 @@ D10000000000000000000001 /* SarahiaWatchApp.swift in Sources */ = {isa = PBXBuil
 D10000000000000000000012 /* Watch Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = D10000000000000000000013 /* Assets.xcassets */; };
 D10000000000000000000002 /* SarahiaWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = D10000000000000000000005 /* SarahiaWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 D10000000000000000000003 /* SarahWatchBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000000000000000000006 /* SarahWatchBridge.swift */; };
+		AB1206060000000000000001 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1206060000000000000004; };
+		AB1206060000000000000002 /* LAMShareInbox.swift in Share Sources */ = {isa = PBXBuildFile; fileRef = AB1206060000000000000005; };
+		AB1206060000000000000003 /* LAMShareInbox.swift in iPhone Sources */ = {isa = PBXBuildFile; fileRef = AB1206060000000000000005; };
+		AB1206060000000000000009 /* LAMShareExtension.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = AB1206060000000000000008; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
 D10000000000000000000009 /* Embed Watch Content */ = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = "$(CONTENTS_FOLDER_PATH)/Watch"; dstSubfolderSpec = 16; files = (D10000000000000000000002 /* SarahiaWatch.app in Embed Watch Content */, ); name = "Embed Watch Content"; runOnlyForDeploymentPostprocessing = 0; };
+		AB120606000000000000000C /* Embed App Extensions */ = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (AB1206060000000000000009 /* LAMShareExtension.appex in Embed App Extensions */, ); name = "Embed App Extensions"; runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXCopyFilesBuildPhase section */
 /* Begin PBXContainerItemProxy section */
 D1000000000000000000000D /* PBXContainerItemProxy */ = {isa = PBXContainerItemProxy; containerPortal = A1B2C3D40006000100000001 /* Project object */; proxyType = 1; remoteGlobalIDString = D10000000000000000000008; remoteInfo = SarahiaWatch; };
+		AB120606000000000000000D /* Share container item proxy */ = {isa = PBXContainerItemProxy; containerPortal = A1B2C3D40006000100000001 /* Project object */; proxyType = 1; remoteGlobalIDString = AB120606000000000000000A; remoteInfo = LAMShareExtension; };
 /* End PBXContainerItemProxy section */
 /* Begin PBXFileReference section */
 		C202612020002000000000001 /* BureauOvaleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BureauOvaleView.swift; sourceTree = "<group>"; };
@@ -225,6 +231,11 @@ D10000000000000000000004 /* SarahiaWatchApp.swift */ = {isa = PBXFileReference; 
 D10000000000000000000013 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 D10000000000000000000005 /* SarahiaWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SarahiaWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 D10000000000000000000006 /* SarahWatchBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SarahWatchBridge.swift; sourceTree = "<group>"; };
+		AB1206060000000000000004 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
+		AB1206060000000000000005 /* LAMShareInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LAMShareInbox.swift; sourceTree = "<group>"; };
+		AB1206060000000000000006 /* Share Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		AB1206060000000000000007 /* LAMShareExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = LAMShareExtension.entitlements; sourceTree = "<group>"; };
+		AB1206060000000000000008 /* LAMShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LAMShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -239,6 +250,7 @@ D1000000000000000000000B /* Frameworks Watch */ = {isa = PBXFrameworksBuildPhase
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		AB120606000000000000000F /* Frameworks Share */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -248,6 +260,7 @@ D1000000000000000000000B /* Frameworks Watch */ = {isa = PBXFrameworksBuildPhase
 				A1B2C3D40004000100000002 /* SarahIA */,
 				A1B2C3D40004000100000007 /* Products */,
 D10000000000000000000007 /* SarahiaWatch */,
+				AB120606000000000000000B /* LAMShareExtension */,
 			);
 			sourceTree = "<group>";
 		};
@@ -394,12 +407,14 @@ D10000000000000000000006 /* SarahWatchBridge.swift */,
 			children = (
 				A1B2C3D4000200010000000C /* SarahIA.app */,
 D10000000000000000000005 /* SarahiaWatch.app */,
+				AB1206060000000000000008 /* LAMShareExtension.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
 		};
 
 D10000000000000000000007 /* SarahiaWatch */ = {isa = PBXGroup; children = (D10000000000000000000004 /* SarahiaWatchApp.swift */, D10000000000000000000013 /* Assets.xcassets */, ); path = SarahiaWatch; sourceTree = "<group>"; };
+		AB120606000000000000000B /* LAMShareExtension */ = {isa = PBXGroup; children = (AB1206060000000000000004, AB1206060000000000000005, AB1206060000000000000006, AB1206060000000000000007, ); path = LAMShareExtension; sourceTree = "<group>"; };
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -411,11 +426,13 @@ D10000000000000000000007 /* SarahiaWatch */ = {isa = PBXGroup; children = (D1000
 				A1B2C3D40003000100000001 /* Frameworks */,
 				A1B2C3D40003000100000003 /* Resources */,
 D10000000000000000000009 /* Embed Watch Content */,
+				AB120606000000000000000C /* Embed App Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 D1000000000000000000000E /* PBXTargetDependency */,
+				AB120606000000000000000E /* Share target dependency */,
 			);
 			name = SarahIA;
 			packageProductDependencies = (
@@ -429,6 +446,18 @@ D1000000000000000000000E /* PBXTargetDependency */,
 		};
 
 D10000000000000000000008 /* SarahiaWatch */ = {isa = PBXNativeTarget; buildConfigurationList = D10000000000000000000011 /* Build configuration list for PBXNativeTarget "SarahiaWatch" */; buildPhases = (D1000000000000000000000A /* Sources */, D1000000000000000000000B /* Frameworks */, D1000000000000000000000C /* Resources */, ); buildRules = (); dependencies = (); name = SarahiaWatch; packageProductDependencies = (); productName = SarahiaWatch; productReference = D10000000000000000000005 /* SarahiaWatch.app */; productType = "com.apple.product-type.application"; };
+		AB120606000000000000000A /* LAMShareExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AB1206060000000000000014;
+			buildPhases = (AB1206060000000000000010 /* Sources Share */, AB120606000000000000000F /* Frameworks Share */, AB1206060000000000000011 /* Resources Share */, );
+			buildRules = ();
+			dependencies = ();
+			name = LAMShareExtension;
+			packageProductDependencies = ();
+			productName = LAMShareExtension;
+			productReference = AB1206060000000000000008 /* LAMShareExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -465,6 +494,7 @@ D10000000000000000000008 /* SarahiaWatch */ = {isa = PBXNativeTarget; buildConfi
 			targets = (
 				A1B2C3D40005000100000001 /* SarahIA */,
 D10000000000000000000008 /* SarahiaWatch */,
+				AB120606000000000000000A /* LAMShareExtension */,
 			);
 		};
 /* End PBXProject section */
@@ -481,6 +511,7 @@ D1000000000000000000000C /* Resources Watch */ = {isa = PBXResourcesBuildPhase; 
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		AB1206060000000000000011 /* Resources Share */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -584,9 +615,11 @@ D10000000000000000000003 /* SarahWatchBridge.swift in Sources */,
 				A1B2C3D400010001000000A4 /* SarahLocalImageGenEngine.swift in Sources */,
 				A1B2C3D400010001000000B1 /* SarahLocalMusicGenEngine.swift in Sources */,
 				C202612020001000000000001 /* BureauOvaleView.swift in Sources */,
+				AB1206060000000000000003 /* LAMShareInbox.swift in iPhone Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		AB1206060000000000000010 /* Sources Share */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AB1206060000000000000001 /* ShareViewController.swift in Sources */, AB1206060000000000000002 /* LAMShareInbox.swift in Share Sources */, ); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -627,6 +660,7 @@ D10000000000000000000003 /* SarahWatchBridge.swift in Sources */,
 
 /* Begin PBXTargetDependency section */
 D1000000000000000000000E /* PBXTargetDependency */ = {isa = PBXTargetDependency; target = D10000000000000000000008 /* SarahiaWatch */; targetProxy = D1000000000000000000000D /* PBXContainerItemProxy */; };
+		AB120606000000000000000E /* Share target dependency */ = {isa = PBXTargetDependency; target = AB120606000000000000000A /* LAMShareExtension */; targetProxy = AB120606000000000000000D /* Share container item proxy */; };
 /* End PBXTargetDependency section */
 /* Begin XCBuildConfiguration section */
 D1000000000000000000000F /* Debug Watch */ = {isa = XCBuildConfiguration; buildSettings = { ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 4; DEVELOPMENT_TEAM = ""; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = SarahiaWatch/Info.plist; INFOPLIST_KEY_CFBundleDisplayName = "Local Agent LLM"; INFOPLIST_KEY_CFBundleIconName = AppIcon; INFOPLIST_KEY_NSMicrophoneUsageDescription = "Le microphone de la montre transcrit l'hebreu."; INFOPLIST_KEY_WKApplication = YES; INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.localagentllm.apple; MARKETING_VERSION = 3.1.0; PRODUCT_BUNDLE_IDENTIFIER = com.localagentllm.apple.watchkitapp; PRODUCT_NAME = "$(TARGET_NAME)"; SDKROOT = watchos; SKIP_INSTALL = YES; SWIFT_VERSION = 5.0; SUPPORTED_PLATFORMS = "watchos watchsimulator"; TARGETED_DEVICE_FAMILY = 4; WATCHOS_DEPLOYMENT_TARGET = 10.0; }; name = Debug; };
@@ -873,6 +907,42 @@ D10000000000000000000010 /* Release Watch */ = {isa = XCBuildConfiguration; buil
 			};
 			name = Release;
 		};
+		AB1206060000000000000012 /* Debug Share */ = {isa = XCBuildConfiguration; buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = LAMShareExtension/LAMShareExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 4;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = LAMShareExtension/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+				MARKETING_VERSION = 3.1.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.localagentllm.apple.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			}; name = Debug; };
+		AB1206060000000000000013 /* Release Share */ = {isa = XCBuildConfiguration; buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = LAMShareExtension/LAMShareExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 4;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = LAMShareExtension/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+				MARKETING_VERSION = 3.1.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.localagentllm.apple.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			}; name = Release; };
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -895,6 +965,7 @@ D10000000000000000000010 /* Release Watch */ = {isa = XCBuildConfiguration; buil
 			defaultConfigurationName = Release;
 		};
 D10000000000000000000011 /* Build configuration list for PBXNativeTarget "SarahiaWatch" */ = {isa = XCConfigurationList; buildConfigurations = (D1000000000000000000000F /* Debug */, D10000000000000000000010 /* Release */, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		AB1206060000000000000014 /* Build configuration list for LAMShareExtension */ = {isa = XCConfigurationList; buildConfigurations = (AB1206060000000000000012 /* Debug Share */, AB1206060000000000000013 /* Release Share */, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 /* End XCConfigurationList section */
 	};
 	rootObject = A1B2C3D40006000100000001 /* Project object */;
