@@ -77,28 +77,35 @@ public struct SarayaConnectionSettingsView: View {
             else if phase == .active { model.start() }
         }
         .sheet(isPresented: $scanner) {
-            NavigationStack {
-                QRScanner { result in
-                    scanner = false
-                    switch result {
-                    case .success(.apple(let seed)): Task { await model.pairFromSixRingScan(seed) }
-                    case .success(.orbital(let payload)):
-                        Task { await model.scanOrbital(host: payload.host, port: payload.port,
-                            certificatePrefix: payload.certificatePrefix, secret: payload.secret) }
-                    case .success(.legacyQR(let text)): model.scan(text)
-                    case .failure(let error): model.error = error.localizedDescription
-                    }
-                }
-                .ignoresSafeArea(edges: .bottom)
-                .overlay(alignment: .bottom) {
-                    Text("Cadrez le code circulaire entier")
-                        .font(.headline).foregroundStyle(.white)
-                        .padding(.bottom, 24).allowsHitTesting(false)
-                }
-                .navigationTitle("LAM • Orbit")
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Annuler") { scanner = false } } }
+            if #available(iOS 16, *) {
+                NavigationStack { scannerContent }
+            } else {
+                NavigationView { scannerContent }
+                    .navigationViewStyle(.stack)
             }
         }
+    }
+
+    private var scannerContent: some View {
+        QRScanner { result in
+            scanner = false
+            switch result {
+            case .success(.apple(let seed)): Task { await model.pairFromSixRingScan(seed) }
+            case .success(.orbital(let payload)):
+                Task { await model.scanOrbital(host: payload.host, port: payload.port,
+                    certificatePrefix: payload.certificatePrefix, secret: payload.secret) }
+            case .success(.legacyQR(let text)): model.scan(text)
+            case .failure(let error): model.error = error.localizedDescription
+            }
+        }
+        .ignoresSafeArea(edges: .bottom)
+        .overlay(alignment: .bottom) {
+            Text("Cadrez le code circulaire entier")
+                .font(.headline).foregroundStyle(.white)
+                .padding(.bottom, 24).allowsHitTesting(false)
+        }
+        .navigationTitle("LAM • Orbit")
+        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Annuler") { scanner = false } } }
     }
 }
 

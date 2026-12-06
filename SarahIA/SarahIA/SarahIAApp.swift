@@ -174,8 +174,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let windowScene = scene as? UIWindowScene else { return }
 
         let window = UIWindow(windowScene: windowScene)
-        let contentView = ContentView()
-        let hostingController = UIHostingController(rootView: contentView)
+        let hostingController: UIViewController
+        if #available(iOS 16.2, *) {
+            hostingController = UIHostingController(rootView: ContentView())
+        } else {
+            hostingController = UIHostingController(rootView: LAMLegacyHomeView())
+        }
         hostingController.view.backgroundColor = .black
 
         window.rootViewController = hostingController

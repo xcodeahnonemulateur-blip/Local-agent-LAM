@@ -54,7 +54,8 @@ class VisionOfficeTests(unittest.TestCase):
         main = section(CHAT, "public var body: some View {", "private var modernBackground")
         wizard = section(CHAT, "private struct WebsiteBuilderFlowView", "private struct WebsiteChoice")
         self.assertEqual(main.count("WebsiteBuilderFlowView(viewModel: viewModel"), 1)
-        self.assertIn("websiteWorkspace(compact: viewModel.isShowingBureau)", main)
+        self.assertIn("websiteWorkspace(compact: false)", main)
+        self.assertIn("inVision: viewModel.isShowingBureau", main)
         self.assertNotIn(".sheet(isPresented: $viewModel.isShowingWebsiteBuilder)", main)
         self.assertIn("let inVision: Bool", wizard)
         self.assertIn("@State private var step = 0", wizard)
@@ -75,7 +76,8 @@ class VisionOfficeTests(unittest.TestCase):
     def test_each_agent_has_a_desktop_and_defined_limbs(self):
         self.assertIn("buildWorkstation(for: agent", OFFICE)
         station = section(OFFICE, "private func buildWorkstation(", "private func makeRobot(")
-        self.assertIn("texturePlate(makeDesktopScreen(for: agent)", station)
+        self.assertIn("let desktop = makeDesktopScreen(for: agent)", station)
+        self.assertIn("texturePlate(desktop,", station)
         for start, end in [("private func makeSeatedSarah()", "private func buildScreenWall()"),
                            ("private func makeRobot(", "private func addMitten(")]:
             actor = section(OFFICE, start, end)

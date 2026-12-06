@@ -626,11 +626,8 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
             if self.mode == "translate" {
                 let elapsed = ProcessInfo.processInfo.systemUptime - self.lastPhoneAckAt
                 if elapsed > 4 { self.isPhoneReceiving = false }
-                if !self.phoneHasAcceptedStart && Date() >= self.startDeadline {
-                    self.stop()
-                    self.message = "Ouvre Local Agent LLM sur l’iPhone puis appuie sur LIVE."
-                    return
-                }
+                // The initial UI retry deadline governs permission/activation only.
+                // A recording must not stop just because the phone is unavailable.
                 let needsPhone = self.sendQueue.sync { !self.phoneReceiverReady }
                 if needsPhone { self.requestPhoneResumeIfNeeded() }
             }
@@ -640,10 +637,12 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         watchdog = timer
     }
 
-    func start(mode: String) {
+    func start(mode: String, phoneRequestedAt: Double? = nil) {
         guard !isRecording, !isStarting, pendingStartMode == nil else { return }
         self.mode = mode
-        sessionStartedAt = Date()
+        // Previously a queued iPhone Start was assigned a new time on receipt,
+        // which let it bypass a Stop issued after the original request.
+        sessionStartedAt = phoneRequestedAt.map { Date(timeIntervalSince1970: $0) } ?? Date()
         recognizedText = ""
         frenchText = ""
         lastTranscriptAt = 0
@@ -705,7 +704,8 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
 
     private var translationStartPayload: [String: Any] {
         ["type": "watch.start", "mode": "translate", "voice": phoneVoiceEnabled,
-         "requestedAt": sessionStartedAt.timeIntervalSince1970]
+         "sessionStartedAt": sessionStartedAt.timeIntervalSince1970,
+         "requestedAt": Date().timeIntervalSince1970]
     }
 
     private func requestOpenNotice(payload: [String: Any], allowRelay: Bool = false) {
@@ -808,12 +808,10 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
                     }
                     return
                 }
-                guard self.hasStartedCapture || self.sceneIsActive else {
-                    try? session.setActive(false)
-                    self.isStarting = false
-                    if self.pendingStartMode != nil { self.scheduleStartRetry() }
-                    return
-                }
+                // Activation was requested in the foreground for a new session.
+                // Lowering the wrist during the callback must not cancel an
+                // activation watchOS has already granted. The epoch above
+                // still cancels any in-flight activation when Stop is pressed.
                 guard !self.audioInterrupted else { return }
                 guard activated else {
                     let failure = error ?? NSError(domain: "SarahiaWatch", code: 2,
@@ -1055,7 +1053,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         guard now >= nextResumeProbeAt else { return }
         nextResumeProbeAt = now + 3
         let epoch = startEpoch
-        let isResume = phoneHasAcceptedStart
+        let isResume = phoneHasAcceptedStart || Date() >= startDeadline
         let payload: [String: Any] = isResume ? [
             "type": "watch.resume", "mode": "translate",
             "sessionStartedAt": sessionStartedAt.timeIntervalSince1970,
@@ -1283,7 +1281,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
                     // untimestamped command after Stop, or while the screen is off.
                     guard self.sceneIsActive, self.lastExplicitStopAt == 0 else { return }
                 }
-                self.start(mode: "translate")
+                self.start(mode: "translate", phoneRequestedAt: message["requestedAt"] as? Double)
             case "iphone.stop":
                 self.applyPhoneStop(message)
             case "phone.transcript":

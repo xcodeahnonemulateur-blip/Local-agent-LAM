@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "SarayaDesktopBridge",
-    platforms: [.iOS(.v16)],
+    platforms: [.iOS(.v15)],
     products: [.library(name: "SarayaDesktopBridge", targets: ["SarayaDesktopBridge"])],
     targets: [
         .target(name: "SarayaDesktopBridge"),

@@ -234,6 +234,18 @@ private struct LiveTranslationSettingsView: View {
                 Section("Langues") {
                     languagePicker("Langue parlée", isSource: true)
                     languagePicker("Traduire en", isSource: false)
+                    if pair.sourceLanguage == "en" || pair.targetLanguage == "en" {
+                        Picker("Accent anglais", selection: Binding(
+                            get: { session.englishAccent },
+                            set: { session.setEnglishAccent($0) }
+                        )) {
+                            ForEach(session.englishAccentChoices, id: \.self) { code in
+                                Text(LiveEnglishAccent.label(for: code)).tag(code)
+                            }
+                        }
+                        Text("Utilisé pour écouter ou lire l’anglais si disponible sur l’iPhone. Sinon, l’app utilise l’anglais général.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                     Button {
                         session.swapLanguages()
                     } label: {
@@ -248,6 +260,9 @@ private struct LiveTranslationSettingsView: View {
                 }
 
                 Section("Voix") {
+                    Toggle("Écoute continue sur Apple Watch", isOn: $session.prioritizesContinuousWatchListening)
+                    Text("Avec le micro de la montre, le texte continue de s’afficher. La lecture audio utilise des écouteurs pour ne pas se réenregistrer.")
+                        .font(.footnote).foregroundStyle(.secondary)
                     Toggle("Lire la traduction à voix haute", isOn: Binding(
                         get: { session.languagePair.isVoiceEnabled },
                         set: { enabled in
@@ -281,6 +296,7 @@ private struct LiveTranslationSettingsView: View {
         }
         .onAppear(perform: refreshVoices)
         .onChange(of: pair.targetLanguage) { _ in refreshVoices() }
+        .onChange(of: session.englishAccent) { _ in refreshVoices() }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)
             .receive(on: RunLoop.main)) { _ in
             route = AVAudioSession.sharedInstance().currentRoute
@@ -413,14 +429,18 @@ enum SarahTranslationOrientation {
     static var isLive = false
     static func setLive(_ value: Bool) {
         isLive = value
-        guard let scene = UIApplication.shared.connectedScenes
-            .compactMap({ $0 as? UIWindowScene }).first else { return }
-        let mask: UIInterfaceOrientationMask = value ? .landscape : .portrait
-        scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { error in
-            print("[Translate Live] Rotation : \(error.localizedDescription)")
+        if #available(iOS 16.0, *) {
+            guard let scene = UIApplication.shared.connectedScenes
+                .compactMap({ $0 as? UIWindowScene }).first else { return }
+            let mask: UIInterfaceOrientationMask = value ? .landscape : .portrait
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { error in
+                print("[Translate Live] Rotation : \(error.localizedDescription)")
+            }
+            scene.windows.first?.rootViewController?
+                .setNeedsUpdateOfSupportedInterfaceOrientations()
+        } else {
+            UIViewController.attemptRotationToDeviceOrientation()
         }
-        scene.windows.first?.rootViewController?
-            .setNeedsUpdateOfSupportedInterfaceOrientations()
     }
 }
 

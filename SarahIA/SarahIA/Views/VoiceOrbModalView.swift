@@ -4,8 +4,8 @@ import PhotosUI
 import UniformTypeIdentifiers
 
 /// Interface vocale Sarah.
-/// Pas de bouton X : la vue se réduit ou se ferme naturellement par glissement.
-@available(iOS 15.0, *)
+/// Le mode vocal peut être réduit sans interrompre la session.
+@available(iOS 16.0, *)
 public struct VoiceOrbModalView: View {
     @ObservedObject var viewModel: ChatViewModel
 
@@ -42,7 +42,7 @@ public struct VoiceOrbModalView: View {
         case .processing:
             return "Je réfléchis…"
         case .speaking:
-            return "Sarah parle"
+            return "\(viewModel.activeAgent.displayName) parle"
         case .error:
             return "Whisper indisponible"
         case .starting:
@@ -56,6 +56,7 @@ public struct VoiceOrbModalView: View {
     }
 
     private var statusSubtitle: String {
+        if let share = viewModel.screenShareStatus { return share }
         switch viewModel.voiceStatus {
         case .error(let message):
             return message
@@ -66,7 +67,7 @@ public struct VoiceOrbModalView: View {
         case .processing:
             return "Un instant…"
         case .speaking:
-            return "Tu peux interrompre Sarah en touchant le micro"
+            return "Coupe le micro ou retourne au chat pour continuer."
         default:
             return viewModel.isVoiceMicrophoneMuted ? "Touchez le micro pour reprendre" : "Parle normalement"
         }
@@ -131,9 +132,9 @@ public struct VoiceOrbModalView: View {
             viewModel.consumeRequestedVoiceStart()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
-            // Sarah ne doit jamais conserver une route audio active quand
-            // l'utilisateur quitte l'app ou ouvre Siri / un appel.
-            viewModel.stopVoiceConversation()
+            // Ne garder le micro en changeant d’app que pendant un partage
+            // explicitement confirmé par le sélecteur système.
+            if !viewModel.hasApprovedVoiceScreen { viewModel.stopVoiceConversation() }
         }
     }
 
@@ -214,6 +215,7 @@ public struct VoiceOrbModalView: View {
 
     private var compactLayout: some View {
         VStack(spacing: 10) {
+            header.padding(.horizontal, 14)
             Spacer(minLength: 8)
 
             orb(size: 86)
@@ -233,47 +235,78 @@ public struct VoiceOrbModalView: View {
     // MARK: - En-tête
 
     private var header: some View {
-        HStack(spacing: 14) {
-            circleButton(systemName: "line.3.horizontal") {
-                HapticService.shared.buttonTap()
-                closeVoiceSurface()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) {
-                    onOpenMenu()
-                }
-            }
-
-            Spacer()
-
+        HStack(spacing: 12) {
             Button {
                 HapticService.shared.buttonTap()
+                viewModel.isShowingBureau = false
                 closeVoiceSurface()
             } label: {
-                VStack(spacing: 2) {
-                    HStack(spacing: 7) {
-                        Text(viewModel.activeAgent.displayName)
-                            .font(.system(size: 22, weight: .bold, design: .rounded))
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 12, weight: .semibold))
-                    }
+                Label("Chat", systemImage: "chevron.down")
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundColor(.white)
-                    Text("Réduire · écoute maintenue")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(Color.white.opacity(0.64))
-                }
+                    .padding(.horizontal, 15)
+                    .frame(height: 44)
+                    .background(Capsule().fill(Color.white.opacity(0.12)))
             }
             .buttonStyle(PlainButtonStyle())
-            .accessibilityLabel("Réduire le mode vocal sans couper l'écoute")
+            .accessibilityLabel("Chat, réduire le mode vocal")
             .accessibilityIdentifier("sarah.voice.minimize")
 
             Spacer()
 
-            circleButton(systemName: "slider.horizontal.3") {
-                HapticService.shared.buttonTap()
-                closeVoiceSurface()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) {
-                    onOpenSettings()
+            Menu {
+                if viewModel.canShareVoiceScreen {
+                    if viewModel.hasApprovedVoiceScreen {
+                        Button(role: .destructive) {
+                            viewModel.stopVoiceScreen()
+                        } label: {
+                            Label("Arrêter le partage", systemImage: "stop.rectangle")
+                        }
+                    } else {
+                        Button {
+                            viewModel.requestVoiceScreen()
+                        } label: {
+                            Label("Partager l’écran", systemImage: "rectangle.on.rectangle")
+                        }
+                    }
                 }
+                Button {
+                    closeVoiceSurface()
+                    onOpenMenu()
+                } label: {
+                    Label("Discussions", systemImage: "line.3.horizontal")
+                }
+                Button {
+                    closeVoiceSurface()
+                    onOpenSettings()
+                } label: {
+                    Label("Réglages", systemImage: "gearshape")
+                }
+                Button(role: .destructive) {
+                    viewModel.stopAssistance()
+                } label: {
+                    Label("Tout arrêter", systemImage: "stop.circle")
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundColor(.white)
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(Color.white.opacity(0.12)))
             }
+            .accessibilityLabel("Options du mode vocal")
+
+            Button {
+                viewModel.stopAssistance()
+            } label: {
+                Image(systemName: "stop.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(.white)
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(Color.red.opacity(0.7)))
+            }
+            .accessibilityLabel("Tout arrêter : mode vocal et partage d’écran")
+            .accessibilityIdentifier("sarah.voice.stopEverything")
         }
     }
 
@@ -472,9 +505,10 @@ public struct VoiceOrbModalView: View {
                 size: 50,
                 highlighted: viewModel.isContinuousConversationActive && !viewModel.isVoiceMicrophoneMuted
             ) {
-                HapticService.shared.buttonTap()
-                viewModel.toggleMicrophone()
+                viewModel.toggleMicrophone(forceMuteToggle: true)
             }
+            .accessibilityLabel(viewModel.isVoiceMicrophoneMuted ? "Réactiver le microphone" : "Couper le microphone")
+            .accessibilityIdentifier("sarah.voice.mute")
         }
     }
 

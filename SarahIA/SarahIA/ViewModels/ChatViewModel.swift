@@ -134,7 +134,7 @@ enum BureauAgentCallCommand {
         let raw = input.trimmingCharacters(in: .whitespacesAndNewlines)
         let bare = raw.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
         let quotes: [(Character, Character)] = [("«", "»"), ("“", "”"), ("\"", "\"")]
-        let bounded = raw.trimmingCharacters(in: CharacterSet(charactersIn: ".?! 	\n"))
+        let bounded = raw.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".?!")))
         if quotes.contains(where: { bounded.first == $0.0 && bounded.last == $0.1 }) {
             let tokens = bare.split(whereSeparator: \.isWhitespace)
             guard (1...6).contains(tokens.count), tokens.allSatisfy({ isSimpleWord(String($0)) }) else { return nil }
@@ -212,10 +212,12 @@ enum BureauAgentChatLocal {
     }
 
     static func reply(to text: String, as agent: AgentType, history: String) async -> String {
-        guard (SarahEnginePackInstaller.chatURL != nil || ModelSelectionEngine.shared.isLocalGGUFAllowed()),
-              BackgroundModelDownloader.isModelDownloaded,
-              let modelURL = BackgroundModelDownloader.localModelURL else {
-            return "Le modèle de conversation local n’est pas installé. Ouvre Réglages pour le préparer."
+        guard QwenLocalCodeRuntime.shared.isRuntimeLinked else {
+            return "Cette version ne contient pas le moteur de conversation. Une mise à jour de LAM est nécessaire."
+        }
+        guard let modelURL = BackgroundModelDownloader.readyConversationModelURL else {
+            BackgroundModelDownloader.requestConversationModelInstaller()
+            return "Installe le modèle de conversation dans Sarah Engine, puis réessaie ce message."
         }
         let system = "Tu es \(agent.displayName), un agent local dans le bureau de Sarah. Réponds avec concision en français, sans lancer aucune action, sans accès réseau, ni prétendre avoir utilisé le micro ou la caméra."
         let prompt = history.isEmpty ? text : "Historique de ce fil :\n" + history + "\n\nDernier message :\n" + text
@@ -245,6 +247,8 @@ public final class ChatViewModel: ObservableObject {
         didSet {
             if oldValue != currentConversationId {
                 bureauWebsiteRequest = nil
+                websiteBuildRequest = nil
+                isShowingWebsiteBuilder = false
                 bureauAgentCall = nil
             }
         }
@@ -276,12 +280,31 @@ public final class ChatViewModel: ObservableObject {
     }
     private var didRequestVoiceStart = false
     @Published public var isShowingVAICodingStudio: Bool = false
+    @Published var isShowingMotionDesign = false
+    struct VideoLinkDraft: Identifiable {
+        let id = UUID()
+        let link: String
+    }
+    @Published var videoLinkDraft: VideoLinkDraft?
+    struct AssistanceRequest: Identifiable {
+        let id = UUID()
+        let kind: AssistedActionKind
+        var date: Date? = nil
+        var text: String = ""
+    }
+    @Published var assistanceRequest: AssistanceRequest?
+    private var pendingAssistanceID: UUID?
     struct BureauWebsiteRequest {
         let startedAt = Date()
         let messageID: UUID
         let text: String
     }
     @Published var bureauWebsiteRequest: BureauWebsiteRequest?
+    struct WebsiteBuildRequest {
+        let instruction: String
+        let isRefinement: Bool
+    }
+    @Published private(set) var websiteBuildRequest: WebsiteBuildRequest?
 
     struct BureauAgentCall {
         enum Stage: Equatable {
@@ -349,6 +372,10 @@ public final class ChatViewModel: ObservableObject {
         isShowingWebsiteBuilder = true
         bureauWebsiteRequest = nil
     }
+    func cancelWebsiteBrief() {
+        isShowingWebsiteBuilder = false
+        websiteBuildRequest = nil
+    }
     @Published public var isShowingWebsiteBuilder: Bool = false
     @Published public var websiteVoiceCommand: String = ""
     @Published public var websiteVoiceCommandSequence: Int = 0
@@ -379,6 +406,112 @@ public final class ChatViewModel: ObservableObject {
     // Identifie la session vocale pour que les reprises différées ne rallument
     // jamais le micro après une fermeture ou une mise en sourdine.
     private var voiceSessionGeneration = UUID()
+    @Published private(set) var screenShareStatus: String?
+    private var screenQuestionInFlight = false
+
+    var canShareVoiceScreen: Bool {
+        #if compiler(>=6.4) && os(iOS) && canImport(ScreenCaptureKit) && !targetEnvironment(simulator)
+        if #available(iOS 27.0, *) { return isContinuousConversationActive }
+        #endif
+        return false
+    }
+
+    var hasApprovedVoiceScreen: Bool {
+        #if compiler(>=6.4) && os(iOS) && canImport(ScreenCaptureKit) && !targetEnvironment(simulator)
+        if #available(iOS 27.0, *) {
+            return LAMScreenCapture.shared.isSharing(for: voiceSessionGeneration)
+        }
+        #endif
+        return false
+    }
+
+    func requestVoiceScreen() {
+        #if compiler(>=6.4) && os(iOS) && canImport(ScreenCaptureKit) && !targetEnvironment(simulator)
+        if #available(iOS 27.0, *), isContinuousConversationActive {
+            let session = voiceSessionGeneration
+            LAMScreenCapture.shared.requestFullDisplay(for: session) { [weak self] state in
+                guard let self, self.voiceSessionGeneration == session,
+                      self.isContinuousConversationActive else { return }
+                switch state {
+                case .choosing: self.screenShareStatus = "Confirme le partage dans la fenêtre iOS."
+                case .sharing: self.screenShareStatus = "Écran partagé · seulement sur cet iPhone."
+                case .ended, .failed:
+                    self.screenShareStatus = state == .failed ? "Le partage d’écran n’a pas démarré." : nil
+                    if UIApplication.shared.applicationState == .background { self.stopVoiceConversation() }
+                }
+            }
+        }
+        #endif
+    }
+
+    func stopVoiceScreen() {
+        #if compiler(>=6.4) && os(iOS) && canImport(ScreenCaptureKit) && !targetEnvironment(simulator)
+        if #available(iOS 27.0, *) { LAMScreenCapture.shared.stop(for: voiceSessionGeneration) }
+        #endif
+        screenShareStatus = nil
+    }
+
+    // Only explicit spoken requests get a local image; ordinary chat does not
+    // receive screen content or an OCR transcript.
+    private func answerVoiceScreenQuestion(_ text: String) -> Bool {
+        var phrase = LiveTranslationCommand.normalize(text)
+        if phrase.hasPrefix("sarah ") { phrase.removeFirst("sarah ".count) }
+        for polite in [" s il te plait", " stp", " merci"] where phrase.hasSuffix(polite) {
+            phrase.removeLast(polite.count)
+            break
+        }
+        let commands = ["decris mon ecran", "decris l ecran", "lis mon ecran",
+                        "que vois tu sur mon ecran", "qu est ce que tu vois sur mon ecran",
+                        "qu est ce qu il y a sur mon ecran", "qu y a t il a l ecran",
+                        "what is on my screen", "describe my screen"]
+        let contextual = ["qu est ce que tu vois la", "tu vois quoi la", "qu est ce que tu vois"]
+        guard commands.contains(phrase) || (hasApprovedVoiceScreen && contextual.contains(phrase)) else {
+            return false
+        }
+        #if compiler(>=6.4) && os(iOS) && canImport(ScreenCaptureKit) && !targetEnvironment(simulator)
+        if #available(iOS 27.0, *) {
+            guard !screenQuestionInFlight else { return true }
+            let session = voiceSessionGeneration
+            guard LAMScreenCapture.shared.isSharing(for: session) else {
+                voiceManager.speak(text: "Active d’abord Partager l’écran dans le menu du mode vocal.", for: .sarah)
+                return true
+            }
+            guard let snapshot = LAMScreenCapture.shared.latestFrame(for: session) else {
+                voiceManager.speak(text: "Je ne vois pas d’image récente de ton écran. Bouge un peu l’écran puis réessaie.", for: .sarah)
+                return true
+            }
+            screenQuestionInFlight = true
+            Task { [weak self] in
+                // OCR and classification inspect only visible pixels. The
+                // generic photo analyzer also decodes QR payloads; do not use it.
+                let ocr = await LocalVisionEngine.shared.extractTextAsync(snapshot.image)
+                let visibleText = String(ocr.trimmingCharacters(in: .whitespacesAndNewlines).prefix(300))
+                guard let self, self.voiceSessionGeneration == session else { return }
+                defer {
+                    if self.voiceSessionGeneration == session { self.screenQuestionInFlight = false }
+                }
+                guard self.isContinuousConversationActive, !self.isVoiceMicrophoneMuted,
+                      LAMScreenCapture.shared.isCurrentFrameEpoch(snapshot.epoch, for: session) else { return }
+                let response: String
+                if !visibleText.isEmpty {
+                    response = "Je lis à l’écran : " + visibleText
+                } else if let pixels = snapshot.image.cgImage,
+                          let object = await LAMScreenImageSummary.likelyVisibleObject(in: pixels) {
+                    response = "L’image à l’écran semble montrer " + object + "."
+                } else {
+                    response = "Je ne lis pas de texte et je ne reconnais pas l’image avec assez de certitude."
+                }
+                guard self.voiceSessionGeneration == session, self.isContinuousConversationActive,
+                      !self.isVoiceMicrophoneMuted,
+                      LAMScreenCapture.shared.isCurrentFrameEpoch(snapshot.epoch, for: session) else { return }
+                self.voiceManager.speak(text: response, for: .sarah)
+            }
+            return true
+        }
+        #endif
+        voiceManager.speak(text: "Le partage d’écran de Sarah nécessite iOS 27 sur cet iPhone.", for: .sarah)
+        return true
+    }
     
     public init() {
         restorePersistedState()
@@ -786,7 +919,9 @@ public final class ChatViewModel: ObservableObject {
                 self.voiceManager.stop()
                 self.isSpeaking = false
             }
-            self.sendMessage(cleaned, isSpokenInput: true)
+            if !self.answerVoiceScreenQuestion(cleaned) {
+                self.sendMessage(cleaned, isSpokenInput: true)
+            }
         }
         
         voiceManager.onSpeechStarted = { [weak self] in
@@ -908,7 +1043,7 @@ public final class ChatViewModel: ObservableObject {
         startVoiceConversation()
     }
 
-    public func toggleMicrophone() {
+    public func toggleMicrophone(forceMuteToggle: Bool = false) {
         guard isContinuousConversationActive else { return }
         ensureVoicePipelinePrepared()
         haptics.buttonTap()
@@ -924,7 +1059,7 @@ public final class ChatViewModel: ObservableObject {
             isVoiceStarting = false
         }
         if isContinuousConversationActive && !isVoiceMicrophoneMuted &&
-           !(isVoiceStarting && !isMicRunning) {
+           (forceMuteToggle || !(isVoiceStarting && !isMicRunning)) {
             isVoiceMicrophoneMuted = true
             WhisperSpeechRecognizer.shared.stopListening()
             isMicRunning = false
@@ -977,8 +1112,10 @@ public final class ChatViewModel: ObservableObject {
     /// même si Sarah est en train de parler et que le micro est déjà arrêté.
     public func stopVoiceConversation(stopSpeech: Bool = true) {
         didRequestVoiceStart = false
-        voiceSessionGeneration = UUID()
         isContinuousConversationActive = false
+        stopVoiceScreen()
+        voiceSessionGeneration = UUID()
+        screenQuestionInFlight = false
         isVoiceMicrophoneMuted = false
         isBargeInMonitorActive = false
 
@@ -1026,6 +1163,114 @@ public final class ChatViewModel: ObservableObject {
         AIProgressiveScheduler.shared.cancelAllTasks()
     }
 
+    static func assistedAction(_ request: String, now: Date = Date(), calendar: Calendar = .current) -> AssistanceRequest? {
+        var raw = request.trimmingCharacters(in: .whitespacesAndNewlines)
+        let callerPrefixes = ["sarah, ", "sarah ", "dis moi sarah, ", "dis-moi sarah, "]
+        for name in callerPrefixes {
+            if let range = raw.range(of: name, options: [.anchored, .caseInsensitive, .diacriticInsensitive]) {
+                raw = String(raw[range.upperBound...])
+                break
+            }
+        }
+        let phrase = LiveTranslationCommand.normalize(raw)
+        let words = Set(phrase.split(separator: " ").map { String($0) })
+        func starts(_ values: [String]) -> Bool {
+            values.contains { phrase == $0 || phrase.hasPrefix($0 + " ") }
+        }
+        if starts(["appelle", "appeler", "passe un appel", "telephone a", "peux tu appeler"]) {
+            return AssistanceRequest(kind: .call)
+        }
+        if starts(["reveil", "alarme", "reveille moi", "programme", "mets", "regle", "cree",
+                   "peux tu me mettre", "est ce que tu peux me mettre", "active", "je veux un reveil"]),
+           !words.isDisjoint(with: ["reveil", "alarme", "reveille"]) {
+            return AssistanceRequest(kind: .alarm, date: assistedAlarmDate(raw, now: now, calendar: calendar))
+        }
+        if starts(["envoie", "envoi", "ecris", "redige", "prepare", "partage", "va sur whatsapp", "ouvre whatsapp",
+                   "peux tu envoyer", "peux tu preparer", "peux tu ecrire", "message", "sms"]),
+           !words.isDisjoint(with: ["message", "sms", "imessage", "whatsapp"]) {
+            let body = raw.firstIndex(of: ":").map {
+                String(raw[raw.index(after: $0)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            } ?? ""
+            return AssistanceRequest(kind: words.contains("whatsapp") ? .whatsApp : .sms, text: String(body.prefix(3_000)))
+        }
+        let storePrefixes = ["cherche sur l’app store", "cherche sur l'app store", "trouve sur l’app store",
+                             "trouve sur l'app store", "ouvre la fiche de", "va installer", "installe-moi",
+                             "installe moi", "installe", "télécharge l'application", "télécharge l’application"]
+        for prefix in storePrefixes {
+            if let range = raw.range(of: prefix, options: [.anchored, .caseInsensitive, .diacriticInsensitive]),
+               range.upperBound == raw.endIndex || raw[range.upperBound].isWhitespace {
+                var query = String(raw[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+                for boilerplate in ["l’application ", "l'application ", "l’app ", "l'app "] {
+                    if let prefixRange = query.range(of: boilerplate, options: [.anchored, .caseInsensitive]) {
+                        query = String(query[prefixRange.upperBound...])
+                        break
+                    }
+                }
+                if ["une application", "une app", "une nouvelle application"].contains(LiveTranslationCommand.normalize(query)) {
+                    query = ""
+                }
+                return AssistanceRequest(kind: .appStore, text: String(query.prefix(160)))
+            }
+        }
+        return ["aide mon iphone", "ouvre l assistance", "assistance", "accessibilite"].contains(phrase)
+            ? AssistanceRequest(kind: .home) : nil
+    }
+
+    private static func assistedAlarmDate(_ request: String, now: Date, calendar: Calendar) -> Date? {
+        let pattern = #"(?i)(?:^|[\sà])([01]?\d|2[0-3])\s*(?:(?:heures?|h|:)\s*([0-5]\d)?)(?!\d)"#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: request, range: NSRange(request.startIndex..., in: request)),
+              let hours = Range(match.range(at: 1), in: request), let hour = Int(request[hours])
+        else { return nil }
+        let minute = Range(match.range(at: 2), in: request).flatMap { Int(request[$0]) } ?? 0
+        let dateParts = DateComponents(hour: hour, minute: minute, second: 0)
+        let tomorrow = LiveTranslationCommand.normalize(request).split(separator: " ").contains("demain")
+        let start = tomorrow ? calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))?.addingTimeInterval(-1) : now
+        guard let start else { return nil }
+        return calendar.nextDate(after: start, matching: dateParts, matchingPolicy: .strict)
+    }
+
+    func stopAssistance() {
+        pendingAssistanceID = nil
+        assistanceRequest = nil
+        stopVoiceConversation()
+        isShowingVoiceOrbModal = false
+        cancelCurrentGeneration()
+    }
+
+    static func videoLinkForReview(_ text: String) -> String? {
+        guard text.utf8.count <= 4096,
+              let scheme = text.range(of: "https://", options: [.caseInsensitive]) else { return nil }
+        let prefix = LiveTranslationCommand.normalize(String(text[..<scheme.lowerBound]))
+        let requested = ["telecharge", "telecharge cette video", "enregistre cette video",
+                         "sauvegarde cette video", "enregistre dans photos"]
+        guard prefix.isEmpty || requested.contains(prefix) else { return nil }
+        let link = String(text[scheme.lowerBound...])
+        guard !link.contains(where: { $0.isWhitespace || $0.isNewline }),
+              let source = URLComponents(string: link), source.scheme?.lowercased() == "https",
+              source.user == nil, source.password == nil, source.port == nil,
+              let host = source.host?.lowercased(), !host.isEmpty else { return nil }
+        if !prefix.isEmpty { return link }
+        let platforms = ["instagram.com", "youtube.com", "youtu.be", "facebook.com", "fb.watch"]
+        let post = platforms.contains { host == $0 || host.hasSuffix("." + $0) }
+        let media = ["mp4", "mov", "m4v"].contains((source.path as NSString).pathExtension.lowercased())
+        return post || media ? link : nil
+    }
+
+    static func isMotionDesignRequest(_ text: String) -> Bool {
+        var phrase = LiveTranslationCommand.normalize(text)
+        for name in ["dis moi sarah ", "dis a raphael ", "sarah ", "raphael "] where phrase.hasPrefix(name) {
+            phrase.removeFirst(name.count)
+            break
+        }
+        let invocations = ["motion design", "fais moi un motion design", "fais un motion design",
+                           "cree un motion design", "cree moi un motion design",
+                           "genere un motion design", "genere moi un motion design",
+                           "ouvre motion design", "je veux creer un motion design",
+                           "ouvre l atelier motion design", "peux tu faire un motion design"]
+        return invocations.contains { phrase == $0 || phrase.hasPrefix($0 + " ") }
+    }
+
     // MARK: - Envoi de Message & Orchestration Multi-Agents
     
     public func sendMessage(_ explicitText: String? = nil) {
@@ -1035,7 +1280,30 @@ public final class ChatViewModel: ObservableObject {
     private func sendMessage(_ explicitText: String?, isSpokenInput: Bool) {
         let text = (explicitText ?? inputText).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        
+        if !isSpokenInput, #available(iOS 16.0, *), let link = Self.videoLinkForReview(text) {
+            inputText = ""
+            // A private/signed-link query stays in this temporary review, not chat history or the model.
+            videoLinkDraft = VideoLinkDraft(link: link)
+            return
+        }
+
+        if let action = Self.assistedAction(text) {
+            inputText = ""
+            let shouldDismissVoice = isShowingVoiceOrbModal
+            stopVoiceConversation()
+            isShowingVoiceOrbModal = false
+            pendingAssistanceID = action.id
+            let conversation = currentConversationId
+            DispatchQueue.main.asyncAfter(deadline: .now() + (shouldDismissVoice ? 0.4 : 0)) { [weak self] in
+                guard let self, self.pendingAssistanceID == action.id else { return }
+                self.pendingAssistanceID = nil
+                guard self.currentConversationId == conversation,
+                      UIApplication.shared.applicationState == .active else { return }
+                self.assistanceRequest = action
+            }
+            return // Les brouillons et noms de contacts ne vont ni au modèle ni à l’historique.
+        }
+
         aiService.syncHistoryFromMessages(messages)
         let userMessage = Message(content: text, isFromUser: true)
         appendMessage(userMessage)
@@ -1079,6 +1347,23 @@ public final class ChatViewModel: ObservableObject {
             return
         }
 
+        if #available(iOS 16.0, *), Self.isMotionDesignRequest(text) {
+            bureauAgentCall = nil
+            activeAgent = .esther // Raphaël, agent développeur.
+            let dismissVoice = isShowingVoiceOrbModal
+            stopVoiceConversation()
+            isShowingVoiceOrbModal = false
+            let reply = "🎬 Raphaël ouvre Motion Design. Choisis la vidéo, le titre et, si tu veux, une voix off. Rien ne sera envoyé en ligne."
+            appendMessage(Message(content: reply, isFromUser: false))
+            let conversation = currentConversationId
+            DispatchQueue.main.asyncAfter(deadline: .now() + (dismissVoice ? 0.4 : 0)) { [weak self] in
+                guard let self, self.currentConversationId == conversation,
+                      UIApplication.shared.applicationState == .active else { return }
+                self.isShowingMotionDesign = true
+            }
+            return
+        }
+
         if let end = officeMeetingEnd, end > Date() {
             let minutes = Int(ceil(end.timeIntervalSinceNow / 60))
             let notice = "⌛ Nous sommes en réunion. Reviens dans " + String(max(1, minutes)) + (minutes > 1 ? " minutes." : " minute.")
@@ -1095,8 +1380,10 @@ public final class ChatViewModel: ObservableObject {
         if opensWebsite {
             bureauAgentCall = nil
             isShowingBureau = true
+            let isRefinement = WebsiteBrief.isRefinementRequest(text)
+                && VAICodeEngine.shared.currentWebProjectHTML() != nil
+            websiteBuildRequest = WebsiteBuildRequest(instruction: text, isRefinement: isRefinement)
             bureauWebsiteRequest = BureauWebsiteRequest(messageID: userMessage.id, text: text)
-            let isRefinement = WebsiteBrief.isRefinementRequest(text) && websiteDraft != nil
             withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
                 activeAgent = .esther
             }
@@ -1329,21 +1616,16 @@ public final class ChatViewModel: ObservableObject {
     /// Génère le site uniquement avec le véritable pipeline de modèles de code.
     /// L'ancien faux chemin « modèle local téléchargé -> réponse déterministe » est supprimé.
     public func completeWebsiteBrief(_ brief: WebsiteBrief) {
-        let isRefinement = websiteDraft != nil && vaiCurrentCode != nil
+        let request = websiteBuildRequest
+        let isRefinement = request?.isRefinement == true
         activeAgent = .esther
-        websiteDraft = brief
-        isShowingWebsiteBuilder = false
+        cancelWebsiteBrief()
         isTyping = true
         voiceStatus = .processing
 
-        if !isRefinement {
-            vaiCurrentCode = nil
-            VAICodeEngine.shared.resetCurrentWebProject()
-        }
-
         let generationID = UUID()
         websiteGenerationID = generationID
-        let prompt = realWebsitePrompt(for: brief, isRefinement: isRefinement)
+        let prompt = realWebsitePrompt(for: brief, instruction: request?.instruction, isRefinement: isRefinement)
 
         appendMessage(Message(
             content: "💻 **Raphaël · génération réelle en cours**\n\nJe transmets ton brief au moteur de code. Aucun dashboard, aucune page type et aucun asset de secours ne seront utilisés.",
@@ -1354,7 +1636,7 @@ public final class ChatViewModel: ObservableObject {
             speakWebsiteGuide("J'ai tout le brief. Je lance le vrai moteur de code. Tu peux continuer à me parler et m'interrompre.")
         }
 
-        VAICodeEngine.shared.buildAndTestWebsite(prompt: prompt) { [weak self] result in
+        VAICodeEngine.shared.buildAndTestWebsite(prompt: prompt, refinesExisting: isRefinement) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self = self, self.websiteGenerationID == generationID else { return }
                 self.isTyping = false
@@ -1364,7 +1646,6 @@ public final class ChatViewModel: ObservableObject {
                 case .success(let build):
                     self.vaiCurrentCode = build.html
                     self.websiteDraft = brief
-                    _ = VAICodeEngine.shared.saveFile(filename: "index.html", content: build.html)
 
                     let audit = build.browserAudit?.details ?? "WebKit validé"
                     let passedChecks = build.staticAudit.passedChecks.joined(separator: " · ")
@@ -1372,8 +1653,11 @@ public final class ChatViewModel: ObservableObject {
                         ? "aucun avertissement"
                         : build.staticAudit.warnings.joined(separator: " · ")
                     let runtime = build.usedRemoteModels ? "moteur de code configuré" : "moteur IA local"
+                    let pipelineDescription = build.usedRemoteModels
+                        ? "Pipeline : architecture → code → relecture qualité → WebKit"
+                        : "Pipeline : code IA local → relecture qualité → WebKit"
                     self.appendMessage(Message(
-                        content: "💻 **Raphaël · site généré et contrôlé**\n\n**\(brief.name)** est prêt. Pipeline : architecture → code → relecture qualité → WebKit → réparations automatiques si nécessaire.\n\nMoteur : \(runtime)\nContrôle navigateur : \(audit)\nContrôles statiques : \(passedChecks)\nAvertissements : \(warnings)\nRévision : #\(build.revision)\n\n🧩 Ouvrir le Studio",
+                        content: "💻 **Raphaël · site généré et contrôlé**\n\n**\(brief.name)** est prêt. \(pipelineDescription) → réparations automatiques si nécessaire.\n\nMoteur : \(runtime)\nContrôle navigateur : \(audit)\nContrôles statiques : \(passedChecks)\nAvertissements : \(warnings)\nRévision : #\(build.revision)\n\n🧩 Ouvrir le Studio",
                         isFromUser: false
                     ))
 
@@ -1400,7 +1684,7 @@ public final class ChatViewModel: ObservableObject {
         }
     }
 
-    private func realWebsitePrompt(for brief: WebsiteBrief, isRefinement: Bool) -> String {
+    private func realWebsitePrompt(for brief: WebsiteBrief, instruction: String?, isRefinement: Bool) -> String {
         let sectionList = brief.sections.joined(separator: ", ")
         let operation = isRefinement
             ? "MODIFICATION : repars du projet existant, conserve les fonctions valides et applique ce nouveau brief sans régression."
@@ -1432,6 +1716,10 @@ public final class ChatViewModel: ObservableObject {
 
         return """
         \(operation)
+
+        DEMANDE ORIGINALE DE L'UTILISATEUR
+        \(instruction ?? "Utilise les choix saisis dans le brief ci-dessous.")
+        Garde les détails de cette demande, complétés par les choix confirmés dans le brief.
 
         BRIEF PRODUIT
         Type : \(brief.category)

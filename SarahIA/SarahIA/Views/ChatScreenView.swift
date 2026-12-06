@@ -9,7 +9,7 @@ import AVFoundation
 /// La géométrie est volontairement simple : SwiftUI gère le clavier et les
 /// safe areas. Aucun calcul manuel de hauteur de clavier n'est utilisé pour
 /// déplacer la barre de saisie. Le mode vocal reste indépendant de cette vue.
-@available(iOS 15.0, *)
+@available(iOS 16.2, *)
 public struct ChatScreenView: View {
     @ObservedObject var viewModel: ChatViewModel
     @ObservedObject private var keyboard = KeyboardObserver.shared
@@ -110,10 +110,7 @@ public struct ChatScreenView: View {
             // Le bureau est toujours présent (préparé dès l'ouverture de l'app) : le bouton Vision
             // l'affiche instantanément. Il occupe tout l'écran, y compris sous les boutons du haut
             // et sous la barre de saisie, qui sont posés par-dessus.
-            BureauOvaleView(viewModel: viewModel, isVisible: viewModel.isShowingBureau,
-                            onSwipeToChat: { startX, translation in
-                applyModeSwipe(startX: startX, dx: translation.width, dy: translation.height)
-            }) { owner in
+            BureauOvaleView(viewModel: viewModel, isVisible: viewModel.isShowingBureau) { owner in
                 guard !isShowingLiveTranslation, !isShowingAgentChat else { return }
                 agentChatDesktop = owner
                 keyboard.dismiss()
@@ -128,7 +125,6 @@ public struct ChatScreenView: View {
 
             VStack(spacing: 0) {
                 topBar
-                    .simultaneousGesture(modeSwipeGesture(fromBureau: true))
                     .padding(.top, 6)
                     .padding(.horizontal, 12)
                     .padding(.bottom, 8)
@@ -179,7 +175,6 @@ public struct ChatScreenView: View {
             // La barre reste disponible pendant le brief, y compris dans Vision.
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .simultaneousGesture(modeSwipeGesture(fromBureau: false))
         .safeAreaInset(edge: .bottom, spacing: 0) {
             composerDock
         }
@@ -211,6 +206,16 @@ public struct ChatScreenView: View {
         }
         .fullScreenCover(isPresented: $viewModel.isShowingVAICodingStudio) {
             VAICodingStudioView(viewModel: viewModel)
+        }
+        .sheet(item: $viewModel.assistanceRequest) { request in
+            AssistedActionsView(initialAction: request.kind, initialAlarmDate: request.date, initialText: request.text,
+                                onEmergencyStop: { viewModel.stopAssistance() })
+        }
+        .sheet(item: $viewModel.videoLinkDraft) { draft in
+            if #available(iOS 16.0, *) { VideoLinkSaverView(initialLink: draft.link) }
+        }
+        .sheet(isPresented: $viewModel.isShowingMotionDesign) {
+            if #available(iOS 16.0, *) { MotionDesignStudioView() }
         }
         .sheet(isPresented: $isShowingAgentChat) {
             BureauAgentChatView(viewModel: viewModel, store: viewModel.bureauAgentChatStore,
@@ -330,7 +335,7 @@ public struct ChatScreenView: View {
         HStack(spacing: 7) {
             Button {
                 HapticService.shared.buttonTap()
-                viewModel.stopVoiceConversation()
+                viewModel.stopAssistance()
             } label: {
                 Image(systemName: "stop.fill")
                     .font(.system(size: 12, weight: .semibold))
@@ -339,7 +344,7 @@ public struct ChatScreenView: View {
                     .background(Circle().fill(Color.white.opacity(0.12)))
             }
             .buttonStyle(PlainButtonStyle())
-            .accessibilityLabel("Arrêter complètement le mode vocal")
+            .accessibilityLabel("Tout arrêter : mode vocal et partage d’écran")
             .accessibilityIdentifier("sarah.voice.compactStop")
 
             Button {
@@ -382,15 +387,6 @@ public struct ChatScreenView: View {
 
     private var composerDock: some View {
         VStack(alignment: .trailing, spacing: 6) {
-            if viewModel.isContinuousConversationActive &&
-               !viewModel.isShowingVoiceOrbModal &&
-               !isShowingLiveTranslation &&
-               !viewModel.isDrawerOpen {
-                compactVoiceBubble
-                    .padding(.trailing, 16)
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
-            }
-
         MessageBar(
             text: $viewModel.inputText,
             activeAgent: $viewModel.activeAgent,
@@ -472,6 +468,7 @@ public struct ChatScreenView: View {
     private var deepPlum: Color { Color(red: 0.22, green: 0.12, blue: 0.19) }
 
     private var topBar: some View {
+        VStack(spacing: 5) {
         ZStack {
             HStack {
                 glassCircleButton(systemName: "line.3.horizontal") {
@@ -506,46 +503,22 @@ public struct ChatScreenView: View {
                 .accessibilityIdentifier("sarah.mode.chat")
             }
         }
-    }
-
-    // A window-wide simultaneous gesture rather than a transparent overlay:
-    // keep the message scroll, taps and SceneKit controls under the finger.
-    private func modeSwipeGesture(fromBureau: Bool) -> some Gesture {
-        DragGesture(minimumDistance: 24, coordinateSpace: .global)
-            .onEnded { value in
-                guard viewModel.isShowingBureau == fromBureau else { return }
-                _ = applyModeSwipe(startX: value.startLocation.x,
-                                   dx: value.translation.width, dy: value.translation.height)
+            if viewModel.isContinuousConversationActive &&
+               !viewModel.isShowingVoiceOrbModal &&
+               !isShowingLiveTranslation &&
+               !viewModel.isDrawerOpen {
+                compactVoiceBubble
+                    .padding(.top, 2)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
             }
-    }
 
-    private func applyModeSwipe(startX: CGFloat, dx: CGFloat, dy: CGFloat) -> Bool {
-        guard !viewModel.isDrawerOpen, !viewModel.isShowingVoiceOrbModal,
-              !isShowingSettings, !isShowingAgentChat, !isShowingLiveTranslation,
-              !isShowingActionSheet, !isShowingPhotoPicker, !isShowingCamera,
-              !isShowingFileImporter, !viewModel.isShowingWebsiteBuilder,
-              let showBureau = Self.swipeDestination(startX: startX, dx: dx, dy: dy,
-                                                     showingBureau: viewModel.isShowingBureau)
-        else { return false }
-        HapticService.shared.buttonTap()
-        selectMode(showBureau: showBureau)
-        return true
-    }
-
-    static func swipeDestination(startX: CGFloat, dx: CGFloat, dy: CGFloat,
-                                 showingBureau: Bool) -> Bool? {
-        // The narrow leading edge belongs to the existing conversation drawer.
-        guard startX > 24, abs(dx) >= 54, abs(dx) >= 1.65 * abs(dy) else { return nil }
-        if dx > 0 && !showingBureau { return true }
-        if dx < 0 && showingBureau { return false }
-        return nil
+        }
     }
 
     private func selectMode(showBureau: Bool) {
         guard viewModel.isShowingBureau != showBureau else { return }
         if showBureau { keyboard.dismiss() }
         // The existing office instance stays mounted, including meeting state.
-        // No queued animations or delayed state writes during back-to-back swipes.
         viewModel.isShowingBureau = showBureau
     }
 
@@ -625,7 +598,8 @@ public struct WebsiteBrief {
         let creationWords = [
             "site internet", "site web", "site e-commerce", "site ecommerce",
             "cree-moi un site", "cree un site", "genere un site", "creer un site", "creation de site",
-            "fabrique un site", "faire un site", "lance un site"
+            "fabrique un site", "faire un site", "lance un site", "fais-moi un site", "fais un site",
+            "nouveau site", "autre site"
         ]
         return creationWords.contains { normalized.contains($0) } || isRefinementRequest(text)
     }
@@ -635,9 +609,12 @@ public struct WebsiteBrief {
             options: [.diacriticInsensitive, .caseInsensitive],
             locale: .current
         )
+        let newProject = ["nouveau site", "autre site", "nouveau projet", "en partant de zero"]
+        if newProject.contains(where: { normalized.contains($0) }) { return false }
         let words = [
-            "ameliore le site", "ameliorer le site", "modifie le site",
-            "modifier le site", "refais le site", "maquette"
+            "ameliore le site", "ameliore ce site", "ameliorer le site", "modifie le site",
+            "modifie ce site", "modifier le site", "refais le site", "maquette",
+            "ajoute au site", "mets a jour le site", "mets a jour ce site"
         ]
         return words.contains { normalized.contains($0) }
     }
@@ -825,7 +802,7 @@ private struct WebsiteBuilderFlowView: View {
     init(viewModel: ChatViewModel, inVision: Bool) {
         self.viewModel = viewModel
         self.inVision = inVision
-        let draft = viewModel.websiteDraft
+        let draft = viewModel.websiteBuildRequest?.isRefinement == true ? viewModel.websiteDraft : nil
         _category = State(initialValue: draft?.category ?? "")
         _name = State(initialValue: draft?.name ?? "")
         _purpose = State(initialValue: draft?.purpose ?? "")
@@ -881,7 +858,7 @@ private struct WebsiteBuilderFlowView: View {
     private func closeBrief() {
         voiceGuideGeneration = UUID()
         if viewModel.isContinuousConversationActive { viewModel.cancelWebsiteGuideSpeech() }
-        viewModel.isShowingWebsiteBuilder = false
+        viewModel.cancelWebsiteBrief()
     }
 
     private var header: some View {

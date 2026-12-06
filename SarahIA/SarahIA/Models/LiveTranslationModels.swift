@@ -1,5 +1,34 @@
 import Foundation
 
+enum LiveEnglishAccent {
+    static let storageKey = "sarah.translateLive.englishAccent"
+    static let defaultLocale = "en-US"
+    static let priorityLocales = ["en-US", "en-CA", "en-GB", "en-AU", "en-NZ", "en-IE", "en-IN", "en-ZA"]
+
+    static func canonical(_ identifier: String) -> String? {
+        let parts = identifier.replacingOccurrences(of: "_", with: "-").split(separator: "-")
+        guard parts.count == 2, parts[0].lowercased() == "en" else { return nil }
+        let region = parts[1].uppercased()
+        let ascii = Array(region.utf8)
+        guard (ascii.count == 2 && ascii.allSatisfy { (65...90).contains($0) }) ||
+              (ascii.count == 3 && ascii.allSatisfy { (48...57).contains($0) }) else { return nil }
+        return "en-" + region
+    }
+
+    static var saved: String {
+        UserDefaults.standard.string(forKey: storageKey).flatMap { canonical($0) } ?? defaultLocale
+    }
+
+    static func choices(_ deviceLocales: [String]) -> [String] {
+        let all = Set(deviceLocales.compactMap { canonical($0) } + [saved])
+        return priorityLocales + all.subtracting(priorityLocales).sorted()
+    }
+
+    static func label(for code: String) -> String {
+        Locale(identifier: "fr").localizedString(forIdentifier: code) ?? code
+    }
+}
+
 /// Paire de langues de la traduction en direct.
 public struct LiveLanguagePair: Equatable {
     /// Langue parlée devant l'iPhone (ex : "he").

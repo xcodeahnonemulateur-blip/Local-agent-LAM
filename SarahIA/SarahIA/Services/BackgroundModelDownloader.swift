@@ -58,9 +58,31 @@ public final class BackgroundModelDownloader: NSObject {
         return installedModel
     }
     
+    /// Same model readiness for Chat and its agents. The current pack was
+    /// already hash-verified; a legacy installation still needs its budget gate.
+    static var readyConversationModelURL: URL? {
+        if let pack = SarahEnginePackInstaller.chatURL {
+            return hasGGUFHeader(pack) ? pack : nil
+        }
+        guard ModelSelectionEngine.shared.isLocalGGUFAllowed(),
+              let legacy = localModelURL, hasGGUFHeader(legacy) else { return nil }
+        return legacy
+    }
+
+    static func requestConversationModelInstaller() {
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: Notification.Name("SarahEngineInstallRequested"), object: nil)
+        }
+    }
+
     /// Vérifie si le modèle Qwen3 recommandé est déjà téléchargé.
     public static var isModelDownloaded: Bool {
-        guard let url = localModelURL, let file = try? FileHandle(forReadingFrom: url) else { return false }
+        guard let url = localModelURL else { return false }
+        return hasGGUFHeader(url)
+    }
+
+    private static func hasGGUFHeader(_ url: URL) -> Bool {
+        guard let file = try? FileHandle(forReadingFrom: url) else { return false }
         defer { try? file.close() }
         return (try? file.read(upToCount: 4)) == Data([0x47, 0x47, 0x55, 0x46])
     }

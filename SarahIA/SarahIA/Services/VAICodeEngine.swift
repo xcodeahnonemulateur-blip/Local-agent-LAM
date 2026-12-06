@@ -241,6 +241,7 @@ public struct SarahAgenticWebBuildResult {
 public enum SarahRealWebsiteGenerationError: LocalizedError {
     case runtimeNotConfigured
     case modelGenerationFailed
+    case unchangedWebsite
     case invalidRender(String)
 
     public var errorDescription: String? {
@@ -249,6 +250,8 @@ public enum SarahRealWebsiteGenerationError: LocalizedError {
             return "Aucun moteur de code génératif réel n'est connecté. Ouvre Réglages > Sarah Engine et configure un endpoint OpenAI-compatible. Aucun template de secours ne sera utilisé."
         case .modelGenerationFailed:
             return "Le moteur de code n'a pas renvoyé un document HTML complet. Aucun faux site n'a été créé à la place."
+        case .unchangedWebsite:
+            return "Le modèle a renvoyé le même site. Je n’ai pas créé de nouvelle révision ni remplacé le projet actuel."
         case .invalidRender(let details):
             return "Le HTML généré n'a pas passé le contrôle WebKit : \(details). Aucun fallback prédéfini n'a été injecté."
         }
@@ -520,8 +523,8 @@ extension VAICodeEngine {
         """
     }
 
-    private func remoteAgenticBuild(prompt: String, completion: @escaping (SarahAgenticWebBuildResult?) -> Void) {
-        let existing = loadAgenticProject()
+    private func remoteAgenticBuild(prompt: String, existing: SarahPersistentWebProject?, revision: Int,
+                                    completion: @escaping (SarahAgenticWebBuildResult?) -> Void) {
         let context = existing.map { "Projet existant, révision \($0.revision). Demande initiale : \($0.rootRequest)\nHTML actuel :\n\($0.html)" } ?? "Aucun projet existant."
 
         SarahCodingRuntime.shared.generate(
@@ -541,7 +544,6 @@ extension VAICodeEngine {
                       var html = self.extractHTMLDocument(rawCode) else { completion(nil); return }
 
                 html = self.stabilizeHTML(html)
-                let revision = (existing?.revision ?? 0) + 1
                 let candidate = SarahAgenticWebBuildResult(
                     html: html,
                     revision: revision,
@@ -558,25 +560,28 @@ extension VAICodeEngine {
     }
 
     private func localAgenticBuild(
-        prompt: String,
-        completion: @escaping (SarahAgenticWebBuildResult?) -> Void
+        prompt: String, existing: SarahPersistentWebProject?, revision: Int,
+        completion: @escaping (Result<SarahAgenticWebBuildResult, Error>) -> Void
     ) {
-        let existing = loadAgenticProject()
         var fullPrompt = implementerSystemPrompt() + "\n\nDEMANDE :\n" + prompt
         if let existing {
             fullPrompt += "\n\nPROJET EXISTANT À AMÉLIORER, RÉVISION \(existing.revision) :\n" + existing.html
         }
 
         AIService.shared.generateLocalCodeDocument(prompt: fullPrompt) { result in
-            guard case .success(let raw) = result,
-                  var html = self.extractHTMLDocument(raw) else {
-                completion(nil)
+            let raw: String
+            switch result {
+            case .success(let generated): raw = generated
+            case .failure(let error): completion(.failure(error)); return
+            }
+            guard var html = self.extractHTMLDocument(raw) else {
+                completion(.failure(SarahRealWebsiteGenerationError.modelGenerationFailed))
                 return
             }
             html = self.stabilizeHTML(html)
             let candidate = SarahAgenticWebBuildResult(
                 html: html,
-                revision: (existing?.revision ?? 0) + 1,
+                revision: revision,
                 wasRefinement: existing != nil,
                 architectModel: SarahCodingModelCatalog.architect,
                 implementerModel: SarahCodingModelCatalog.implementer,
@@ -584,7 +589,9 @@ extension VAICodeEngine {
                 browserAudit: nil,
                 usedRemoteModels: false
             )
-            self.qualityReviewLocalBuild(candidate, originalPrompt: prompt, completion: completion)
+            self.qualityReviewLocalBuild(candidate, originalPrompt: prompt) { reviewed in
+                completion(.success(reviewed))
+            }
         }
     }
 
@@ -802,9 +809,13 @@ extension VAICodeEngine {
     /// vient d'une inférence de modèle puis passe un audit statique et WebKit.
     public func buildAndTestWebsite(
         prompt: String,
+        refinesExisting: Bool = false,
         completion: @escaping (Result<SarahAgenticWebBuildResult, Error>) -> Void
     ) {
-        let previousProject = loadAgenticProject()
+        let lastProject = loadAgenticProject()
+        let previousProject = refinesExisting ? lastProject : nil
+        let revision = (lastProject?.revision ?? 0) + 1
+        let priorHTML = lastProject.map { self.comparableWebsiteHTML(self.stabilizeHTML($0.html)) }
         let usesRemoteRuntime = SarahCodingRuntime.shared.isConfigured
 
         let persistPassing: (SarahAgenticWebBuildResult) -> Void = { build in
@@ -829,6 +840,10 @@ extension VAICodeEngine {
             self.runBrowserSmokeTest(html: stabilized) { report in
                 checked.browserAudit = report
                 if report.passed && checked.staticAudit.isPassing {
+                    if let priorHTML, self.comparableWebsiteHTML(checked.html) == priorHTML {
+                        completion(.failure(SarahRealWebsiteGenerationError.unchangedWebsite))
+                        return
+                    }
                     persistPassing(checked)
                     return
                 }
@@ -861,10 +876,23 @@ extension VAICodeEngine {
         }
 
         if usesRemoteRuntime {
-            remoteAgenticBuild(prompt: prompt, completion: inspectCandidate)
+            remoteAgenticBuild(prompt: prompt, existing: previousProject, revision: revision,
+                               completion: inspectCandidate)
         } else {
-            localAgenticBuild(prompt: prompt, completion: inspectCandidate)
+            localAgenticBuild(prompt: prompt, existing: previousProject, revision: revision) { result in
+                switch result {
+                case .success(let candidate): inspectCandidate(candidate)
+                case .failure(let error): completion(.failure(error))
+                }
+            }
         }
+    }
+
+    private func comparableWebsiteHTML(_ html: String) -> String {
+        html.replacingOccurrences(of: #"(?s)<!--.*?-->"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #">\s+<"#, with: "><", options: .regularExpression)
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
 }
