@@ -1025,6 +1025,7 @@ struct SkillsSettingsView: View {
     let openWebsiteStudio: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showsMotionDesign = false
+    @State private var showsVideoSaver = false
 
     init(openTranslateLive: @escaping () -> Void, openWebsiteStudio: @escaping () -> Void) {
         self.openTranslateLive = openTranslateLive
@@ -1062,6 +1063,12 @@ struct SkillsSettingsView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("lam.skills.motionDesign")
+                    Button { showsVideoSaver = true } label: {
+                        SettingsCapabilityTile(title: "Vidéo vers Photos", detail: "Prévisualiser et enregistrer sur l’iPhone",
+                                               icon: "square.and.arrow.down", tint: .orange, actionable: true)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("lam.skills.videoSaver")
                 }
                 NavigationLink(destination: LocalGenerationSettingsView()) {
                     SettingsCapabilityTile(title: "Création locale", detail: "Voir les modèles et les options de création",
@@ -1070,6 +1077,9 @@ struct SkillsSettingsView: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("lam.skills.localCreation")
             }
+        }
+        .sheet(isPresented: $showsVideoSaver) {
+            if #available(iOS 16.0, *) { VideoLinkSaverView(initialLink: "") }
         }
         .sheet(isPresented: $showsMotionDesign) {
             if #available(iOS 16.0, *) { MotionDesignStudioView() }

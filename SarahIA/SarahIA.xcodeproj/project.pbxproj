@@ -39,6 +39,7 @@
 		A1B2C3D40001000100000029 /* BackTapGestureDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000029 /* BackTapGestureDetector.swift */; };
 		A1B2C3D40001000100000030 /* SidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000030 /* SidebarView.swift */; };
 		5A4D43000000000000000001 /* MotionDesignStudioView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A4D43000000000000000002 /* MotionDesignStudioView.swift */; };
+		5A564C000000000000000001 /* VideoLinkSaverView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A564C000000000000000002 /* VideoLinkSaverView.swift */; };
 		A1B2C3D40001000100000031 /* ChatScreenView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000031 /* ChatScreenView.swift */; };
 		A1B2C3D40001000100000032 /* Conversation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000032 /* Conversation.swift */; };
 		A1B2C3D40001000100000034 /* AppleSpeechRecognizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000034 /* AppleSpeechRecognizer.swift */; };
@@ -152,6 +153,7 @@ D1000000000000000000000D /* PBXContainerItemProxy */ = {isa = PBXContainerItemPr
 		A1B2C3D40002000100000029 /* BackTapGestureDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackTapGestureDetector.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000030 /* SidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarView.swift; sourceTree = "<group>"; };
 		5A4D43000000000000000002 /* MotionDesignStudioView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionDesignStudioView.swift; sourceTree = "<group>"; };
+		5A564C000000000000000002 /* VideoLinkSaverView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoLinkSaverView.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000031 /* ChatScreenView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatScreenView.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000032 /* Conversation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Conversation.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000034 /* AppleSpeechRecognizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleSpeechRecognizer.swift; sourceTree = "<group>"; };
@@ -357,6 +359,7 @@ D10000000000000000000006 /* SarahWatchBridge.swift */,
 				A1B2C3D40002000100000019 /* SettingsView.swift */,
 				A1B2C3D40002000100000030 /* SidebarView.swift */,
 				5A4D43000000000000000002 /* MotionDesignStudioView.swift */,
+				5A564C000000000000000002 /* VideoLinkSaverView.swift */,
 				A1B2C3D40002000100000031 /* ChatScreenView.swift */,
 				A1B2C3D40002000100000037 /* MessageList.swift */,
 				A1B2C3D40002000100000038 /* MessageBar.swift */,
@@ -511,6 +514,7 @@ D1000000000000000000000A /* Sources Watch */ = {isa = PBXSourcesBuildPhase; buil
 				A1B2C3D40001000100000029 /* BackTapGestureDetector.swift in Sources */,
 				A1B2C3D40001000100000030 /* SidebarView.swift in Sources */,
 				5A4D43000000000000000001 /* MotionDesignStudioView.swift in Sources */,
+				5A564C000000000000000001 /* VideoLinkSaverView.swift in Sources */,
 				A1B2C3D40001000100000031 /* ChatScreenView.swift in Sources */,
 				A1B2C3D40001000100000032 /* Conversation.swift in Sources */,
 				A1B2C3D40001000100000034 /* AppleSpeechRecognizer.swift in Sources */,

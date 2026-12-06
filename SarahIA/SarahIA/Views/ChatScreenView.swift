@@ -207,6 +207,9 @@ public struct ChatScreenView: View {
         .fullScreenCover(isPresented: $viewModel.isShowingVAICodingStudio) {
             VAICodingStudioView(viewModel: viewModel)
         }
+        .sheet(item: $viewModel.videoLinkDraft) { draft in
+            if #available(iOS 16.0, *) { VideoLinkSaverView(initialLink: draft.link) }
+        }
         .sheet(isPresented: $viewModel.isShowingMotionDesign) {
             if #available(iOS 16.0, *) { MotionDesignStudioView() }
         }

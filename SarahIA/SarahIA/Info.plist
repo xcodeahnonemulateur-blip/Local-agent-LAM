@@ -80,6 +80,8 @@
 	<array><string>_saraya._tcp</string></array>
 	<key>NSCameraUsageDescription</key>
 	<string>Local Agent LLM utilise l’appareil photo pour scanner le code circulaire de votre ordinateur et joindre des images à une conversation.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Enregistre la vidéo que tu choisis dans Photos, seulement quand tu appuies sur Enregistrer.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Local Agent LLM accède à la photothèque pour joindre les photos que vous choisissez à une conversation.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
