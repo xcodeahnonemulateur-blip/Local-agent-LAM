@@ -13,11 +13,19 @@ end
 # Xcode 15+ bloque par défaut les scripts de CocoaPods (copie des frameworks Google
 # dans l'app). On autorise ces scripts pour la cible Sarah IA et les Pods.
 post_install do |installer|
+  floor = installer.podfile.target_definitions.fetch('SarahIA').platform.deployment_target.to_s
   installer.pods_project.targets.each do |target|
     target.build_configurations.each do |config|
       config.build_settings['ENABLE_USER_SCRIPT_SANDBOXING'] = 'NO'
-      # Let CocoaPods honor each resolved dependency's deployment target.
-      # An override must not claim newer vendored binaries support older iOS.
+      # Xcode 27 rejects obsolete source/resource target floors (e.g. iOS 9).
+      # Raise those generated targets to the app floor; never lower a pod floor
+      # or rewrite any prebuilt framework metadata.
+      setting = 'IPHONEOS_DEPLOYMENT_TARGET'
+      configured = config.build_settings[setting].to_s
+      if configured.match?(/\A\d+(?:\.\d+)*\z/) &&
+         Gem::Version.new(configured) < Gem::Version.new(floor)
+        config.build_settings[setting] = floor
+      end
     end
   end
   installer.aggregate_targets.each do |aggregate|

@@ -171,7 +171,7 @@ jobs:
             ~/Library/Caches/CocoaPods
           key: lam-pods-v1-${{ steps.pods.outputs.toolchain }}-${{ hashFiles('SarahIA/Podfile', 'SarahIA/Podfile.lock') }}
 
-      - name: Integrate CocoaPods dependencies (Google ML Kit)
+      - name: Integrate CocoaPods dependencies (Google ML Kit, minimum iOS 15.5)
         working-directory: SarahIA
         run: bash ../.github/scripts/install-cached-cocoapods.sh
 
