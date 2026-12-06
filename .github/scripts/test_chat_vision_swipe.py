@@ -27,6 +27,10 @@ assert "!viewModel.isShowingBureau && !isShowingSettings" in content
 assert "if open && !viewModel.isDrawerOpen { KeyboardObserver.shared.dismiss() }" in content
 assert "viewModel.isDrawerOpen && drawerDragProgress == nil" in content
 assert "other.view is UIScrollView" in content
+assert "final class DrawerPanRecognizer: UIGestureRecognizer" in content
+assert "case .begin: state = .began" in content
+assert "horizontalDistance >= 5" in content
+assert "UIPanGestureRecognizer(target:" not in content
 assert "viewModel.closeDrawer()" in content
 assert "isUserInteractionEnabled = false" in content
 assert "!viewModel.isDrawerOpen, drawerDragProgress == nil," in content
@@ -38,6 +42,14 @@ production = content.split(first, 1)[1].split(last, 1)[0].strip()
 cases = """
 let width: CGFloat = 300
 let half: CGFloat = 150
+precondition(ConversationDrawerGestureMath.initialMotion(horizontal: 4, vertical: 1, open: false) == .waiting)
+precondition(ConversationDrawerGestureMath.initialMotion(horizontal: 5, vertical: 1, open: false) == .begin)
+precondition(ConversationDrawerGestureMath.initialMotion(horizontal: 1, vertical: 5, open: false) == .reject)
+precondition(ConversationDrawerGestureMath.initialMotion(horizontal: -5, vertical: 1, open: false) == .reject)
+precondition(ConversationDrawerGestureMath.initialMotion(horizontal: -5, vertical: 1, open: true) == .begin)
+let mini = ConversationDrawerGestureMath.progress(from: 0, translation: 5, width: width)
+precondition(mini > 0 && mini < 0.25)
+precondition(!ConversationDrawerGestureMath.shouldOpen(from: mini, translation: 0, velocity: 0, width: width, cancelled: false))
 precondition(ConversationDrawerGestureMath.canBegin(horizontal: 200, vertical: 20, open: false))
 precondition(!ConversationDrawerGestureMath.canBegin(horizontal: -200, vertical: 20, open: false))
 precondition(!ConversationDrawerGestureMath.canBegin(horizontal: -20, vertical: 200, open: false))
@@ -69,7 +81,7 @@ precondition(abs(dragging - 0.8) < 0.0001)
 dragging = ConversationDrawerGestureMath.progress(from: dragging, translation: -500, width: width)
 dragging = ConversationDrawerGestureMath.progress(from: dragging, translation: 60, width: width)
 precondition(abs(dragging - 0.2) < 0.0001)
-print("19 drawer cases, reversal after both endpoints, and 101 positions in both directions passed.")
+print("26 drawer cases including five-point start, reversal, and 101 positions each way passed.")
 """
 swift = shutil.which("swift")
 if not swift:

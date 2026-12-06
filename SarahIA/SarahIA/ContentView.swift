@@ -3,6 +3,7 @@ import StoreKit
 import CryptoKit
 import Foundation
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 import Darwin
 
 /// Vue racine de SarahIA orientée stabilité.
@@ -333,9 +334,23 @@ public struct ContentView: View {
 
 // MARK: - Conversation drawer gesture math
 enum ConversationDrawerGestureMath {
+    enum InitialMotion: Equatable { case waiting, begin, reject }
+
+    static func initialMotion(horizontal: CGFloat, vertical: CGFloat, open: Bool) -> InitialMotion {
+        let horizontalDistance = abs(horizontal)
+        let verticalDistance = abs(vertical)
+        let opensInRequestedDirection = open ? horizontal < 0 : horizontal > 0
+        if horizontalDistance >= 5, horizontalDistance > 1.5 * verticalDistance {
+            return opensInRequestedDirection ? .begin : .reject
+        }
+        // Un petit tremblement ne compte pas comme un geste ou un défilement.
+        if verticalDistance >= 5 && verticalDistance >= horizontalDistance { return .reject }
+        if max(horizontalDistance, verticalDistance) >= 9 { return .reject }
+        return .waiting
+    }
+
     static func canBegin(horizontal: CGFloat, vertical: CGFloat, open: Bool) -> Bool {
-        guard abs(horizontal) > 1.5 * abs(vertical) else { return false }
-        return open ? horizontal < 0 : horizontal > 0
+        initialMotion(horizontal: horizontal, vertical: vertical, open: open) == .begin
     }
 
     static func progress(from origin: CGFloat, translation: CGFloat, width: CGFloat) -> CGFloat {
@@ -377,10 +392,9 @@ private struct ConversationDrawerPanHost: UIViewRepresentable {
         var drawerIsOpen = false
         var onPan: ((UIGestureRecognizer.State, CGFloat, CGFloat) -> Void)?
         private weak var attachedWindow: UIWindow?
-        private lazy var pan: UIPanGestureRecognizer = {
-            let recognizer = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+        private lazy var pan: DrawerPanRecognizer = {
+            let recognizer = DrawerPanRecognizer(target: self, action: #selector(handlePan(_:)))
             recognizer.delegate = self
-            recognizer.maximumNumberOfTouches = 1
             return recognizer
         }()
 
@@ -410,6 +424,7 @@ private struct ConversationDrawerPanHost: UIViewRepresentable {
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             guard enabled, let attachedWindow, attachedWindow.rootViewController?.presentedViewController == nil,
                   bounds.contains(touch.location(in: self)) else { return false }
+            pan.drawerIsOpen = drawerIsOpen
             var target = touch.view
             while let view = target {
                 if view is UIControl || view is UITextView || view is UITextField { return false }
@@ -420,12 +435,7 @@ private struct ConversationDrawerPanHost: UIViewRepresentable {
         }
 
         override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            guard enabled, let host = attachedWindow else { return false }
-            let velocity = pan.velocity(in: host)
-            let movement = abs(velocity.x) + abs(velocity.y) < 1 ? pan.translation(in: host) : velocity
-            return ConversationDrawerGestureMath.canBegin(
-                horizontal: movement.x, vertical: movement.y, open: drawerIsOpen
-            )
+            enabled && attachedWindow != nil
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
@@ -433,9 +443,87 @@ private struct ConversationDrawerPanHost: UIViewRepresentable {
             other.view is UIScrollView
         }
 
-        @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
-            guard let host = attachedWindow else { return }
-            onPan?(recognizer.state, recognizer.translation(in: host).x, recognizer.velocity(in: host).x)
+        @objc private func handlePan(_ recognizer: DrawerPanRecognizer) {
+            guard attachedWindow != nil else { return }
+            onPan?(recognizer.state, recognizer.horizontalTranslation, recognizer.horizontalVelocity)
+        }
+    }
+
+    /// UIKit's standard pan has a private activation distance. Start this one at
+    /// the first clear five-point horizontal movement, independently of release.
+    final class DrawerPanRecognizer: UIGestureRecognizer {
+        var drawerIsOpen = false
+        private(set) var horizontalTranslation: CGFloat = 0
+        private(set) var horizontalVelocity: CGFloat = 0
+        private weak var trackedTouch: UITouch?
+        private var start: CGPoint = .zero
+        private var lastTimestamp: TimeInterval = 0
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            super.touchesBegan(touches, with: event)
+            guard trackedTouch == nil, touches.count == 1, let touch = touches.first, let host = view else {
+                state = state == .possible ? .failed : .cancelled
+                return
+            }
+            trackedTouch = touch
+            start = touch.location(in: host)
+            lastTimestamp = touch.timestamp
+        }
+
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+            super.touchesMoved(touches, with: event)
+            guard let touch = trackedTouch, touches.contains(touch), let host = view else { return }
+            let point = touch.location(in: host)
+            updateSample(point: point, time: touch.timestamp)
+            switch state {
+            case .possible:
+                switch ConversationDrawerGestureMath.initialMotion(
+                    horizontal: horizontalTranslation, vertical: point.y - start.y, open: drawerIsOpen
+                ) {
+                case .waiting: break
+                case .begin: state = .began
+                case .reject: state = .failed
+                }
+            case .began, .changed:
+                state = .changed
+            default: break
+            }
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+            super.touchesEnded(touches, with: event)
+            guard let touch = trackedTouch, touches.contains(touch), let host = view else { return }
+            guard state == .began || state == .changed else { state = .failed; return }
+            let point = touch.location(in: host)
+            if point.x - start.x != horizontalTranslation {
+                updateSample(point: point, time: touch.timestamp)
+            } else if touch.timestamp - lastTimestamp > 0.08 {
+                horizontalVelocity = 0
+            }
+            state = .ended
+        }
+
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+            super.touchesCancelled(touches, with: event)
+            state = state == .possible ? .failed : .cancelled
+        }
+
+        override func reset() {
+            super.reset()
+            trackedTouch = nil
+            horizontalTranslation = 0
+            horizontalVelocity = 0
+            lastTimestamp = 0
+        }
+
+        private func updateSample(point: CGPoint, time: TimeInterval) {
+            let translation = point.x - start.x
+            let elapsed = time - lastTimestamp
+            if elapsed > 0 {
+                horizontalVelocity = (translation - horizontalTranslation) / CGFloat(elapsed)
+            }
+            horizontalTranslation = translation
+            lastTimestamp = time
         }
     }
 }
