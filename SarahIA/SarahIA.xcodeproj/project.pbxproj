@@ -31,6 +31,7 @@
 		A1B2C3D40001000100000020 /* ModelDownloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000020 /* ModelDownloader.swift */; };
 		A1B2C3D40001000100000021 /* NetworkMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000021 /* NetworkMonitor.swift */; };
 		A1B2C3D40001000100000022 /* LocalVisionEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000022 /* LocalVisionEngine.swift */; };
+		5A4C37000000000000000001 /* LAMScreenCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A4C37000000000000000002 /* LAMScreenCapture.swift */; };
 		A1B2C3D40001000100000023 /* SemanticMemoryIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000023 /* SemanticMemoryIndex.swift */; };
 		A1B2C3D40001000100000024 /* DeviceController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000024 /* DeviceController.swift */; };
 		A1B2C3D40001000100000026 /* LocalScriptSandbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000026 /* LocalScriptSandbox.swift */; };
@@ -144,6 +145,7 @@ D1000000000000000000000D /* PBXContainerItemProxy */ = {isa = PBXContainerItemPr
 		A1B2C3D40002000100000020 /* ModelDownloader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelDownloader.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000021 /* NetworkMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkMonitor.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000022 /* LocalVisionEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalVisionEngine.swift; sourceTree = "<group>"; };
+		5A4C37000000000000000002 /* LAMScreenCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LAMScreenCapture.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000023 /* SemanticMemoryIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SemanticMemoryIndex.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000024 /* DeviceController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceController.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000026 /* LocalScriptSandbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalScriptSandbox.swift; sourceTree = "<group>"; };
@@ -297,6 +299,7 @@ D10000000000000000000007 /* SarahiaWatch */,
 				A1B2C3D40002000100000020 /* ModelDownloader.swift */,
 				A1B2C3D40002000100000021 /* NetworkMonitor.swift */,
 				A1B2C3D40002000100000022 /* LocalVisionEngine.swift */,
+				5A4C37000000000000000002 /* LAMScreenCapture.swift */,
 				A1B2C3D40002000100000023 /* SemanticMemoryIndex.swift */,
 				A1B2C3D40002000100000024 /* DeviceController.swift */,
 				A1B2C3D40002000100000026 /* LocalScriptSandbox.swift */,
@@ -503,6 +506,7 @@ D1000000000000000000000A /* Sources Watch */ = {isa = PBXSourcesBuildPhase; buil
 				A1B2C3D40001000100000020 /* ModelDownloader.swift in Sources */,
 				A1B2C3D40001000100000021 /* NetworkMonitor.swift in Sources */,
 				A1B2C3D40001000100000022 /* LocalVisionEngine.swift in Sources */,
+				5A4C37000000000000000001 /* LAMScreenCapture.swift in Sources */,
 				A1B2C3D40001000100000023 /* SemanticMemoryIndex.swift in Sources */,
 				A1B2C3D40001000100000024 /* DeviceController.swift in Sources */,
 				A1B2C3D40001000100000026 /* LocalScriptSandbox.swift in Sources */,
