@@ -7,6 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		E61206200100000000000001 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = E61206200200000000000001 /* Localizable.strings */; };
+		E61206200100000000000002 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = E61206200200000000000002 /* InfoPlist.strings */; };
+		E61206200100000000000003 /* Watch Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = E61206200200000000000003 /* Watch Localizable.strings */; };
+		E61206200100000000000004 /* Watch InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = E61206200200000000000004 /* Watch InfoPlist.strings */; };
 		C202612020001000000000001 /* BureauOvaleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C202612020002000000000001 /* BureauOvaleView.swift */; };
 		C202612060001000000001501 /* LAMLegacyHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C202612060002000000001501 /* LAMLegacyHomeView.swift */; };
 		A1B2C3D40001000100000001 /* SarahIAApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000001 /* SarahIAApp.swift */; };
@@ -122,6 +126,10 @@ D10000000000000000000009 /* Embed Watch Content */ = {isa = PBXCopyFilesBuildPha
 D1000000000000000000000D /* PBXContainerItemProxy */ = {isa = PBXContainerItemProxy; containerPortal = A1B2C3D40006000100000001 /* Project object */; proxyType = 1; remoteGlobalIDString = D10000000000000000000008; remoteInfo = SarahiaWatch; };
 /* End PBXContainerItemProxy section */
 /* Begin PBXFileReference section */
+		E61206200300000000000001 /* he */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = he; path = he.lproj/Localizable.strings; sourceTree = "<group>"; };
+		E61206200300000000000002 /* he */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = he; path = he.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		E61206200300000000000003 /* he */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = he; path = he.lproj/Localizable.strings; sourceTree = "<group>"; };
+		E61206200300000000000004 /* he */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = he; path = he.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		C202612020002000000000001 /* BureauOvaleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BureauOvaleView.swift; sourceTree = "<group>"; };
 		C202612060002000000001501 /* LAMLegacyHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LAMLegacyHomeView.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000001 /* SarahIAApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SarahIAApp.swift; sourceTree = "<group>"; };
@@ -266,6 +274,8 @@ D10000000000000000000007 /* SarahiaWatch */,
 				A1B2C3D4000200010000000D /* LaunchScreen.storyboard */,
 				D10000000000000000000015 /* PrivacyInfo.xcprivacy */,
 				A1B2C3D4000200010000000A /* Info.plist */,
+				E61206200200000000000001 /* Localizable.strings */,
+				E61206200200000000000002 /* InfoPlist.strings */,
 			);
 			path = SarahIA;
 			sourceTree = "<group>";
@@ -402,7 +412,7 @@ D10000000000000000000005 /* SarahiaWatch.app */,
 			sourceTree = "<group>";
 		};
 
-D10000000000000000000007 /* SarahiaWatch */ = {isa = PBXGroup; children = (D10000000000000000000004 /* SarahiaWatchApp.swift */, D10000000000000000000013 /* Assets.xcassets */, ); path = SarahiaWatch; sourceTree = "<group>"; };
+D10000000000000000000007 /* SarahiaWatch */ = {isa = PBXGroup; children = (D10000000000000000000004 /* SarahiaWatchApp.swift */, D10000000000000000000013 /* Assets.xcassets */, E61206200200000000000003 /* Localizable.strings */, E61206200200000000000004 /* InfoPlist.strings */, ); path = SarahiaWatch; sourceTree = "<group>"; };
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -454,6 +464,7 @@ D10000000000000000000008 /* SarahiaWatch */ = {isa = PBXNativeTarget; buildConfi
 			knownRegions = (
 				en,
 				fr,
+				he,
 				Base,
 			);
 			mainGroup = A1B2C3D40004000100000001;
@@ -473,7 +484,7 @@ D10000000000000000000008 /* SarahiaWatch */,
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
-D1000000000000000000000C /* Resources Watch */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (D10000000000000000000012 /* Watch Assets.xcassets in Resources */, ); runOnlyForDeploymentPostprocessing = 0; };
+D1000000000000000000000C /* Resources Watch */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (D10000000000000000000012 /* Watch Assets.xcassets in Resources */, E61206200100000000000003 /* Watch Localizable.strings in Resources */, E61206200100000000000004 /* Watch InfoPlist.strings in Resources */, ); runOnlyForDeploymentPostprocessing = 0; };
 		A1B2C3D40003000100000003 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -481,10 +492,19 @@ D1000000000000000000000C /* Resources Watch */ = {isa = PBXResourcesBuildPhase; 
 				A1B2C3D4000100010000000B /* Assets.xcassets in Resources */,
 				A1B2C3D4000100010000000D /* LaunchScreen.storyboard in Resources */,
 				D10000000000000000000014 /* PrivacyInfo.xcprivacy in Resources */,
+				E61206200100000000000001 /* Localizable.strings in Resources */,
+				E61206200100000000000002 /* InfoPlist.strings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXVariantGroup section */
+		E61206200200000000000001 /* Localizable.strings */ = {isa = PBXVariantGroup; children = (E61206200300000000000001 /* he */, ); name = Localizable.strings; sourceTree = "<group>"; };
+		E61206200200000000000002 /* InfoPlist.strings */ = {isa = PBXVariantGroup; children = (E61206200300000000000002 /* he */, ); name = InfoPlist.strings; sourceTree = "<group>"; };
+		E61206200200000000000003 /* Localizable.strings */ = {isa = PBXVariantGroup; children = (E61206200300000000000003 /* he */, ); name = Localizable.strings; sourceTree = "<group>"; };
+		E61206200200000000000004 /* InfoPlist.strings */ = {isa = PBXVariantGroup; children = (E61206200300000000000004 /* he */, ); name = InfoPlist.strings; sourceTree = "<group>"; };
+/* End PBXVariantGroup section */
 
 /* Begin PBXSourcesBuildPhase section */
 D1000000000000000000000A /* Sources Watch */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (D10000000000000000000001 /* SarahiaWatchApp.swift in Sources */, ); runOnlyForDeploymentPostprocessing = 0; };

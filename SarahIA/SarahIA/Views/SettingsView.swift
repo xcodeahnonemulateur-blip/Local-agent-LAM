@@ -268,8 +268,8 @@ public struct SettingsView: View {
         destination: Destination,
         icon: String,
         tint: Color,
-        title: String,
-        detail: String
+        title: LocalizedStringKey,
+        detail: LocalizedStringKey
     ) -> some View {
         NavigationLink(destination: destination) {
             HStack(spacing: 13) {
@@ -295,7 +295,7 @@ public struct SettingsView: View {
 
                 Spacer(minLength: 8)
 
-                Image(systemName: "chevron.right")
+                Image(systemName: "chevron.forward")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(Color.white.opacity(0.30))
             }

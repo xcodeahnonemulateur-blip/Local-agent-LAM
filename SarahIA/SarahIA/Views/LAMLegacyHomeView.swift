@@ -98,7 +98,7 @@ struct LAMLegacyHomeView: View {
         }
     }
 
-    private func tabButton(_ title: String, icon: String, tab target: Tab) -> some View {
+    private func tabButton(_ title: LocalizedStringKey, icon: String, tab target: Tab) -> some View {
         Button {
             if target == .chat { chatOpened = true }
             if target == .translate { translationOpened = true }
@@ -171,7 +171,7 @@ private struct LegacyTranslateLiveView: View {
                 if session.isActive { session.stop() }
                 else { session.startPhone(voiceEnabled: false) }
             } label: {
-                Label(session.isActive ? "Stop" : "Démarrer sur l’iPhone",
+                Label(session.isActive ? LocalizedStringKey("Stop") : LocalizedStringKey("Démarrer sur l’iPhone"),
                       systemImage: session.isActive ? "stop.fill" : "mic.fill")
                     .frame(maxWidth: .infinity, minHeight: 32)
             }

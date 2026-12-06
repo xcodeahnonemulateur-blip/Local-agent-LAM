@@ -1,0 +1,4 @@
+# Hebrew localization draft
+App Store Connect metadata is staged in app-store-he-IL.json. Nothing has been submitted. For the product page, use localized screenshots made with a verified device build; do not present the advertisement's simulated application screen as an actual screenshot.
+The app and Watch targets now declare Hebrew resources. iOS chooses Hebrew based on the preferred app/device language, not inferred location or storefront. The same binary retains French.
+First pass covers core Translate Live, the legacy shell, main Settings navigation, several Chat labels, selected Watch audio status labels, and permission prompts. Remaining: exhaustive strings/placeholder/plural audit, agent-generated text and agent studio labels, alerts, accessibility, website builder, onboarding and system-language device checks. Validate on a Hebrew-configured iOS simulator/real device and watchOS before advertising complete Hebrew support.

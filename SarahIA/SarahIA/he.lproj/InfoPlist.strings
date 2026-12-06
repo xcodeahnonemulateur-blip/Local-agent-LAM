@@ -1,0 +1,9 @@
+"NSAlarmKitUsageDescription" = "שרה מגדירה רק שעונים מעוררים שנבדקו ואושרו על ידך.";
+"NSCameraUsageDescription" = "המצלמה משמשת לסריקת קודים ולזיהוי תמונות לפי בקשתך.";
+"NSLocalNetworkUsageDescription" = "Local Agent LLM מחפשת את מחשב Windows ברשת המקומית שלך כדי ליצור חיבור מוצפן.";
+"NSLocationWhenInUseUsageDescription" = "Local Agent LLM משתמשת במיקום שלך להצגת מזג האוויר באזור שלך.";
+"NSMicrophoneUsageDescription" = "המיקרופון משמש לשיחה קולית ולתרגום בזמן אמת לאחר הפעלה.";
+"NSPhotoLibraryAddUsageDescription" = "יש צורך בהרשאה כדי לשמור תמונות וסרטונים שבחרת לייצא.";
+"NSPhotoLibraryUsageDescription" = "ספריית התמונות מאפשרת לבחור תמונה או סרטון לשימוש באפליקציה.";
+"NSScreenCaptureUsageDescription" = "כשבוחרים לשתף את המסך במצב קולי, שרה יכולה לתאר את תוכנו באייפון הזה בלי לשמור או לשלוח תמונות.";
+"NSSpeechRecognitionUsageDescription" = "זיהוי דיבור ממיר את מה שנאמר לטקסט עבור שיחה ותרגום.";

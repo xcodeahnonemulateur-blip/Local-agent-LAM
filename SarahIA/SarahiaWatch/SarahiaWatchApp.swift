@@ -97,7 +97,7 @@ private struct WatchMenuRow: View {
             Image(systemName: icon)
                 .font(.system(size: 22, weight: .medium))
                 .frame(width: 27)
-            Text(title)
+            Text(LocalizedStringKey(title))
                 .font(.system(size: 15, weight: .semibold))
                 .lineLimit(2)
                 .minimumScaleFactor(0.82)
@@ -201,9 +201,9 @@ private struct WatchListeningView: View {
 
     private func languageLabel(_ code: String) -> (flag: String, name: String) {
         switch code {
-        case "fr": return ("🇫🇷", "Français")
-        case "en": return ("🇬🇧", "Anglais")
-        default: return ("🇮🇱", "Hébreu")
+        case "fr": return ("🇫🇷", NSLocalizedString("Français", comment: "Translation language"))
+        case "en": return ("🇬🇧", NSLocalizedString("Anglais", comment: "Translation language"))
+        default: return ("🇮🇱", NSLocalizedString("Hébreu", comment: "Translation language"))
         }
     }
 
@@ -215,7 +215,7 @@ private struct WatchListeningView: View {
                 VStack(spacing: compact ? 4 : 6) {
                     HStack(spacing: 4) {
                         Image(systemName: "globe").foregroundStyle(.cyan)
-                        Text("Translate").foregroundColor(.white) + Text(" Live").foregroundColor(.cyan)
+                        Text("Translate Live").foregroundColor(.white)
                     }
                     .font(.system(size: compact ? 14 : 16, weight: .bold))
                     .lineLimit(1)
@@ -232,7 +232,7 @@ private struct WatchListeningView: View {
                         .padding(.vertical, 3)
                     HStack(spacing: 4) {
                         Image(systemName: "waveform").foregroundStyle(.cyan)
-                        Text(link.translationStatus)
+                        Text(LocalizedStringKey(link.translationStatus))
                             .foregroundStyle(link.isPhoneReceiving ? Color.white : Color.orange)
                         Image(systemName: "waveform").foregroundStyle(.cyan)
                     }
@@ -240,7 +240,7 @@ private struct WatchListeningView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     VStack(spacing: 4) {
-                        Text(link.frenchText.isEmpty ? "La traduction apparaît ici" : link.frenchText)
+                        (link.frenchText.isEmpty ? Text("La traduction apparaît ici") : Text(verbatim: link.frenchText))
                             .font(.system(size: compact ? 12 : 14, weight: .semibold))
                             .environment(\.layoutDirection, link.targetLanguage == "he" ? .rightToLeft : .leftToRight)
                             .foregroundStyle(link.frenchText.isEmpty ? Color.secondary : Color.white)
@@ -322,7 +322,7 @@ private struct WatchListeningView: View {
             ScrollView {
                 VStack(spacing: 8) {
                     Text("Traduction").font(.headline)
-                    Text(link.frenchText.isEmpty ? "Aucune traduction" : link.frenchText)
+                    (link.frenchText.isEmpty ? Text("Aucune traduction") : Text(verbatim: link.frenchText))
                     if !link.recognizedText.isEmpty {
                         Divider()
                         Text(link.recognizedText).foregroundStyle(.cyan)

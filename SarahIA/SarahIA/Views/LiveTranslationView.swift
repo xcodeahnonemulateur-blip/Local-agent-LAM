@@ -38,12 +38,12 @@ public struct LiveTranslationView: View {
             VStack(spacing: 0) {
                 header.frame(height: landscape ? 42 : 58)
                 VStack(spacing: 0) {
-                    panel(label: "\(pair.targetFlag)  \(pair.targetName.uppercased())", content: translatedText,
+                    panel(label: "\(pair.targetFlag)  \(NSLocalizedString(pair.targetName, comment: "Translation target").uppercased())", content: translatedText,
                           placeholder: "La traduction s'affichera ici",
                           color: Color(red: 0.008, green: 0.02, blue: 0.075),
                           direction: direction(for: pair.targetLanguage))
                     Rectangle().fill(Color.cyan).frame(height: 1)
-                    panel(label: "\(pair.sourceFlag)  \(pair.sourceName.uppercased())", content: originalText,
+                    panel(label: "\(pair.sourceFlag)  \(NSLocalizedString(pair.sourceName, comment: "Translation source").uppercased())", content: originalText,
                           placeholder: pair.sourceLanguage == "he" ? "הטקסט יופיע כאן" : "Le texte entendu s’affichera ici",
                           color: Color(red: 0.015, green: 0.21, blue: 0.63),
                           direction: direction(for: pair.sourceLanguage))
@@ -80,7 +80,7 @@ public struct LiveTranslationView: View {
                 session.stop()
                 dismiss()
             } label: {
-                Image(systemName: "chevron.left")
+                Image(systemName: "chevron.backward")
                     .frame(width: 32, height: 32)
                     .background(Circle().fill(Color.white.opacity(0.12)))
             }
@@ -88,7 +88,7 @@ public struct LiveTranslationView: View {
                 .font(.title2.weight(.bold))
                 .foregroundStyle(LinearGradient(colors: [.blue, .purple],
                                                 startPoint: .leading, endPoint: .trailing))
-            Text("Sarahia").font(.headline).lineLimit(1)
+            Text(verbatim: "Local Agent LLM").font(.headline).lineLimit(1)
             Spacer(minLength: 4)
             HStack(spacing: 5) {
                 Circle().fill(.red).frame(width: 8, height: 8)
@@ -118,7 +118,7 @@ public struct LiveTranslationView: View {
             ScrollViewReader { reader in
                 ScrollView(showsIndicators: false) {
                     VStack {
-                        Text(content.isEmpty ? placeholder : content)
+                        (content.isEmpty ? Text(LocalizedStringKey(placeholder)) : Text(verbatim: content))
                             .font(.system(size: 34, weight: .bold))
                             .foregroundStyle(content.isEmpty ? .white.opacity(0.45) : .white)
                             .multilineTextAlignment(.center)
@@ -346,7 +346,7 @@ private struct LiveTranslationSettingsView: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title).font(.body.weight(.medium))
-                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                    Text(LocalizedStringKey(detail)).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 4)
                 if activeDevice == device {
@@ -391,7 +391,7 @@ private struct LiveTranslationSettingsView: View {
         }
     }
 
-    private func languagePicker(_ title: String, isSource: Bool) -> some View {
+    private func languagePicker(_ title: LocalizedStringKey, isSource: Bool) -> some View {
         Picker(title, selection: Binding(
             get: { isSource ? pair.sourceLanguage : pair.targetLanguage },
             set: { code in
@@ -406,7 +406,7 @@ private struct LiveTranslationSettingsView: View {
                 if next != pair { session.setLanguages(next) }
             })) {
             ForEach(languages, id: \.self) { code in
-                Text("\(LiveLanguagePair.flag(for: code))  \(LiveLanguagePair.name(for: code))").tag(code)
+                Text("\(LiveLanguagePair.flag(for: code))  \(NSLocalizedString(LiveLanguagePair.name(for: code), comment: "Translation language"))").tag(code)
             }
         }
     }
