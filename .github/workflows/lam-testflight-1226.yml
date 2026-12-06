@@ -147,6 +147,7 @@ jobs:
           python3 -m json.tool "$WORK/QwenModels/ios-device-packs-v2.json" >/dev/null
           curl -fL --retry 3 'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/LICENSE' -o "$WORK/QwenModels/LICENSE-1.5B"
           cp "$WORK/whisper.cpp/LICENSE" "$WORK/WhisperModels/whisper.cpp-MIT.txt"
+          bash .github/scripts/stage_whisper_turbo.sh "$WORK/WhisperModels"
           curl -fL --retry 3 'https://raw.githubusercontent.com/ggml-org/llama.cpp/v0.4.1/LICENSE' -o "$WORK/WhisperModels/llama.cpp-MIT.txt"
           curl -fL --retry 3 'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/LICENSE' -o "$WORK/QwenModels/LICENSE"
 
@@ -236,6 +237,7 @@ jobs:
           cp "$WORK/QwenModels/LICENSE" "$APP/Qwen-Apache-2.0-LICENSE.txt"
           cp "$WORK/QwenModels/LICENSE-1.5B" "$APP/Qwen2.5-1.5B-LICENSE.txt"
           cp "$WORK/WhisperModels/ggml-base.bin" "$APP/WhisperModels/ggml-base.bin"
+          cp "$WORK/WhisperModels/ggml-large-v3-turbo-q5_0.bin" "$APP/WhisperModels/"
           mkdir -p "$APP/SarahEngine"
           cp "$WORK/QwenModels/ios-device-packs-v2.json" "$APP/SarahEngine/"
           printf '%s  %s\n' '422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898' "$APP/WhisperModels/ggml-base.bin" | shasum -a 256 -c -
@@ -307,6 +309,7 @@ jobs:
           grep -Fq '/WhisperModels/ggml-base.bin' "$GITHUB_WORKSPACE/ipa-entries.txt"
           grep -Fq '/WhisperModels/OpenAI-Whisper-MIT.txt' "$GITHUB_WORKSPACE/ipa-entries.txt"
           grep -Fq '/WhisperModels/whisper.cpp-MIT.txt' "$GITHUB_WORKSPACE/ipa-entries.txt"
+          grep -Fq '/WhisperModels/ggml-large-v3-turbo-q5_0.bin' "$GITHUB_WORKSPACE/ipa-entries.txt"
           grep -Fq '/SarahEngine/ios-device-packs-v2.json' "$GITHUB_WORKSPACE/ipa-entries.txt"
           if grep -Eiq '\.(gguf|safetensors)$' "$GITHUB_WORKSPACE/ipa-entries.txt"; then echo "Poids de conversation inattendus"; exit 1; fi
           ls -lh "$GITHUB_WORKSPACE/dist/LocalAgentLLM-TestFlight.ipa"

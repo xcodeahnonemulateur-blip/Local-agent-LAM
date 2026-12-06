@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 import AVFoundation
 import QuartzCore
 import Speech
@@ -270,6 +271,7 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
     // MARK: - Choix du moteur de reconnaissance
 
     private func chooseRecognitionMode() -> RecognitionMode {
+        if LiveWhisperTranscriber.isAvailable && LiveWhisperTranscriber.turboEligible { return .whisper }
         if LiveWhisperTranscriber.isAvailable &&
            ProcessInfo.processInfo.systemUptime < preferWhisperUntil { return .whisper }
         let appleAuthorized = SFSpeechRecognizer.authorizationStatus() == .authorized
@@ -945,6 +947,8 @@ final class LiveWhisperTranscriber {
     private var contextUsesGPU = false
     /// Vrai si le GPU a refusé de charger le modèle : inutile de réessayer.
     private var gpuUnavailable = false
+    private var contextUsesTurbo = false
+    private var turboUnavailable = false
 
     // iOS refuse le GPU quand l'écran est éteint : on recharge alors Whisper sur le processeur,
     // puis de nouveau sur le GPU quand l'app revient au premier plan.
@@ -961,6 +965,26 @@ final class LiveWhisperTranscriber {
         backgroundLock.lock()
         defer { backgroundLock.unlock() }
         return appInBackground
+    }
+
+    // Turbo is a speech model, not the translation engine. Avoid using it as a
+    // CPU fallback or next to a memory-constrained foreground app.
+    private static var turboURL: URL? {
+        Bundle.main.url(forResource: "ggml-large-v3-turbo-q5_0", withExtension: "bin", subdirectory: "WhisperModels")
+    }
+
+    static var turboEligible: Bool {
+        #if canImport(whisper) && !targetEnvironment(simulator)
+        guard #available(iOS 16.2, *), !isAppInBackground, turboURL != nil else { return false }
+        let info = ProcessInfo.processInfo
+        guard info.physicalMemory >= 3_600_000_000, !info.isLowPowerModeEnabled,
+              info.thermalState == .nominal || info.thermalState == .fair else { return false }
+        // This is headroom under the process memory limit, not the device RAM.
+        // Leave Turbo disabled if the system cannot provide a reliable reading.
+        return os_proc_available_memory() >= 1_800_000_000
+        #else
+        return false
+        #endif
     }
 
     private static var modelCandidates: [URL] {
@@ -996,6 +1020,8 @@ final class LiveWhisperTranscriber {
             }
             #endif
             self?.context = nil
+            self?.contextUsesTurbo = false
+            self?.turboUnavailable = false
         }
     }
 
@@ -1036,7 +1062,11 @@ final class LiveWhisperTranscriber {
             #else
             // Écran éteint avec un modèle GPU → recharger sur processeur.
             // Retour au premier plan avec un modèle processeur → recharger sur GPU (plus rapide).
+            let thermal = ProcessInfo.processInfo.thermalState
+            let turboTooHotOrLowPower = contextUsesTurbo &&
+                (thermal == .serious || thermal == .critical || ProcessInfo.processInfo.isLowPowerModeEnabled)
             let mustSwitch = (background && contextUsesGPU) || (!background && !contextUsesGPU && !gpuUnavailable)
+                || turboTooHotOrLowPower
             if !mustSwitch { return true }
             whisper_free(loaded)
             context = nil
@@ -1049,6 +1079,19 @@ final class LiveWhisperTranscriber {
             return whisper_init_from_file_with_params(url.path, params)
         }
 
+        #if !targetEnvironment(simulator)
+        if !gpuUnavailable, !turboUnavailable, Self.turboEligible, let url = Self.turboURL {
+            if let gpu = load(url, useGPU: true, flashAttention: true)
+                    ?? load(url, useGPU: true, flashAttention: false) {
+                context = gpu
+                contextUsesGPU = true
+                contextUsesTurbo = true
+                return true
+            }
+            turboUnavailable = true
+        }
+        #endif
+        contextUsesTurbo = false
         for url in Self.modelCandidates {
             #if targetEnvironment(simulator)
             if let cpu = load(url, useGPU: false, flashAttention: false) {
@@ -1077,7 +1120,7 @@ final class LiveWhisperTranscriber {
         #endif
     }
 
-    private func runInference(_ audio: [Float], language: String?) -> String? {
+    private func runInference(_ audio: [Float], language: String?, retryWithBase: Bool = true) -> String? {
         #if canImport(whisper)
         guard loadIfNeeded(), let context = context else { return nil }
 
@@ -1102,7 +1145,18 @@ final class LiveWhisperTranscriber {
                 whisper_full(context, params, pointer.baseAddress, Int32(audio.count))
             }
         }
-        guard result == 0 else { return nil }
+        guard result == 0 else {
+            if retryWithBase && contextUsesTurbo {
+                // A failed Turbo inference shouldn't drop the phrase. Release
+                // it before loading the base model; do not retry an empty result.
+                whisper_free(context)
+                self.context = nil
+                self.contextUsesTurbo = false
+                self.turboUnavailable = true
+                return runInference(audio, language: language, retryWithBase: false)
+            }
+            return nil
+        }
 
         var pieces: [String] = []
         let count = whisper_full_n_segments(context)
