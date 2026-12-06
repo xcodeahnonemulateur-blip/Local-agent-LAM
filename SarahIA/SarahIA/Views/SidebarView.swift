@@ -16,7 +16,11 @@ public struct SidebarView: View {
     }
 
     @State private var catalog: Catalog?
-    @State private var opensWebsiteAfterCatalog = false
+    private enum SkillDestination {
+        case translateLive, websiteStudio
+    }
+
+    @State private var pendingSkill: SkillDestination?
     @State private var isSearching = false
     @State private var isShowingArchives = false
     @State private var conversationPendingDeletion: Conversation?
@@ -86,17 +90,17 @@ public struct SidebarView: View {
         }
         .preferredColorScheme(.dark)
         .accessibilityIdentifier("sarah.sidebar")
-        .sheet(item: $catalog, onDismiss: openWebsiteIfRequested) { selected in
+        .sheet(item: $catalog, onDismiss: openPendingSkill) { selected in
             NavigationView {
                 Group {
                     switch selected {
                     case .connections:
                         ConnectionsSettingsView()
                     case .skills:
-                        SkillsSettingsView {
-                            opensWebsiteAfterCatalog = true
-                            catalog = nil
-                        }
+                        SkillsSettingsView(
+                            openTranslateLive: { requestSkill(.translateLive) },
+                            openWebsiteStudio: { requestSkill(.websiteStudio) }
+                        )
                     }
                 }
                 .toolbar {
@@ -127,11 +131,22 @@ public struct SidebarView: View {
         }
     }
 
-    private func openWebsiteIfRequested() {
-        guard opensWebsiteAfterCatalog else { return }
-        opensWebsiteAfterCatalog = false
+    private func requestSkill(_ destination: SkillDestination) {
+        HapticService.shared.buttonTap()
+        pendingSkill = destination
+        catalog = nil
+    }
+
+    private func openPendingSkill() {
+        guard let destination = pendingSkill else { return }
+        pendingSkill = nil
         viewModel.closeDrawer()
-        viewModel.isShowingWebsiteBuilder = true
+        switch destination {
+        case .translateLive:
+            NotificationCenter.default.post(name: .sarahPresentLiveTranslation, object: nil)
+        case .websiteStudio:
+            viewModel.isShowingWebsiteBuilder = true
+        }
     }
 
     private func catalogLinks(horizontal: CGFloat) -> some View {

@@ -79,7 +79,7 @@ public struct SettingsView: View {
                             settingsDivider
 
                             settingsLink(
-                                destination: SkillsSettingsView(openWebsiteStudio: openWebsiteStudio),
+                                destination: SkillsSettingsView(openTranslateLive: openTranslateLive, openWebsiteStudio: openWebsiteStudio),
                                 icon: "sparkles.rectangle.stack",
                                 tint: .purple,
                                 title: "Skills",
@@ -296,6 +296,12 @@ public struct SettingsView: View {
             vadSensitivity: Float(vadSensitivity)
         )
         presentationMode.wrappedValue.dismiss()
+    }
+
+    private func openTranslateLive() {
+        HapticService.shared.buttonTap()
+        presentationMode.wrappedValue.dismiss()
+        NotificationCenter.default.post(name: .sarahPresentLiveTranslation, object: nil)
     }
 
     private func openWebsiteStudio() {
@@ -1015,11 +1021,12 @@ struct ConnectionsSettingsView: View {
 
 @available(iOS 15.0, *)
 struct SkillsSettingsView: View {
+    let openTranslateLive: () -> Void
     let openWebsiteStudio: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var showsLiveTranslation = false
 
-    init(openWebsiteStudio: @escaping () -> Void) {
+    init(openTranslateLive: @escaping () -> Void, openWebsiteStudio: @escaping () -> Void) {
+        self.openTranslateLive = openTranslateLive
         self.openWebsiteStudio = openWebsiteStudio
     }
 
@@ -1034,9 +1041,7 @@ struct SkillsSettingsView: View {
         ) {
             LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
                 if #available(iOS 16.2, *) {
-                    Button {
-                        showsLiveTranslation = true
-                    } label: {
+                    Button(action: openTranslateLive) {
                         SettingsCapabilityTile(title: "Translate Live", detail: "Traduction vocale en direct",
                                                icon: "waveform", tint: .cyan, actionable: true)
                     }
@@ -1055,11 +1060,6 @@ struct SkillsSettingsView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("lam.skills.localCreation")
-            }
-        }
-        .fullScreenCover(isPresented: $showsLiveTranslation) {
-            if #available(iOS 16.2, *) {
-                LiveTranslationView()
             }
         }
     }
