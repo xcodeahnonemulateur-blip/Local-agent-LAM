@@ -192,9 +192,13 @@ private final class MotionSpeechWriter: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         guard waiter != nil else { return }
-        guard let data = audio as? AVAudioPCMBuffer else { return finish(.failure(MotionError.audioFailed)) }
+        guard let data = audio as? AVAudioPCMBuffer else {
+            finish(error: MotionError.audioFailed)
+            return
+        }
         guard data.frameLength > 0 else {
-            return finish(frames > 0 ? .success(()) : .failure(MotionError.audioFailed))
+            finish(error: frames > 0 ? nil : MotionError.audioFailed)
+            return
         }
         do {
             if file == nil {
@@ -203,20 +207,20 @@ private final class MotionSpeechWriter: @unchecked Sendable {
             }
             try file?.write(from: data)
             frames += Int(data.frameLength)
-        } catch { finish(.failure(error)) }
+        } catch { finish(error: error) }
     }
 
     func timeout() {
         lock.lock()
         defer { lock.unlock() }
-        finish(.failure(MotionError.voiceTimeout))
+        finish(error: MotionError.voiceTimeout)
     }
 
-    private func finish(_ result: Result<Void, Error>) {
+    private func finish(error: Error?) {
         guard let waiter else { return }
         self.waiter = nil
         file = nil // Flush CAF prior to reading it.
-        waiter.resume(with: result)
+        if let error { waiter.resume(throwing: error) } else { waiter.resume() }
     }
 }
 
