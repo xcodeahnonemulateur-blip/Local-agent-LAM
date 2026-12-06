@@ -32,7 +32,7 @@ jobs:
           test "$(uname -m)" = arm64
           xcodebuild -version | grep -Eq '^Xcode 27([. ]|$)'
 
-      - name: Vérifier les commandes, les gestes et la reprise Watch
+      - name: Vérifier les voix natives, les commandes, les gestes et la reprise Watch
         run: |
           set -euo pipefail
           test "$(plutil -extract MinimumOSVersion raw SarahIA/SarahIA/Info.plist)" = "$LAM_IOS_FRAMEWORK_MIN"

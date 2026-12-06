@@ -277,22 +277,16 @@ public final class AgentVoiceManager: NSObject, AVSpeechSynthesizerDelegate {
         utterance.voice = getSiriVoice(for: agent)
         switch agent {
         case .sarah:
-            utterance.pitchMultiplier = 1.05
             utterance.rate = 0.51
         case .nathan:
-            utterance.pitchMultiplier = 0.95
             utterance.rate = 0.53
         case .esther:
-            utterance.pitchMultiplier = 1.12
             utterance.rate = 0.49
         case .tom:
-            utterance.pitchMultiplier = 0.84
             utterance.rate = 0.46
         case .yohan:
-            utterance.pitchMultiplier = 0.91
             utterance.rate = 0.50
         case .ethel:
-            utterance.pitchMultiplier = 1.18
             utterance.rate = 0.48
         }
         return utterance
