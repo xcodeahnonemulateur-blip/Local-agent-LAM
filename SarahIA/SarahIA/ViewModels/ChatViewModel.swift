@@ -247,6 +247,8 @@ public final class ChatViewModel: ObservableObject {
         didSet {
             if oldValue != currentConversationId {
                 bureauWebsiteRequest = nil
+                websiteBuildRequest = nil
+                isShowingWebsiteBuilder = false
                 bureauAgentCall = nil
             }
         }
@@ -298,6 +300,11 @@ public final class ChatViewModel: ObservableObject {
         let text: String
     }
     @Published var bureauWebsiteRequest: BureauWebsiteRequest?
+    struct WebsiteBuildRequest {
+        let instruction: String
+        let isRefinement: Bool
+    }
+    @Published private(set) var websiteBuildRequest: WebsiteBuildRequest?
 
     struct BureauAgentCall {
         enum Stage: Equatable {
@@ -364,6 +371,10 @@ public final class ChatViewModel: ObservableObject {
         guard bureauWebsiteRequest?.messageID == id else { return }
         isShowingWebsiteBuilder = true
         bureauWebsiteRequest = nil
+    }
+    func cancelWebsiteBrief() {
+        isShowingWebsiteBuilder = false
+        websiteBuildRequest = nil
     }
     @Published public var isShowingWebsiteBuilder: Bool = false
     @Published public var websiteVoiceCommand: String = ""
@@ -1369,8 +1380,10 @@ public final class ChatViewModel: ObservableObject {
         if opensWebsite {
             bureauAgentCall = nil
             isShowingBureau = true
+            let isRefinement = WebsiteBrief.isRefinementRequest(text)
+                && VAICodeEngine.shared.currentWebProjectHTML() != nil
+            websiteBuildRequest = WebsiteBuildRequest(instruction: text, isRefinement: isRefinement)
             bureauWebsiteRequest = BureauWebsiteRequest(messageID: userMessage.id, text: text)
-            let isRefinement = WebsiteBrief.isRefinementRequest(text) && websiteDraft != nil
             withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
                 activeAgent = .esther
             }
@@ -1603,21 +1616,16 @@ public final class ChatViewModel: ObservableObject {
     /// Génère le site uniquement avec le véritable pipeline de modèles de code.
     /// L'ancien faux chemin « modèle local téléchargé -> réponse déterministe » est supprimé.
     public func completeWebsiteBrief(_ brief: WebsiteBrief) {
-        let isRefinement = websiteDraft != nil && vaiCurrentCode != nil
+        let request = websiteBuildRequest
+        let isRefinement = request?.isRefinement == true
         activeAgent = .esther
-        websiteDraft = brief
-        isShowingWebsiteBuilder = false
+        cancelWebsiteBrief()
         isTyping = true
         voiceStatus = .processing
 
-        if !isRefinement {
-            vaiCurrentCode = nil
-            VAICodeEngine.shared.resetCurrentWebProject()
-        }
-
         let generationID = UUID()
         websiteGenerationID = generationID
-        let prompt = realWebsitePrompt(for: brief, isRefinement: isRefinement)
+        let prompt = realWebsitePrompt(for: brief, instruction: request?.instruction, isRefinement: isRefinement)
 
         appendMessage(Message(
             content: "💻 **Raphaël · génération réelle en cours**\n\nJe transmets ton brief au moteur de code. Aucun dashboard, aucune page type et aucun asset de secours ne seront utilisés.",
@@ -1628,7 +1636,7 @@ public final class ChatViewModel: ObservableObject {
             speakWebsiteGuide("J'ai tout le brief. Je lance le vrai moteur de code. Tu peux continuer à me parler et m'interrompre.")
         }
 
-        VAICodeEngine.shared.buildAndTestWebsite(prompt: prompt) { [weak self] result in
+        VAICodeEngine.shared.buildAndTestWebsite(prompt: prompt, refinesExisting: isRefinement) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self = self, self.websiteGenerationID == generationID else { return }
                 self.isTyping = false
@@ -1638,7 +1646,6 @@ public final class ChatViewModel: ObservableObject {
                 case .success(let build):
                     self.vaiCurrentCode = build.html
                     self.websiteDraft = brief
-                    _ = VAICodeEngine.shared.saveFile(filename: "index.html", content: build.html)
 
                     let audit = build.browserAudit?.details ?? "WebKit validé"
                     let passedChecks = build.staticAudit.passedChecks.joined(separator: " · ")
@@ -1646,8 +1653,11 @@ public final class ChatViewModel: ObservableObject {
                         ? "aucun avertissement"
                         : build.staticAudit.warnings.joined(separator: " · ")
                     let runtime = build.usedRemoteModels ? "moteur de code configuré" : "moteur IA local"
+                    let pipelineDescription = build.usedRemoteModels
+                        ? "Pipeline : architecture → code → relecture qualité → WebKit"
+                        : "Pipeline : code IA local → relecture qualité → WebKit"
                     self.appendMessage(Message(
-                        content: "💻 **Raphaël · site généré et contrôlé**\n\n**\(brief.name)** est prêt. Pipeline : architecture → code → relecture qualité → WebKit → réparations automatiques si nécessaire.\n\nMoteur : \(runtime)\nContrôle navigateur : \(audit)\nContrôles statiques : \(passedChecks)\nAvertissements : \(warnings)\nRévision : #\(build.revision)\n\n🧩 Ouvrir le Studio",
+                        content: "💻 **Raphaël · site généré et contrôlé**\n\n**\(brief.name)** est prêt. \(pipelineDescription) → réparations automatiques si nécessaire.\n\nMoteur : \(runtime)\nContrôle navigateur : \(audit)\nContrôles statiques : \(passedChecks)\nAvertissements : \(warnings)\nRévision : #\(build.revision)\n\n🧩 Ouvrir le Studio",
                         isFromUser: false
                     ))
 
@@ -1674,7 +1684,7 @@ public final class ChatViewModel: ObservableObject {
         }
     }
 
-    private func realWebsitePrompt(for brief: WebsiteBrief, isRefinement: Bool) -> String {
+    private func realWebsitePrompt(for brief: WebsiteBrief, instruction: String?, isRefinement: Bool) -> String {
         let sectionList = brief.sections.joined(separator: ", ")
         let operation = isRefinement
             ? "MODIFICATION : repars du projet existant, conserve les fonctions valides et applique ce nouveau brief sans régression."
@@ -1706,6 +1716,10 @@ public final class ChatViewModel: ObservableObject {
 
         return """
         \(operation)
+
+        DEMANDE ORIGINALE DE L'UTILISATEUR
+        \(instruction ?? "Utilise les choix saisis dans le brief ci-dessous.")
+        Garde les détails de cette demande, complétés par les choix confirmés dans le brief.
 
         BRIEF PRODUIT
         Type : \(brief.category)

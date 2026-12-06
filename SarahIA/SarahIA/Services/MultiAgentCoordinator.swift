@@ -832,7 +832,7 @@ private func processWithYohan(text: String, completion: @escaping (AgentResponse
         }
         // 7. Projet web agentique : uniquement le vrai moteur de code.
         else {
-            VAICodeEngine.shared.buildAndTestWebsite(prompt: prompt) { result in
+            VAICodeEngine.shared.buildAndTestWebsite(prompt: prompt, refinesExisting: WebsiteBrief.isRefinementRequest(prompt)) { result in
                 switch result {
                 case .failure(let error):
                     completion(AgentResponse(

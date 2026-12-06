@@ -598,7 +598,8 @@ public struct WebsiteBrief {
         let creationWords = [
             "site internet", "site web", "site e-commerce", "site ecommerce",
             "cree-moi un site", "cree un site", "genere un site", "creer un site", "creation de site",
-            "fabrique un site", "faire un site", "lance un site"
+            "fabrique un site", "faire un site", "lance un site", "fais-moi un site", "fais un site",
+            "nouveau site", "autre site"
         ]
         return creationWords.contains { normalized.contains($0) } || isRefinementRequest(text)
     }
@@ -608,9 +609,12 @@ public struct WebsiteBrief {
             options: [.diacriticInsensitive, .caseInsensitive],
             locale: .current
         )
+        let newProject = ["nouveau site", "autre site", "nouveau projet", "en partant de zero"]
+        if newProject.contains(where: { normalized.contains($0) }) { return false }
         let words = [
-            "ameliore le site", "ameliorer le site", "modifie le site",
-            "modifier le site", "refais le site", "maquette"
+            "ameliore le site", "ameliore ce site", "ameliorer le site", "modifie le site",
+            "modifie ce site", "modifier le site", "refais le site", "maquette",
+            "ajoute au site", "mets a jour le site", "mets a jour ce site"
         ]
         return words.contains { normalized.contains($0) }
     }
@@ -798,7 +802,7 @@ private struct WebsiteBuilderFlowView: View {
     init(viewModel: ChatViewModel, inVision: Bool) {
         self.viewModel = viewModel
         self.inVision = inVision
-        let draft = viewModel.websiteDraft
+        let draft = viewModel.websiteBuildRequest?.isRefinement == true ? viewModel.websiteDraft : nil
         _category = State(initialValue: draft?.category ?? "")
         _name = State(initialValue: draft?.name ?? "")
         _purpose = State(initialValue: draft?.purpose ?? "")
@@ -854,7 +858,7 @@ private struct WebsiteBuilderFlowView: View {
     private func closeBrief() {
         voiceGuideGeneration = UUID()
         if viewModel.isContinuousConversationActive { viewModel.cancelWebsiteGuideSpeech() }
-        viewModel.isShowingWebsiteBuilder = false
+        viewModel.cancelWebsiteBrief()
     }
 
     private var header: some View {
