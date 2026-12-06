@@ -271,7 +271,7 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
     // MARK: - Choix du moteur de reconnaissance
 
     private func chooseRecognitionMode() -> RecognitionMode {
-        if LiveWhisperTranscriber.isAvailable && LiveWhisperTranscriber.turboEligible { return .whisper }
+        if LiveWhisperTranscriber.isAvailable && LiveWhisperTranscriber.hasEligibleEnhancedModel { return .whisper }
         if LiveWhisperTranscriber.isAvailable &&
            ProcessInfo.processInfo.systemUptime < preferWhisperUntil { return .whisper }
         let appleAuthorized = SFSpeechRecognizer.authorizationStatus() == .authorized
@@ -947,8 +947,8 @@ final class LiveWhisperTranscriber {
     private var contextUsesGPU = false
     /// Vrai si le GPU a refusé de charger le modèle : inutile de réessayer.
     private var gpuUnavailable = false
-    private var contextUsesTurbo = false
-    private var turboUnavailable = false
+    private var contextTier: WeightTier = .base
+    private var failedEnhancedTiers: Set<WeightTier> = []
 
     // iOS refuse le GPU quand l'écran est éteint : on recharge alors Whisper sur le processeur,
     // puis de nouveau sur le GPU quand l'app revient au premier plan.
@@ -967,38 +967,76 @@ final class LiveWhisperTranscriber {
         return appInBackground
     }
 
-    // Turbo is a speech model, not the translation engine. Avoid using it as a
-    // CPU fallback or next to a memory-constrained foreground app.
-    private static var turboURL: URL? {
-        Bundle.main.url(forResource: "ggml-large-v3-turbo-q5_0", withExtension: "bin", subdirectory: "WhisperModels")
+    private enum WeightTier: String {
+        case base = "ggml-base"
+        case small = "ggml-small-q5_1"
+        case turbo = "ggml-large-v3-turbo-q5_0"
+
+        var bundledURL: URL? {
+            Bundle.main.url(forResource: rawValue, withExtension: "bin", subdirectory: "WhisperModels")
+        }
     }
 
-    static var turboEligible: Bool {
+    private static let hardwareModel: String = {
+        var length = 0
+        guard sysctlbyname("hw.machine", nil, &length, nil, 0) == 0, (2...256).contains(length) else { return "" }
+        var name = [CChar](repeating: 0, count: length)
+        guard sysctlbyname("hw.machine", &name, &length, nil, 0) == 0 else { return "" }
+        return String(cString: name)
+    }()
+
+    // Identifier families are not marketing numbers (iPhone15,4 is an iPhone 15).
+    private static func deviceTier(for identifier: String) -> WeightTier {
+        if identifier == "iPhone10,3" || identifier == "iPhone10,6" { return .small }  // iPhone X
+        let parts = identifier.split(separator: ",")
+        guard parts.count == 2, parts[0].hasPrefix("iPhone"),
+              let family = Int(parts[0].dropFirst("iPhone".count)),
+              let variant = Int(parts[1]), variant > 0 else { return .base }
+        switch family {
+        case 11...15: return .small  // XS/XR through 15/15 Plus; includes 14 Pro
+        case 16: return (variant == 1 || variant == 2) ? .turbo : .small  // 15 Pro / Pro Max
+        case 17...19: return .turbo  // iPhone 16 through 18 Pro Max
+        default: return .base
+        }
+    }
+
+    private static var eligibleEnhancedTiers: [WeightTier] {
         #if canImport(whisper) && !targetEnvironment(simulator)
-        guard #available(iOS 16.2, *), !isAppInBackground, turboURL != nil else { return false }
+        guard #available(iOS 16.2, *), !isAppInBackground else { return [] }
         let info = ProcessInfo.processInfo
-        guard info.physicalMemory >= 3_600_000_000, !info.isLowPowerModeEnabled,
-              info.thermalState == .nominal || info.thermalState == .fair else { return false }
-        // This is headroom under the process memory limit, not the device RAM.
-        // Leave Turbo disabled if the system cannot provide a reliable reading.
-        return os_proc_available_memory() >= 1_800_000_000
+        guard !info.isLowPowerModeEnabled,
+              info.thermalState == .nominal || info.thermalState == .fair else { return [] }
+        // Headroom under the process memory limit, not the advertised device RAM.
+        // Floors are conservative until tested on the corresponding devices.
+        let memory = os_proc_available_memory()
+        switch deviceTier(for: hardwareModel) {
+        case .turbo:
+            if memory >= 1_800_000_000 { return [.turbo, .small] }
+            fallthrough
+        case .small: return memory >= 850_000_000 ? [.small] : []
+        case .base: return []
+        }
         #else
-        return false
+        return []
         #endif
     }
 
+    static var hasEligibleEnhancedModel: Bool {
+        eligibleEnhancedTiers.contains { $0.bundledURL != nil }
+    }
+
     private static var modelCandidates: [URL] {
-        // The shipping model is verified and multilingual. A stale or incompatible
-        // optional Engine pack must not shadow it on an otherwise healthy install.
-        let bundled = Bundle.main.url(forResource: "ggml-base", withExtension: "bin", subdirectory: "WhisperModels")
-        let installed = SarahEnginePackInstaller.speechURL
+        // Old local installs without the embedded base retain their previous
+        // emergency fallback. Production archives always include the pinned base.
+        let bundled = WeightTier.base.bundledURL
+        let installed = bundled == nil ? SarahEnginePackInstaller.speechURL : nil
         return [bundled, installed].compactMap { $0 }
     }
 
     /// Vrai si Whisper et son modèle sont présents dans l'app.
     static var isAvailable: Bool {
         #if canImport(whisper)
-        return !modelCandidates.isEmpty
+        return !modelCandidates.isEmpty || hasEligibleEnhancedModel
         #else
         return false
         #endif
@@ -1020,8 +1058,8 @@ final class LiveWhisperTranscriber {
             }
             #endif
             self?.context = nil
-            self?.contextUsesTurbo = false
-            self?.turboUnavailable = false
+            self?.contextTier = .base
+            self?.failedEnhancedTiers.removeAll()
         }
     }
 
@@ -1063,10 +1101,10 @@ final class LiveWhisperTranscriber {
             // Écran éteint avec un modèle GPU → recharger sur processeur.
             // Retour au premier plan avec un modèle processeur → recharger sur GPU (plus rapide).
             let thermal = ProcessInfo.processInfo.thermalState
-            let turboTooHotOrLowPower = contextUsesTurbo &&
+            let enhancedTooHotOrLowPower = contextTier != .base &&
                 (thermal == .serious || thermal == .critical || ProcessInfo.processInfo.isLowPowerModeEnabled)
             let mustSwitch = (background && contextUsesGPU) || (!background && !contextUsesGPU && !gpuUnavailable)
-                || turboTooHotOrLowPower
+                || enhancedTooHotOrLowPower
             if !mustSwitch { return true }
             whisper_free(loaded)
             context = nil
@@ -1080,18 +1118,21 @@ final class LiveWhisperTranscriber {
         }
 
         #if !targetEnvironment(simulator)
-        if !gpuUnavailable, !turboUnavailable, Self.turboEligible, let url = Self.turboURL {
-            if let gpu = load(url, useGPU: true, flashAttention: true)
-                    ?? load(url, useGPU: true, flashAttention: false) {
-                context = gpu
-                contextUsesGPU = true
-                contextUsesTurbo = true
-                return true
+        if !gpuUnavailable {
+            for tier in Self.eligibleEnhancedTiers where !failedEnhancedTiers.contains(tier) {
+                guard let url = tier.bundledURL else { continue }
+                if let gpu = load(url, useGPU: true, flashAttention: true)
+                        ?? load(url, useGPU: true, flashAttention: false) {
+                    context = gpu
+                    contextUsesGPU = true
+                    contextTier = tier
+                    return true
+                }
+                failedEnhancedTiers.insert(tier)
             }
-            turboUnavailable = true
         }
         #endif
-        contextUsesTurbo = false
+        contextTier = .base
         for url in Self.modelCandidates {
             #if targetEnvironment(simulator)
             if let cpu = load(url, useGPU: false, flashAttention: false) {
@@ -1120,7 +1161,7 @@ final class LiveWhisperTranscriber {
         #endif
     }
 
-    private func runInference(_ audio: [Float], language: String?, retryWithBase: Bool = true) -> String? {
+    private func runInference(_ audio: [Float], language: String?) -> String? {
         #if canImport(whisper)
         guard loadIfNeeded(), let context = context else { return nil }
 
@@ -1146,14 +1187,14 @@ final class LiveWhisperTranscriber {
             }
         }
         guard result == 0 else {
-            if retryWithBase && contextUsesTurbo {
-                // A failed Turbo inference shouldn't drop the phrase. Release
-                // it before loading the base model; do not retry an empty result.
+            if contextTier != .base {
+                // Try the same phrase on the next lighter model. Each failed
+                // tier is excluded for this session, so only two retries are possible.
+                failedEnhancedTiers.insert(contextTier)
                 whisper_free(context)
                 self.context = nil
-                self.contextUsesTurbo = false
-                self.turboUnavailable = true
-                return runInference(audio, language: language, retryWithBase: false)
+                self.contextTier = .base
+                return runInference(audio, language: language)
             }
             return nil
         }

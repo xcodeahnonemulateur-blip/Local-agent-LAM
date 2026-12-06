@@ -10,7 +10,9 @@ class TranslateLiveWhisperBootstrapTests(unittest.TestCase):
     def test_archive_model_is_preferred_over_optional_pack(self):
         candidates = SOURCE.split("private static var modelCandidates: [URL]", 1)[1]
         candidates = candidates.split("static var isAvailable", 1)[0]
-        self.assertIn('subdirectory: "WhisperModels"', candidates)
+        self.assertIn('subdirectory: "WhisperModels"', SOURCE)
+        self.assertIn('let bundled = WeightTier.base.bundledURL', candidates)
+        self.assertIn('bundled == nil ? SarahEnginePackInstaller.speechURL : nil', candidates)
         self.assertIn("return [bundled, installed]", candidates)
 
     def test_next_candidate_when_init_fails(self):
