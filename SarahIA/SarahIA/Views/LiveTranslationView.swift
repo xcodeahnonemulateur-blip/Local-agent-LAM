@@ -429,14 +429,18 @@ enum SarahTranslationOrientation {
     static var isLive = false
     static func setLive(_ value: Bool) {
         isLive = value
-        guard let scene = UIApplication.shared.connectedScenes
-            .compactMap({ $0 as? UIWindowScene }).first else { return }
-        let mask: UIInterfaceOrientationMask = value ? .landscape : .portrait
-        scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { error in
-            print("[Translate Live] Rotation : \(error.localizedDescription)")
+        if #available(iOS 16.0, *) {
+            guard let scene = UIApplication.shared.connectedScenes
+                .compactMap({ $0 as? UIWindowScene }).first else { return }
+            let mask: UIInterfaceOrientationMask = value ? .landscape : .portrait
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { error in
+                print("[Translate Live] Rotation : \(error.localizedDescription)")
+            }
+            scene.windows.first?.rootViewController?
+                .setNeedsUpdateOfSupportedInterfaceOrientations()
+        } else {
+            UIViewController.attemptRotationToDeviceOrientation()
         }
-        scene.windows.first?.rootViewController?
-            .setNeedsUpdateOfSupportedInterfaceOrientations()
     }
 }
 

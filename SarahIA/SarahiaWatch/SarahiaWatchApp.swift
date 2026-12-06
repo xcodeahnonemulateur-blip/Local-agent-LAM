@@ -637,10 +637,12 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         watchdog = timer
     }
 
-    func start(mode: String) {
+    func start(mode: String, phoneRequestedAt: Double? = nil) {
         guard !isRecording, !isStarting, pendingStartMode == nil else { return }
         self.mode = mode
-        sessionStartedAt = Date()
+        // Previously a queued iPhone Start was assigned a new time on receipt,
+        // which let it bypass a Stop issued after the original request.
+        sessionStartedAt = phoneRequestedAt.map { Date(timeIntervalSince1970: $0) } ?? Date()
         recognizedText = ""
         frenchText = ""
         lastTranscriptAt = 0
@@ -1279,7 +1281,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
                     // untimestamped command after Stop, or while the screen is off.
                     guard self.sceneIsActive, self.lastExplicitStopAt == 0 else { return }
                 }
-                self.start(mode: "translate")
+                self.start(mode: "translate", phoneRequestedAt: message["requestedAt"] as? Double)
             case "iphone.stop":
                 self.applyPhoneStop(message)
             case "phone.transcript":

@@ -52,6 +52,7 @@ public final class LiveTranslationSession: ObservableObject {
     // Invalide une autorisation micro qui arrive après la fermeture de la vue.
     private var startupEpoch = 0
     private var isStarting = false
+    private var awaitingWatchStart = false
 
     /// Lu depuis le thread audio.
     private let muteLock = NSLock()
@@ -153,11 +154,15 @@ public final class LiveTranslationSession: ObservableObject {
     // MARK: - Démarrage / arrêt
 
     public func start() {
-        guard !isActive && !isStarting else { return }
-        // 1110 layout, but absence of a reachable Watch must not block the phone microphone.
+        guard !isActive && !isStarting && !awaitingWatchStart else { return }
+        // A Watch handoff can fall back to the phone only for this exact user request.
         if SarahWatchBridge.shared.isWatchReachable && SarahWatchBridge.shared.requestStart() {
+            awaitingWatchStart = true
+            startupEpoch &+= 1
+            let epoch = startupEpoch
             DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
-                guard let self, !self.isActive, !self.isStarting else { return }
+                guard let self, self.startupEpoch == epoch, self.awaitingWatchStart,
+                      !self.isActive, !self.isStarting else { return }
                 self.startPhone(voiceEnabled: self.languagePair.isVoiceEnabled)
             }
         } else {
@@ -170,10 +175,19 @@ public final class LiveTranslationSession: ObservableObject {
         // Si l'app Watch est installée, la montre est prioritaire.
         // Si elle n'est pas joignable, ne pas activer le micro iPhone en secret.
         if preferWatch && SarahWatchBridge.shared.watchInstalledNow {
-            if !SarahWatchBridge.shared.requestStart() {
+            guard !awaitingWatchStart else { return }
+            if SarahWatchBridge.shared.requestStart() {
+                awaitingWatchStart = true
+                startupEpoch &+= 1
+            } else {
                 lastError = "Apple Watch détectée mais non joignable. Ouvre Sarahia sur la montre et garde l’iPhone actif."
             }
             return
+        }
+        if awaitingWatchStart {
+            awaitingWatchStart = false
+            // Prevent the late Watch command from taking over the phone fallback.
+            SarahWatchBridge.shared.requestStop()
         }
         microphoneSource = .iphone
         self.headphonesOnly = headphonesOnly
@@ -218,6 +232,7 @@ public final class LiveTranslationSession: ObservableObject {
     /// Démarrage sans AVAudioEngine et sans micro iPhone.
     public func startFromWatch() {
         guard !isActive && !isStarting else { return }
+        awaitingWatchStart = false
         startupEpoch &+= 1
         isStarting = false
         lastError = nil
@@ -305,13 +320,16 @@ public final class LiveTranslationSession: ObservableObject {
     public func stop(notifyWatch: Bool) {
         startupEpoch &+= 1
         isStarting = false
+        let cancelWatchHandoff = awaitingWatchStart
+        awaitingWatchStart = false
+        if notifyWatch && (cancelWatchHandoff || (isActive && microphoneSource == .watch)) {
+            SarahWatchBridge.shared.requestStop()
+        }
         guard isActive else { return }
         pipeline.stopPipeline()
         watchAudioMonitor?.invalidate()
         watchAudioMonitor = nil
-        if microphoneSource == .watch {
-            if notifyWatch { SarahWatchBridge.shared.requestStop() }
-        } else {
+        if microphoneSource != .watch {
             stopAudioEngine()
         }
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)

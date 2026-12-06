@@ -24,4 +24,17 @@ assert 'guard sessionAt > suppressedLaunchAt' in bridge
 assert 'guard isActive, microphoneSource == .watch else { return .resumeRequired }' in live
 assert re.search(r'isResume\s*&&\s*live\.isActive',bridge)
 assert 'session.activate(options: [])' in watch
-print("PASS: matching resume/stop epoch, packet status, retry buffer and no cross-device mic takeover.")
+start=live.split("public func start() {",1)[1].split("public func startPhone(",1)[0]
+assert "self.startupEpoch == epoch, self.awaitingWatchStart" in start
+stop=live.split("public func stop(notifyWatch: Bool)",1)[1].split("public func clearTranscript",1)[0]
+assert stop.index("awaitingWatchStart = false") < stop.index("guard isActive")
+assert stop.index("SarahWatchBridge.shared.requestStop()") < stop.index("guard isActive")
+assert 'self.start(mode: "translate", phoneRequestedAt: message["requestedAt"] as? Double)' in watch
+assert "phoneRequestedAt.map { Date(timeIntervalSince1970: $0) } ?? Date()" in watch
+watch_start=live.split("public func startFromWatch()",1)[1].split("func ingestWatchPCM",1)[0]
+assert "microphoneSource = .watch" in watch_start
+assert "pipeline.startPipeline" in watch_start
+assert "setCategory(.playback" in watch_start
+for phone_capture in ("requestMicrophonePermission", "startAudioEngine(", "startPhone(", "inputNode"):
+    assert phone_capture not in watch_start, phone_capture
+print("PASS: matching resume/stop epoch, no delayed restart after Stop, packet status, retry buffer and no cross-device mic takeover.")
