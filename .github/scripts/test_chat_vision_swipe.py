@@ -17,7 +17,9 @@ assert "onSwipeToChat" not in office and "speed.x < -240" not in office
 assert "self.yaw = origin.yaw - Float(move.x)" in office and "gestures.onPinch" in office
 assert "viewModel.openDrawer()" in chat and 'accessibilityIdentifier("sarah.menu.button")' in chat
 assert "ConversationDrawerPanHost(" in content and "edgeOpenGesture" not in content
-assert ".offset(x: sidebarWidth * (1 - drawerProgress))" in content
+assert ".offset(x: -sidebarWidth * (1 - drawerProgress))" in content
+assert "ZStack(alignment: .leading)" in content
+assert "translation: translation - drawerLastTranslation" in content
 assert "let drawerProgress = drawerDragProgress ?? viewModel.drawerProgress" in content
 assert "case .changed:" in content and "case .cancelled, .failed:" in content
 assert ".onChange(of: canDragConversationDrawer)" in content
@@ -36,31 +38,38 @@ production = content.split(first, 1)[1].split(last, 1)[0].strip()
 cases = """
 let width: CGFloat = 300
 let half: CGFloat = 150
-precondition(ConversationDrawerGestureMath.canBegin(horizontal: -200, vertical: 20, open: false))
-precondition(!ConversationDrawerGestureMath.canBegin(horizontal: 200, vertical: 20, open: false))
+precondition(ConversationDrawerGestureMath.canBegin(horizontal: 200, vertical: 20, open: false))
+precondition(!ConversationDrawerGestureMath.canBegin(horizontal: -200, vertical: 20, open: false))
 precondition(!ConversationDrawerGestureMath.canBegin(horizontal: -20, vertical: 200, open: false))
 precondition(!ConversationDrawerGestureMath.canBegin(horizontal: -90, vertical: 65, open: false))
-precondition(ConversationDrawerGestureMath.canBegin(horizontal: 180, vertical: -35, open: true))
-precondition(ConversationDrawerGestureMath.progress(from: 0, translation: -half, width: width) == 0.5)
-precondition(ConversationDrawerGestureMath.progress(from: 1, translation: half, width: width) == 0.5)
-precondition(ConversationDrawerGestureMath.progress(from: 0, translation: -75, width: width) == 0.25)
-precondition(ConversationDrawerGestureMath.progress(from: 0, translation: -500, width: width) == 1)
-precondition(ConversationDrawerGestureMath.progress(from: 0, translation: 500, width: width) == 0)
-precondition(ConversationDrawerGestureMath.progress(from: 1, translation: half, width: 0) == 1)
-precondition(ConversationDrawerGestureMath.shouldOpen(from: 0, translation: -half, velocity: 0, width: width, cancelled: false))
-precondition(!ConversationDrawerGestureMath.shouldOpen(from: 0, translation: -75, velocity: 0, width: width, cancelled: false))
-precondition(ConversationDrawerGestureMath.shouldOpen(from: 0, translation: -75, velocity: -800, width: width, cancelled: false))
-precondition(!ConversationDrawerGestureMath.shouldOpen(from: 1, translation: 100, velocity: 800, width: width, cancelled: false))
-precondition(!ConversationDrawerGestureMath.shouldOpen(from: 0, translation: -290, velocity: -800, width: width, cancelled: true))
-precondition(ConversationDrawerGestureMath.shouldOpen(from: 1, translation: 290, velocity: 800, width: width, cancelled: true))
+precondition(ConversationDrawerGestureMath.canBegin(horizontal: -180, vertical: -35, open: true))
+precondition(ConversationDrawerGestureMath.progress(from: 0, translation: half, width: width) == 0.5)
+precondition(ConversationDrawerGestureMath.progress(from: 1, translation: -half, width: width) == 0.5)
+precondition(ConversationDrawerGestureMath.progress(from: 0, translation: 75, width: width) == 0.25)
+precondition(ConversationDrawerGestureMath.progress(from: 0, translation: 500, width: width) == 1)
+precondition(ConversationDrawerGestureMath.progress(from: 0, translation: -500, width: width) == 0)
+precondition(ConversationDrawerGestureMath.progress(from: 1, translation: -half, width: 0) == 1)
+precondition(ConversationDrawerGestureMath.shouldOpen(from: 0, translation: half, velocity: 0, width: width, cancelled: false))
+precondition(!ConversationDrawerGestureMath.shouldOpen(from: 0, translation: 75, velocity: 0, width: width, cancelled: false))
+precondition(ConversationDrawerGestureMath.shouldOpen(from: 0, translation: 75, velocity: 800, width: width, cancelled: false))
+precondition(!ConversationDrawerGestureMath.shouldOpen(from: 1, translation: -100, velocity: -800, width: width, cancelled: false))
+precondition(!ConversationDrawerGestureMath.shouldOpen(from: 0, translation: 290, velocity: 800, width: width, cancelled: true))
+precondition(ConversationDrawerGestureMath.shouldOpen(from: 1, translation: -290, velocity: -800, width: width, cancelled: true))
 for i in 0...100 {
     let fraction = CGFloat(i) / 100
-    let opening = ConversationDrawerGestureMath.progress(from: 0, translation: -width * fraction, width: width)
-    let closing = ConversationDrawerGestureMath.progress(from: 1, translation: width * fraction, width: width)
+    let opening = ConversationDrawerGestureMath.progress(from: 0, translation: width * fraction, width: width)
+    let closing = ConversationDrawerGestureMath.progress(from: 1, translation: -width * fraction, width: width)
     precondition(abs(opening - fraction) < 0.0001)
     precondition(abs(closing - (1 - fraction)) < 0.0001)
 }
-print("17 drawer cases and 101 incremental positions in both directions passed.")
+// A single touch returns smoothly without a dead zone after an overshoot at either end.
+var dragging = ConversationDrawerGestureMath.progress(from: 0, translation: 600, width: width)
+dragging = ConversationDrawerGestureMath.progress(from: dragging, translation: -60, width: width)
+precondition(abs(dragging - 0.8) < 0.0001)
+dragging = ConversationDrawerGestureMath.progress(from: dragging, translation: -500, width: width)
+dragging = ConversationDrawerGestureMath.progress(from: dragging, translation: 60, width: width)
+precondition(abs(dragging - 0.2) < 0.0001)
+print("19 drawer cases, reversal after both endpoints, and 101 positions in both directions passed.")
 """
 swift = shutil.which("swift")
 if not swift:

@@ -17,6 +17,7 @@ public struct ContentView: View {
     @State private var didRequestVoiceTestFromSettings = false
     @State private var drawerDragProgress: CGFloat?
     @State private var drawerDragOrigin: CGFloat = 0
+    @State private var drawerLastTranslation: CGFloat = 0
     @StateObject private var engine = SarahEnginePackInstaller.shared
     @State private var showEngineInstaller = false
     @State private var isShowingStartupAnimation = true
@@ -38,7 +39,7 @@ public struct ContentView: View {
             )
 
             let drawerProgress = drawerDragProgress ?? viewModel.drawerProgress
-            ZStack(alignment: .trailing) {
+            ZStack(alignment: .leading) {
                 ChatScreenView(
                     viewModel: viewModel,
                     isShowingSettings: $isShowingSettings
@@ -60,10 +61,10 @@ public struct ContentView: View {
                     .frame(maxHeight: .infinity)
                     .background(Color.black)
                     .ignoresSafeArea(.container, edges: [.top, .bottom])
-                    .offset(x: sidebarWidth * (1 - drawerProgress))
+                    .offset(x: -sidebarWidth * (1 - drawerProgress))
                     .allowsHitTesting(viewModel.isDrawerOpen && drawerDragProgress == nil)
                     .accessibilityHidden(!viewModel.isDrawerOpen || drawerDragProgress != nil)
-                    .transition(.offset(x: sidebarWidth))
+                    .transition(.offset(x: -sidebarWidth))
                     .zIndex(31)
                 }
 
@@ -291,20 +292,24 @@ public struct ContentView: View {
         case .began:
             guard canDragConversationDrawer else { return }
             drawerDragOrigin = viewModel.isDrawerOpen ? 1 : 0
+            drawerLastTranslation = translation
             drawerDragProgress = ConversationDrawerGestureMath.progress(
                 from: drawerDragOrigin, translation: translation, width: width
             )
         case .changed:
-            guard drawerDragProgress != nil else { return }
+            guard let current = drawerDragProgress else { return }
             guard canDragConversationDrawer else { settleDrawer(open: drawerDragOrigin == 1); return }
+            // Incréments signés : en butée, repartir dans l'autre sens ne demande pas de lever le doigt.
             drawerDragProgress = ConversationDrawerGestureMath.progress(
-                from: drawerDragOrigin, translation: translation, width: width
+                from: current, translation: translation - drawerLastTranslation, width: width
             )
+            drawerLastTranslation = translation
         case .ended:
-            guard drawerDragProgress != nil else { return }
+            guard let current = drawerDragProgress else { return }
+            guard canDragConversationDrawer else { settleDrawer(open: drawerDragOrigin == 1); return }
             let open = ConversationDrawerGestureMath.shouldOpen(
-                from: drawerDragOrigin, translation: translation, velocity: velocity,
-                width: width, cancelled: !canDragConversationDrawer
+                from: current, translation: translation - drawerLastTranslation, velocity: velocity,
+                width: width, cancelled: false
             )
             settleDrawer(open: open)
         case .cancelled, .failed:
@@ -321,6 +326,7 @@ public struct ContentView: View {
             viewModel.isDrawerOpen = open
             viewModel.drawerProgress = open ? 1 : 0
             drawerDragProgress = nil
+            drawerLastTranslation = 0
         }
     }
 }
@@ -329,12 +335,12 @@ public struct ContentView: View {
 enum ConversationDrawerGestureMath {
     static func canBegin(horizontal: CGFloat, vertical: CGFloat, open: Bool) -> Bool {
         guard abs(horizontal) > 1.5 * abs(vertical) else { return false }
-        return open ? horizontal > 0 : horizontal < 0
+        return open ? horizontal < 0 : horizontal > 0
     }
 
     static func progress(from origin: CGFloat, translation: CGFloat, width: CGFloat) -> CGFloat {
         guard width > 0 else { return origin }
-        return min(1, max(0, origin - translation / width))
+        return min(1, max(0, origin + translation / width))
     }
 
     static func shouldOpen(from origin: CGFloat, translation: CGFloat, velocity: CGFloat,
