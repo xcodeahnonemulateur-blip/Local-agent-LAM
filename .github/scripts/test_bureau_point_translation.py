@@ -20,8 +20,9 @@ assert "let canRoutePointTranslation = isShowingBureau" in send
 assert "pointTranslation == nil && !opensWebsite" in send
 assert send.index("LiveTranslationCommand.isActivationRequest(text)") < send.index("handleBureauAgentCall(text,")
 assert "if !opensWebsite, handleBureauAgentCall(text," in send
-website_route = send.split("if opensWebsite {", 1)[1].split("let isRefinement", 1)[0]
+website_route = send.split("if opensWebsite {", 1)[1].split("\n        }", 1)[0]
 assert website_route.index("bureauAgentCall = nil") < website_route.index("bureauWebsiteRequest =")
+assert website_route.index("websiteBuildRequest =") < website_route.index("bureauWebsiteRequest =")
 assert "pendingCall?.conversationID == conversationID" in handler
 assert "pendingCall?.stage == .awaitingWord" in handler
 assert "preferredTarget: chosenTarget" in handler
