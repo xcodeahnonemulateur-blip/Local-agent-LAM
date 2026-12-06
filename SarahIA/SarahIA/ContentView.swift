@@ -15,6 +15,8 @@ public struct ContentView: View {
     @StateObject private var viewModel = ChatViewModel()
     @State private var isShowingSettings = false
     @State private var didRequestVoiceTestFromSettings = false
+    @State private var drawerDragProgress: CGFloat?
+    @State private var drawerDragOrigin: CGFloat = 0
     @StateObject private var engine = SarahEnginePackInstaller.shared
     @State private var showEngineInstaller = false
     @State private var isShowingStartupAnimation = true
@@ -35,7 +37,8 @@ public struct ContentView: View {
                 max(CGFloat(278), geo.size.width * 0.84)
             )
 
-            ZStack(alignment: .leading) {
+            let drawerProgress = drawerDragProgress ?? viewModel.drawerProgress
+            ZStack(alignment: .trailing) {
                 ChatScreenView(
                     viewModel: viewModel,
                     isShowingSettings: $isShowingSettings
@@ -43,19 +46,10 @@ public struct ContentView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .zIndex(0)
 
-                // Seuls les 18 points du bord gauche servent au geste du tiroir.
-                // Le reste de l'écran reste entièrement libre pour les contrôles.
-                if !viewModel.isDrawerOpen && !viewModel.isShowingVoiceOrbModal {
-                    Color.clear
-                        .frame(width: 18)
-                        .frame(maxHeight: .infinity)
-                        .contentShape(Rectangle())
-                        .gesture(edgeOpenGesture)
-                        .zIndex(3)
-                }
-
-                if viewModel.isDrawerOpen {
-                    drawerOverlay
+                if drawerDragProgress != nil || viewModel.isDrawerOpen || drawerProgress > 0 {
+                    drawerOverlay(progress: drawerProgress)
+                        .allowsHitTesting(viewModel.isDrawerOpen && drawerDragProgress == nil)
+                        .transition(.opacity)
                         .zIndex(30)
 
                     SidebarView(
@@ -66,7 +60,10 @@ public struct ContentView: View {
                     .frame(maxHeight: .infinity)
                     .background(Color.black)
                     .ignoresSafeArea(.container, edges: [.top, .bottom])
-                    .transition(.move(edge: .leading))
+                    .offset(x: sidebarWidth * (1 - drawerProgress))
+                    .allowsHitTesting(viewModel.isDrawerOpen && drawerDragProgress == nil)
+                    .accessibilityHidden(!viewModel.isDrawerOpen || drawerDragProgress != nil)
+                    .transition(.offset(x: sidebarWidth))
                     .zIndex(31)
                 }
 
@@ -80,8 +77,18 @@ public struct ContentView: View {
 
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(ConversationDrawerPanHost(
+                enabled: canDragConversationDrawer,
+                drawerIsOpen: viewModel.isDrawerOpen,
+                onPan: { state, translation, velocity in
+                    updateDrawerDrag(state, translation: translation, velocity: velocity, width: sidebarWidth)
+                }
+            ))
         }
         .background(Color.black.ignoresSafeArea())
+        .onChange(of: canDragConversationDrawer) { enabled in
+            if !enabled, drawerDragProgress != nil { settleDrawer(open: drawerDragOrigin == 1) }
+        }
         .sheet(isPresented: $viewModel.isShowingVoiceOrbModal) {
             voiceSheetContent
         }
@@ -205,7 +212,8 @@ public struct ContentView: View {
     private func reviewSceneIfIdle() -> UIWindowScene? {
         guard scenePhase == .active, !isShowingStartupAnimation,
               !isShowingSettings, !showEngineInstaller, !didRequestVoiceTestFromSettings,
-              !viewModel.isDrawerOpen, !viewModel.isShowingBureau, !viewModel.isSearchActive,
+              !viewModel.isDrawerOpen, drawerDragProgress == nil,
+              !viewModel.isShowingBureau, !viewModel.isSearchActive,
               !viewModel.isShowingVAICodingStudio, !viewModel.isShowingWebsiteBuilder,
               !viewModel.isShowingVoiceOrbModal, !viewModel.isContinuousConversationActive,
               !viewModel.isMicRunning, !viewModel.isSpeaking, viewModel.voiceStatus == .idle,
@@ -259,29 +267,170 @@ public struct ContentView: View {
         }
     }
 
-    private var drawerOverlay: some View {
+    private var canDragConversationDrawer: Bool {
+        scenePhase == .active && !isShowingStartupAnimation &&
+        !viewModel.isShowingBureau && !isShowingSettings && !showEngineInstaller &&
+        !viewModel.isShowingVoiceOrbModal && !viewModel.isShowingVAICodingStudio &&
+        !viewModel.isShowingWebsiteBuilder && !LiveTranslationSession.shared.isActive
+    }
+
+    private func drawerOverlay(progress: CGFloat) -> some View {
         Color.black
-            .opacity(0.40)
+            .opacity(Double(progress) * 0.40)
             .ignoresSafeArea()
             .contentShape(Rectangle())
+            .accessibilityHidden(true)
             .onTapGesture {
                 viewModel.closeDrawer()
             }
     }
 
-    private var edgeOpenGesture: some Gesture {
-        DragGesture(minimumDistance: 18)
-            .onEnded { value in
-                let horizontal = value.translation.width
-                let vertical = value.translation.height
+    private func updateDrawerDrag(_ state: UIGestureRecognizer.State, translation: CGFloat,
+                                  velocity: CGFloat, width: CGFloat) {
+        switch state {
+        case .began:
+            guard canDragConversationDrawer else { return }
+            drawerDragOrigin = viewModel.isDrawerOpen ? 1 : 0
+            drawerDragProgress = ConversationDrawerGestureMath.progress(
+                from: drawerDragOrigin, translation: translation, width: width
+            )
+        case .changed:
+            guard drawerDragProgress != nil else { return }
+            guard canDragConversationDrawer else { settleDrawer(open: drawerDragOrigin == 1); return }
+            drawerDragProgress = ConversationDrawerGestureMath.progress(
+                from: drawerDragOrigin, translation: translation, width: width
+            )
+        case .ended:
+            guard drawerDragProgress != nil else { return }
+            let open = ConversationDrawerGestureMath.shouldOpen(
+                from: drawerDragOrigin, translation: translation, velocity: velocity,
+                width: width, cancelled: !canDragConversationDrawer
+            )
+            settleDrawer(open: open)
+        case .cancelled, .failed:
+            guard drawerDragProgress != nil else { return }
+            settleDrawer(open: drawerDragOrigin == 1)
+        default:
+            break
+        }
+    }
 
-                guard horizontal > 52,
-                      abs(horizontal) > abs(vertical) * 0.85 else {
-                    return
-                }
+    private func settleDrawer(open: Bool) {
+        if open && !viewModel.isDrawerOpen { KeyboardObserver.shared.dismiss() }
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+            viewModel.isDrawerOpen = open
+            viewModel.drawerProgress = open ? 1 : 0
+            drawerDragProgress = nil
+        }
+    }
+}
 
-                viewModel.openDrawer()
+// MARK: - Conversation drawer gesture math
+enum ConversationDrawerGestureMath {
+    static func canBegin(horizontal: CGFloat, vertical: CGFloat, open: Bool) -> Bool {
+        guard abs(horizontal) > 1.5 * abs(vertical) else { return false }
+        return open ? horizontal > 0 : horizontal < 0
+    }
+
+    static func progress(from origin: CGFloat, translation: CGFloat, width: CGFloat) -> CGFloat {
+        guard width > 0 else { return origin }
+        return min(1, max(0, origin - translation / width))
+    }
+
+    static func shouldOpen(from origin: CGFloat, translation: CGFloat, velocity: CGFloat,
+                           width: CGFloat, cancelled: Bool) -> Bool {
+        guard !cancelled else { return origin >= 0.5 }
+        let usefulVelocity = min(1_200, max(-1_200, velocity))
+        let predictedTranslation = translation + usefulVelocity * 0.12
+        return progress(from: origin, translation: predictedTranslation, width: width) >= 0.5
+    }
+}
+// MARK: - End conversation drawer gesture math
+
+/// A direction-filtered observer on the current Chat window. The SwiftUI host
+/// remains non-interactive, so it never sits on top of the list or its buttons.
+private struct ConversationDrawerPanHost: UIViewRepresentable {
+    let enabled: Bool
+    let drawerIsOpen: Bool
+    let onPan: (UIGestureRecognizer.State, CGFloat, CGFloat) -> Void
+
+    func makeUIView(context: Context) -> PanAnchor { PanAnchor(frame: .zero) }
+
+    func updateUIView(_ view: PanAnchor, context: Context) {
+        view.enabled = enabled
+        view.drawerIsOpen = drawerIsOpen
+        view.onPan = onPan
+    }
+
+    static func dismantleUIView(_ view: PanAnchor, coordinator: ()) {
+        view.detach()
+    }
+
+    final class PanAnchor: UIView, UIGestureRecognizerDelegate {
+        var enabled = false
+        var drawerIsOpen = false
+        var onPan: ((UIGestureRecognizer.State, CGFloat, CGFloat) -> Void)?
+        private weak var attachedWindow: UIWindow?
+        private lazy var pan: UIPanGestureRecognizer = {
+            let recognizer = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+            recognizer.delegate = self
+            recognizer.maximumNumberOfTouches = 1
+            return recognizer
+        }()
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            isAccessibilityElement = false
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard attachedWindow !== window else { return }
+            detach()
+            if let window {
+                window.addGestureRecognizer(pan)
+                attachedWindow = window
             }
+        }
+
+        func detach() {
+            attachedWindow?.removeGestureRecognizer(pan)
+            attachedWindow = nil
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard enabled, let attachedWindow, attachedWindow.rootViewController?.presentedViewController == nil,
+                  bounds.contains(touch.location(in: self)) else { return false }
+            var target = touch.view
+            while let view = target {
+                if view is UIControl || view is UITextView || view is UITextField { return false }
+                if view === attachedWindow { break }
+                target = view.superview
+            }
+            return true
+        }
+
+        override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard enabled, let host = attachedWindow else { return false }
+            let velocity = pan.velocity(in: host)
+            let movement = abs(velocity.x) + abs(velocity.y) < 1 ? pan.translation(in: host) : velocity
+            return ConversationDrawerGestureMath.canBegin(
+                horizontal: movement.x, vertical: movement.y, open: drawerIsOpen
+            )
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            other.view is UIScrollView
+        }
+
+        @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
+            guard let host = attachedWindow else { return }
+            onPan?(recognizer.state, recognizer.translation(in: host).x, recognizer.velocity(in: host).x)
+        }
     }
 }
 

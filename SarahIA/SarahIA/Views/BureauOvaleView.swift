@@ -19,7 +19,6 @@ struct BureauOvaleView: UIViewRepresentable {
     @ObservedObject var viewModel: ChatViewModel
     /// Le bureau reste dans l'écran (préparé à l'ouverture de l'app) ; il ne s'anime que s'il est visible.
     var isVisible: Bool = true
-    var onSwipeToChat: (CGFloat, CGSize) -> Bool = { _, _ in false }
     var openAgentChat: (AgentType) -> Void
 
     func makeCoordinator() -> OfficeDirector { OfficeDirector(viewModel: viewModel) }
@@ -32,7 +31,6 @@ struct BureauOvaleView: UIViewRepresentable {
 
     func updateUIView(_ view: SCNView, context: Context) {
         context.coordinator.openAgentChat = openAgentChat
-        context.coordinator.onSwipeToChat = onSwipeToChat
         context.coordinator.setVisible(isVisible, in: view)
         context.coordinator.update()
     }
@@ -120,7 +118,6 @@ final class OfficeDirector {
     private var raphaelFocusID: UUID?
     private let gestures = GestureBridge()
     var openAgentChat: ((AgentType) -> Void)?
-    var onSwipeToChat: ((CGFloat, CGSize) -> Bool)?
     private static let agentChatHitCategory = 1 << 8
     private let defaultYaw: Float = 0
     private let defaultPitch: Float = 0.73
@@ -316,16 +313,6 @@ final class OfficeDirector {
             guard let origin = self.panOrigin else { return }
             if gesture.state == .ended || gesture.state == .cancelled || gesture.state == .failed {
                 self.panOrigin = nil
-                let speed = gesture.velocity(in: host)
-                let startX = gesture.location(in: host).x - move.x
-                // A quick horizontal flick returns to Chat; a slow pan still orbits.
-                if gesture.state == .ended, speed.x < -240,
-                   self.onSwipeToChat?(startX, CGSize(width: move.x, height: move.y)) == true {
-                    self.yaw = origin.yaw
-                    self.pitch = origin.pitch
-                    self.applyCamera()
-                    return
-                }
                 if gesture.state != .ended { return }
             }
             guard self.raphaelFocusID == nil else { return }
