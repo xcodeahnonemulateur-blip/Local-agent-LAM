@@ -283,9 +283,9 @@ public struct VoiceOrbModalView: View {
                     Label("Réglages", systemImage: "gearshape")
                 }
                 Button(role: .destructive) {
-                    viewModel.stopVoiceConversation()
+                    viewModel.stopAssistance()
                 } label: {
-                    Label("Arrêter le mode vocal", systemImage: "stop.circle")
+                    Label("Tout arrêter", systemImage: "stop.circle")
                 }
             } label: {
                 Image(systemName: "ellipsis")
@@ -295,6 +295,18 @@ public struct VoiceOrbModalView: View {
                     .background(Circle().fill(Color.white.opacity(0.12)))
             }
             .accessibilityLabel("Options du mode vocal")
+
+            Button {
+                viewModel.stopAssistance()
+            } label: {
+                Image(systemName: "stop.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(.white)
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(Color.red.opacity(0.7)))
+            }
+            .accessibilityLabel("Tout arrêter : mode vocal et partage d’écran")
+            .accessibilityIdentifier("sarah.voice.stopEverything")
         }
     }
 

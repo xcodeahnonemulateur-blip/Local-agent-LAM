@@ -73,6 +73,8 @@
 	</array>
 	<key>NSScreenCaptureUsageDescription</key>
 	<string>Quand tu choisis de partager ton écran en mode vocal, Sarah peut en décrire le contenu sur cet iPhone, sans enregistrer ni envoyer d’image.</string>
+	<key>NSAlarmKitUsageDescription</key>
+	<string>Sarah programme uniquement les alarmes que tu vérifies et confirmes.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Local Agent LLM utilise le microphone pour le mode vocal et transcrit votre voix sur l’iPhone avec OpenAI Whisper.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

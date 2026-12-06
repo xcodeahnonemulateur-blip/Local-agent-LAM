@@ -17,6 +17,7 @@ public struct SettingsView: View {
     @State private var speechRate: Double = 0.52
     @State private var speechPitch: Double = 1.05
     @State private var vadSensitivity: Double = 0.65
+    @State private var showsAccessibleAssistance = false
     
     // Connexions Réseaux Sociaux
     @State private var isInstagramConnected: Bool = false
@@ -85,6 +86,27 @@ public struct SettingsView: View {
                                 title: "Skills",
                                 detail: "Fonctions de Local Agent LLM"
                             )
+
+                            settingsDivider
+
+                            Button { showsAccessibleAssistance = true } label: {
+                                Label {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text("Accessibilité et assistance").font(.body).foregroundColor(.white)
+                                        Text("Réveil, appels et messages avec validation").font(.footnote).foregroundColor(.secondary)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                } icon: {
+                                    Image(systemName: "accessibility")
+                                        .foregroundColor(.cyan)
+                                        .frame(width: 36, height: 36)
+                                }
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 68)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("lam.accessibility.assistance")
 
                             settingsDivider
 
@@ -191,6 +213,9 @@ public struct SettingsView: View {
         .navigationViewStyle(.stack)
         .preferredColorScheme(.dark)
         .onAppear(perform: loadVoiceSettings)
+        .sheet(isPresented: $showsAccessibleAssistance) {
+            AssistedActionsView(onEmergencyStop: { viewModel.stopAssistance() })
+        }
     }
 
     private var engineHeader: some View {

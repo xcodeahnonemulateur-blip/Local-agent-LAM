@@ -282,6 +282,14 @@ public final class ChatViewModel: ObservableObject {
         let link: String
     }
     @Published var videoLinkDraft: VideoLinkDraft?
+    struct AssistanceRequest: Identifiable {
+        let id = UUID()
+        let kind: AssistedActionKind
+        var date: Date? = nil
+        var text: String = ""
+    }
+    @Published var assistanceRequest: AssistanceRequest?
+    private var pendingAssistanceID: UUID?
     struct BureauWebsiteRequest {
         let startedAt = Date()
         let messageID: UUID
@@ -1142,6 +1150,81 @@ public final class ChatViewModel: ObservableObject {
         AIProgressiveScheduler.shared.cancelAllTasks()
     }
 
+    static func assistedAction(_ request: String, now: Date = Date(), calendar: Calendar = .current) -> AssistanceRequest? {
+        var raw = request.trimmingCharacters(in: .whitespacesAndNewlines)
+        let callerPrefixes = ["sarah, ", "sarah ", "dis moi sarah, ", "dis-moi sarah, "]
+        for name in callerPrefixes {
+            if let range = raw.range(of: name, options: [.anchored, .caseInsensitive, .diacriticInsensitive]) {
+                raw = String(raw[range.upperBound...])
+                break
+            }
+        }
+        let phrase = LiveTranslationCommand.normalize(raw)
+        let words = Set(phrase.split(separator: " ").map { String($0) })
+        func starts(_ values: [String]) -> Bool {
+            values.contains { phrase == $0 || phrase.hasPrefix($0 + " ") }
+        }
+        if starts(["appelle", "appeler", "passe un appel", "telephone a", "peux tu appeler"]) {
+            return AssistanceRequest(kind: .call)
+        }
+        if starts(["reveil", "alarme", "reveille moi", "programme", "mets", "regle", "cree",
+                   "peux tu me mettre", "est ce que tu peux me mettre", "active", "je veux un reveil"]),
+           !words.isDisjoint(with: ["reveil", "alarme", "reveille"]) {
+            return AssistanceRequest(kind: .alarm, date: assistedAlarmDate(raw, now: now, calendar: calendar))
+        }
+        if starts(["envoie", "envoi", "ecris", "redige", "prepare", "partage", "va sur whatsapp", "ouvre whatsapp",
+                   "peux tu envoyer", "peux tu preparer", "peux tu ecrire", "message", "sms"]),
+           !words.isDisjoint(with: ["message", "sms", "imessage", "whatsapp"]) {
+            let body = raw.firstIndex(of: ":").map {
+                String(raw[raw.index(after: $0)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            } ?? ""
+            return AssistanceRequest(kind: words.contains("whatsapp") ? .whatsApp : .sms, text: String(body.prefix(3_000)))
+        }
+        let storePrefixes = ["cherche sur l’app store", "cherche sur l'app store", "trouve sur l’app store",
+                             "trouve sur l'app store", "ouvre la fiche de", "va installer", "installe-moi",
+                             "installe moi", "installe", "télécharge l'application", "télécharge l’application"]
+        for prefix in storePrefixes {
+            if let range = raw.range(of: prefix, options: [.anchored, .caseInsensitive, .diacriticInsensitive]),
+               range.upperBound == raw.endIndex || raw[range.upperBound].isWhitespace {
+                var query = String(raw[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+                for boilerplate in ["l’application ", "l'application ", "l’app ", "l'app "] {
+                    if let prefixRange = query.range(of: boilerplate, options: [.anchored, .caseInsensitive]) {
+                        query = String(query[prefixRange.upperBound...])
+                        break
+                    }
+                }
+                if ["une application", "une app", "une nouvelle application"].contains(LiveTranslationCommand.normalize(query)) {
+                    query = ""
+                }
+                return AssistanceRequest(kind: .appStore, text: String(query.prefix(160)))
+            }
+        }
+        return ["aide mon iphone", "ouvre l assistance", "assistance", "accessibilite"].contains(phrase)
+            ? AssistanceRequest(kind: .home) : nil
+    }
+
+    private static func assistedAlarmDate(_ request: String, now: Date, calendar: Calendar) -> Date? {
+        let pattern = #"(?i)(?:^|[\sà])([01]?\d|2[0-3])\s*(?:(?:heures?|h|:)\s*([0-5]\d)?)(?!\d)"#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: request, range: NSRange(request.startIndex..., in: request)),
+              let hours = Range(match.range(at: 1), in: request), let hour = Int(request[hours])
+        else { return nil }
+        let minute = Range(match.range(at: 2), in: request).flatMap { Int(request[$0]) } ?? 0
+        let dateParts = DateComponents(hour: hour, minute: minute, second: 0)
+        let tomorrow = LiveTranslationCommand.normalize(request).split(separator: " ").contains("demain")
+        let start = tomorrow ? calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))?.addingTimeInterval(-1) : now
+        guard let start else { return nil }
+        return calendar.nextDate(after: start, matching: dateParts, matchingPolicy: .strict)
+    }
+
+    func stopAssistance() {
+        pendingAssistanceID = nil
+        assistanceRequest = nil
+        stopVoiceConversation()
+        isShowingVoiceOrbModal = false
+        cancelCurrentGeneration()
+    }
+
     static func videoLinkForReview(_ text: String) -> String? {
         guard text.utf8.count <= 4096,
               let scheme = text.range(of: "https://", options: [.caseInsensitive]) else { return nil }
@@ -1189,6 +1272,23 @@ public final class ChatViewModel: ObservableObject {
             // A private/signed-link query stays in this temporary review, not chat history or the model.
             videoLinkDraft = VideoLinkDraft(link: link)
             return
+        }
+
+        if let action = Self.assistedAction(text) {
+            inputText = ""
+            let shouldDismissVoice = isShowingVoiceOrbModal
+            stopVoiceConversation()
+            isShowingVoiceOrbModal = false
+            pendingAssistanceID = action.id
+            let conversation = currentConversationId
+            DispatchQueue.main.asyncAfter(deadline: .now() + (shouldDismissVoice ? 0.4 : 0)) { [weak self] in
+                guard let self, self.pendingAssistanceID == action.id else { return }
+                self.pendingAssistanceID = nil
+                guard self.currentConversationId == conversation,
+                      UIApplication.shared.applicationState == .active else { return }
+                self.assistanceRequest = action
+            }
+            return // Les brouillons et noms de contacts ne vont ni au modèle ni à l’historique.
         }
 
         aiService.syncHistoryFromMessages(messages)

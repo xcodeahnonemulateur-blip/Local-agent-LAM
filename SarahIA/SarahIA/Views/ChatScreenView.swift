@@ -207,6 +207,10 @@ public struct ChatScreenView: View {
         .fullScreenCover(isPresented: $viewModel.isShowingVAICodingStudio) {
             VAICodingStudioView(viewModel: viewModel)
         }
+        .sheet(item: $viewModel.assistanceRequest) { request in
+            AssistedActionsView(initialAction: request.kind, initialAlarmDate: request.date, initialText: request.text,
+                                onEmergencyStop: { viewModel.stopAssistance() })
+        }
         .sheet(item: $viewModel.videoLinkDraft) { draft in
             if #available(iOS 16.0, *) { VideoLinkSaverView(initialLink: draft.link) }
         }
@@ -331,7 +335,7 @@ public struct ChatScreenView: View {
         HStack(spacing: 7) {
             Button {
                 HapticService.shared.buttonTap()
-                viewModel.stopVoiceConversation()
+                viewModel.stopAssistance()
             } label: {
                 Image(systemName: "stop.fill")
                     .font(.system(size: 12, weight: .semibold))
@@ -340,7 +344,7 @@ public struct ChatScreenView: View {
                     .background(Circle().fill(Color.white.opacity(0.12)))
             }
             .buttonStyle(PlainButtonStyle())
-            .accessibilityLabel("Arrêter complètement le mode vocal")
+            .accessibilityLabel("Tout arrêter : mode vocal et partage d’écran")
             .accessibilityIdentifier("sarah.voice.compactStop")
 
             Button {
