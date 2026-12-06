@@ -379,6 +379,93 @@ public final class ChatViewModel: ObservableObject {
     // Identifie la session vocale pour que les reprises différées ne rallument
     // jamais le micro après une fermeture ou une mise en sourdine.
     private var voiceSessionGeneration = UUID()
+    @Published private(set) var screenShareStatus: String?
+    private var screenQuestionInFlight = false
+
+    var canShareVoiceScreen: Bool {
+        #if compiler(>=6.4) && os(iOS) && canImport(ScreenCaptureKit) && !targetEnvironment(simulator)
+        if #available(iOS 27.0, *) { return isContinuousConversationActive }
+        #endif
+        return false
+    }
+
+    var hasApprovedVoiceScreen: Bool {
+        #if compiler(>=6.4) && os(iOS) && canImport(ScreenCaptureKit) && !targetEnvironment(simulator)
+        if #available(iOS 27.0, *) {
+            return LAMScreenCapture.shared.isSharing(for: voiceSessionGeneration)
+        }
+        #endif
+        return false
+    }
+
+    func requestVoiceScreen() {
+        #if compiler(>=6.4) && os(iOS) && canImport(ScreenCaptureKit) && !targetEnvironment(simulator)
+        if #available(iOS 27.0, *), isContinuousConversationActive {
+            let session = voiceSessionGeneration
+            LAMScreenCapture.shared.requestFullDisplay(for: session) { [weak self] state in
+                guard let self, self.voiceSessionGeneration == session,
+                      self.isContinuousConversationActive else { return }
+                switch state {
+                case .choosing: self.screenShareStatus = "Confirme le partage dans la fenêtre iOS."
+                case .sharing: self.screenShareStatus = "Écran partagé · seulement sur cet iPhone."
+                case .ended, .failed:
+                    self.screenShareStatus = state == .failed ? "Le partage d’écran n’a pas démarré." : nil
+                    if UIApplication.shared.applicationState == .background { self.stopVoiceConversation() }
+                }
+            }
+        }
+        #endif
+    }
+
+    func stopVoiceScreen() {
+        #if compiler(>=6.4) && os(iOS) && canImport(ScreenCaptureKit) && !targetEnvironment(simulator)
+        if #available(iOS 27.0, *) { LAMScreenCapture.shared.stop(for: voiceSessionGeneration) }
+        #endif
+        screenShareStatus = nil
+    }
+
+    // Only explicit spoken requests get a local image; ordinary chat does not
+    // receive screen content or an OCR transcript.
+    private func answerVoiceScreenQuestion(_ text: String) -> Bool {
+        let phrase = LiveTranslationCommand.normalize(text)
+        let commands = ["decris mon ecran", "decris l ecran", "lis mon ecran",
+                        "que vois tu sur mon ecran", "qu est ce que tu vois sur mon ecran",
+                        "qu est ce qu il y a sur mon ecran", "qu y a t il a l ecran",
+                        "what is on my screen", "describe my screen"]
+        guard commands.contains(where: { phrase.contains($0) }) else { return false }
+        #if compiler(>=6.4) && os(iOS) && canImport(ScreenCaptureKit) && !targetEnvironment(simulator)
+        if #available(iOS 27.0, *) {
+            guard !screenQuestionInFlight else { return true }
+            let session = voiceSessionGeneration
+            guard LAMScreenCapture.shared.isSharing(for: session) else {
+                voiceManager.speak(text: "Active d’abord Partager l’écran dans le menu du mode vocal.", for: .sarah)
+                return true
+            }
+            guard let image = LAMScreenCapture.shared.latestFrame(for: session) else {
+                voiceManager.speak(text: "Je ne vois pas d’image récente de ton écran. Bouge un peu l’écran puis réessaie.", for: .sarah)
+                return true
+            }
+            screenQuestionInFlight = true
+            Task { [weak self] in
+                // Use only OCR. The generic photo analyzer also decodes QR
+                // payloads, and should not read non-visible screen data aloud.
+                let ocr = await LocalVisionEngine.shared.extractTextAsync(image)
+                guard let self, self.voiceSessionGeneration == session else { return }
+                self.screenQuestionInFlight = false
+                guard self.isContinuousConversationActive, !self.isVoiceMicrophoneMuted,
+                      self.hasApprovedVoiceScreen else { return }
+                let visibleText = String(ocr.trimmingCharacters(in: .whitespacesAndNewlines).prefix(300))
+                let response = visibleText.isEmpty
+                    ? "Je ne peux pas lire de texte sur cet écran."
+                    : "Je lis à l’écran : " + visibleText
+                self.voiceManager.speak(text: response, for: .sarah)
+            }
+            return true
+        }
+        #endif
+        voiceManager.speak(text: "Le partage d’écran de Sarah nécessite iOS 27 sur cet iPhone.", for: .sarah)
+        return true
+    }
     
     public init() {
         restorePersistedState()
@@ -786,7 +873,9 @@ public final class ChatViewModel: ObservableObject {
                 self.voiceManager.stop()
                 self.isSpeaking = false
             }
-            self.sendMessage(cleaned, isSpokenInput: true)
+            if !self.answerVoiceScreenQuestion(cleaned) {
+                self.sendMessage(cleaned, isSpokenInput: true)
+            }
         }
         
         voiceManager.onSpeechStarted = { [weak self] in
@@ -977,8 +1066,10 @@ public final class ChatViewModel: ObservableObject {
     /// même si Sarah est en train de parler et que le micro est déjà arrêté.
     public func stopVoiceConversation(stopSpeech: Bool = true) {
         didRequestVoiceStart = false
-        voiceSessionGeneration = UUID()
         isContinuousConversationActive = false
+        stopVoiceScreen()
+        voiceSessionGeneration = UUID()
+        screenQuestionInFlight = false
         isVoiceMicrophoneMuted = false
         isBargeInMonitorActive = false
 
