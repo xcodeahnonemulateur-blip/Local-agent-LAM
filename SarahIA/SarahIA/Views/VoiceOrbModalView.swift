@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 /// Interface vocale Sarah.
 /// Le mode vocal peut être réduit sans interrompre la session.
-@available(iOS 15.0, *)
+@available(iOS 16.0, *)
 public struct VoiceOrbModalView: View {
     @ObservedObject var viewModel: ChatViewModel
 

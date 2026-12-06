@@ -9,7 +9,7 @@ import AVFoundation
 /// La géométrie est volontairement simple : SwiftUI gère le clavier et les
 /// safe areas. Aucun calcul manuel de hauteur de clavier n'est utilisé pour
 /// déplacer la barre de saisie. Le mode vocal reste indépendant de cette vue.
-@available(iOS 15.0, *)
+@available(iOS 16.2, *)
 public struct ChatScreenView: View {
     @ObservedObject var viewModel: ChatViewModel
     @ObservedObject private var keyboard = KeyboardObserver.shared

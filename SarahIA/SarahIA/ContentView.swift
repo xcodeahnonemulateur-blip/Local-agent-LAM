@@ -11,7 +11,7 @@ import Darwin
 /// Aucune couche décorative ne doit pouvoir intercepter les touches du chat.
 /// Le tiroir et le mode vocal existent uniquement lorsqu'ils sont réellement
 /// visibles. L'animation de lancement est purement visuelle et non interactive.
-@available(iOS 15.0, *)
+@available(iOS 16.2, *)
 public struct ContentView: View {
     @StateObject private var viewModel = ChatViewModel()
     @State private var isShowingSettings = false
@@ -539,7 +539,7 @@ private extension UIView {
 /// Hôte du mode vocal moderne. La feuille reste grande ; un glissement vers le bas
 /// la ferme visuellement sans couper la conversation. Le petit orbe apparaît alors
 /// au-dessus du véritable composer du chat.
-@available(iOS 16.0, *)
+@available(iOS 16.2, *)
 private struct VoiceSheetDetentHost: View {
     @ObservedObject var viewModel: ChatViewModel
     let onOpenMenu: () -> Void

@@ -1,0 +1,49 @@
+"""Source contracts only. An iPhone 7 run is still required."""
+from pathlib import Path
+import re
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+APP = ROOT / "SarahIA" / "SarahIA"
+read = lambda path: path.read_text(encoding="utf-8")
+legacy = read(APP / "Views/LAMLegacyHomeView.swift")
+
+
+class LegacyBootstrap(unittest.TestCase):
+    def test_existing_entry_selects_ui_before_hosting(self):
+        startup = read(APP / "SarahIAApp.swift")
+        self.assertIn("if #available(iOS 16.2, *) {\n            hostingController = UIHostingController(rootView: ContentView())", startup)
+        self.assertIn("hostingController = UIHostingController(rootView: LAMLegacyHomeView())", startup)
+        self.assertNotIn("@main", legacy)
+        proj = read(ROOT / "SarahIA/SarahIA.xcodeproj/project.pbxproj")
+        self.assertIn("/* LAMLegacyHomeView.swift in Sources */", proj)
+        self.assertIn("IPHONEOS_DEPLOYMENT_TARGET = 16.2;", proj)  # intentionally unchanged in this candidate
+
+    def test_legacy_has_a_signed_bundle_asset_not_a_download(self):
+        self.assertIn('folder = "LegacyModels"', legacy)
+        self.assertIn('basename = "qwen2.5-0.5b-instruct-q2_k"', legacy)
+        self.assertIn("bundle.url(forResource:", legacy)
+        self.assertIn("Data([0x47, 0x47, 0x55, 0x46])", legacy)
+        for not_legacy in ("URLSession", "download", "NavigationStack", "PhotosPicker"):
+            code = "\n".join(line for line in legacy.splitlines() if not line.lstrip().startswith("//"))
+            self.assertNotIn(not_legacy, code)
+
+    def test_light_scene_retains_roster_table_and_power_limits(self):
+        self.assertIn("case sarah, nathan, ethel, yohan, raphael", legacy)
+        self.assertIn("for index in 0..<5", legacy)
+        self.assertIn("SCNCylinder(radius: 0.88", legacy)
+        self.assertIn(".antialiasingMode = .none", legacy)
+        self.assertIn("tab == .studio && scenePhase == .active", legacy)
+
+    def test_shared_runtime_only_reduces_the_explicit_compact_path(self):
+        engine = read(APP / "Services/AIService.swift")
+        self.assertIn("compact: Bool = false", engine)
+        self.assertIn("if compact { modelParams.n_gpu_layers = 0 }", engine)
+        self.assertIn("compact ? 512 : SarahEnginePackInstaller.contextTokens", engine)
+        self.assertIn("compact ? 64 : 512", engine)
+        self.assertIn("min(batchSize, tokens.count - consumed)", engine)
+        self.assertIn("compact: true", legacy)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -7,6 +7,7 @@ import AVKit
 import Darwin
 
 /// Present after user action; the initial URL is never downloaded automatically.
+@available(iOS 16.0, *)
 @MainActor
 struct VideoLinkSaverView: View {
     @Environment(\.dismiss) private var dismiss

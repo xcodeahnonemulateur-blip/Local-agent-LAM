@@ -8,7 +8,7 @@ import WebKit
 /// - Aperçu : rendu WebKit du code, en taille téléphone, tablette ou ordinateur.
 /// - Demander à Raphaël : une retouche se demande directement ici, sans repasser par le chat.
 /// Aucun site par défaut n'est injecté : le Studio montre uniquement ce que Raphaël a réellement généré.
-@available(iOS 14.0, *)
+@available(iOS 16.0, *)
 public struct VAICodingStudioView: View {
     @ObservedObject var viewModel: ChatViewModel
     @Environment(\.presentationMode) private var presentationMode

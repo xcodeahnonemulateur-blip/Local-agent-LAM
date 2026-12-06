@@ -1,0 +1,456 @@
+import Foundation
+import SceneKit
+import SwiftUI
+import UIKit
+
+/// The compatibility UI shares the app target and native inference runtime.
+@available(iOS 15.0, *)
+struct LAMLegacyHomeView: View {
+    private enum Tab { case studio, chat }
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var tab: Tab = .studio
+    @State private var chatOpened = false
+    @State private var agent: LiteOfficeAgent = .sarah
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                studio
+                    .opacity(tab == .studio ? 1 : 0)
+                    .allowsHitTesting(tab == .studio)
+                    .accessibilityHidden(tab != .studio)
+                // Create the chat the first time it is opened, then preserve its state.
+                if chatOpened {
+                    LegacyBundledChatView()
+                        .opacity(tab == .chat ? 1 : 0)
+                        .allowsHitTesting(tab == .chat)
+                        .accessibilityHidden(tab != .chat)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Divider()
+            HStack(spacing: 12) {
+                tabButton("Studio", icon: "cube", tab: .studio)
+                tabButton("Chat", icon: "bubble.left.fill", tab: .chat)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .background(Color(UIColor.systemBackground))
+        }
+        .background(Color(UIColor.systemBackground).ignoresSafeArea())
+    }
+
+    private var studio: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Studio").font(.title2.bold())
+                Text("Le bureau de Sarah · mode léger").font(.subheadline).foregroundColor(.secondary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 8)
+
+            LiteOfficeScene(selection: $agent, active: tab == .studio && scenePhase == .active)
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+                .accessibilityHidden(true)
+                .padding(.horizontal, 14)
+                .frame(maxHeight: .infinity)
+
+            HStack(spacing: 5) {
+                ForEach(LiteOfficeAgent.allCases) { item in
+                    Button { agent = item } label: {
+                        Text(item.label)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(
+                                item == agent ? Color.accentColor.opacity(0.18) : Color(UIColor.secondarySystemBackground),
+                                in: RoundedRectangle(cornerRadius: 10)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(item == agent ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 14)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(agent.role).font(.footnote.weight(.semibold))
+                Text("Touchez un bureau pour choisir un agent.")
+                    .font(.caption).foregroundColor(.secondary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.bottom, 8)
+        }
+    }
+
+    private func tabButton(_ title: String, icon: String, tab target: Tab) -> some View {
+        Button {
+            if target == .chat { chatOpened = true }
+            tab = target
+        } label: {
+            Label(title, systemImage: icon)
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundColor(target == tab ? .accentColor : .secondary)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(target == tab ? .isSelected : [])
+    }
+}
+
+private enum LiteOfficeAgent: String, CaseIterable, Identifiable {
+    case sarah, nathan, ethel, yohan, raphael
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .sarah: return "Sarah"
+        case .nathan: return "Nathan"
+        case .yohan: return "Yohan"
+        case .raphael: return "Raphaël"
+        case .ethel: return "Ethel"
+        }
+    }
+    var role: String {
+        switch self {
+        case .sarah: return "Sarah · Assistante"
+        case .nathan: return "Nathan · Médias"
+        case .yohan: return "Yohan · Traduction"
+        case .raphael: return "Raphaël · Code"
+        case .ethel: return "Ethel · Création"
+        }
+    }
+    var position: SCNVector3 {
+        switch self {
+        case .sarah: return SCNVector3(0, 0, 0)
+        case .nathan: return SCNVector3(0, 0, -2.52)
+        case .ethel: return SCNVector3(2.84, 0, 0)
+        case .yohan: return SCNVector3(0, 0, 2.52)
+        case .raphael: return SCNVector3(-2.84, 0, 0)
+        }
+    }
+    var tint: UIColor {
+        switch self {
+        case .sarah: return UIColor(red: 0.80, green: 0.26, blue: 0.51, alpha: 1)
+        case .nathan: return UIColor(red: 0.53, green: 0.34, blue: 0.71, alpha: 1)
+        case .yohan: return UIColor(red: 0.20, green: 0.44, blue: 0.82, alpha: 1)
+        case .raphael: return UIColor(red: 0.23, green: 0.61, blue: 0.61, alpha: 1)
+        case .ethel: return UIColor(red: 0.76, green: 0.34, blue: 0.65, alpha: 1)
+        }
+    }
+}
+
+private struct LiteOfficeScene: UIViewRepresentable {
+    @Binding var selection: LiteOfficeAgent
+    let active: Bool
+
+    func makeCoordinator() -> Director { Director() }
+
+    func makeUIView(context: Context) -> SCNView {
+        let view = LiteOfficeViewport(frame: .zero)
+        view.backgroundColor = UIColor(red: 0.87, green: 0.92, blue: 0.94, alpha: 1)
+        view.antialiasingMode = .none
+        view.preferredFramesPerSecond = 24
+        view.rendersContinuously = false
+        view.autoenablesDefaultLighting = false
+        view.isPlaying = false
+        view.allowsCameraControl = false
+        context.coordinator.configure(view)
+        return view
+    }
+
+    func updateUIView(_ view: SCNView, context: Context) {
+        context.coordinator.onSelection = { self.selection = $0 }
+        view.isPlaying = active
+        view.isUserInteractionEnabled = active
+        context.coordinator.highlight(selection)
+    }
+
+    static func dismantleUIView(_ view: SCNView, coordinator: Director) {
+        view.isPlaying = false
+        view.scene = nil
+    }
+
+    final class Director: NSObject {
+        private weak var view: SCNView?
+        private let scene = SCNScene()
+        private let camera = SCNNode()
+        private var markers: [LiteOfficeAgent: SCNNode] = [:]
+        private var visibleSelection: LiteOfficeAgent?
+        private static let selectableMask = 1 << 8
+        var onSelection: ((LiteOfficeAgent) -> Void)?
+
+        func configure(_ view: SCNView) {
+            self.view = view
+            let root = scene.rootNode
+            let walls = matte(UIColor(red: 0.81, green: 0.87, blue: 0.91, alpha: 1))
+            let floor = matte(UIColor(red: 0.72, green: 0.78, blue: 0.77, alpha: 1))
+            let table = matte(UIColor(red: 0.84, green: 0.67, blue: 0.53, alpha: 1))
+            let casing = matte(UIColor(red: 0.12, green: 0.16, blue: 0.20, alpha: 1))
+            let teal = matte(UIColor(red: 0.54, green: 0.73, blue: 0.78, alpha: 1))
+            let face = matte(UIColor(red: 0.95, green: 0.78, blue: 0.64, alpha: 1))
+
+            let base = SCNCylinder(radius: 4.12, height: 0.12)
+            base.radialSegmentCount = 28
+            base.firstMaterial = floor
+            let floorNode = SCNNode(geometry: base)
+            floorNode.position.y = -0.07
+            root.addChildNode(floorNode)
+            addBox((2.7, 1.50, 0.12), at: SCNVector3(0, 0.72, -3.64), material: walls, on: root)
+            addBox((2.30, 0.65, 0.06), at: SCNVector3(0, 1.03, -3.54), material: teal, on: root)
+            for x: Float in [-0.67, 0.15, 0.78] {
+                addBox((0.16, 0.085, 0.032), at: SCNVector3(x, x < 0 ? 0.98 : 1.18, -3.49),
+                       material: face, on: root)
+            }
+            let seat = matte(UIColor(red: 0.80, green: 0.60, blue: 0.70, alpha: 1))
+            for index in 0..<5 {
+                let angle = Float(index) * 2 * .pi / 5 + .pi
+                let chair = SCNNode()
+                chair.position = SCNVector3(sin(angle) * 1.24, 0, cos(angle) * 1.24)
+                chair.eulerAngles.y = angle
+                root.addChildNode(chair)
+                addBox((0.38, 0.13, 0.39), at: SCNVector3(0, 0.31, 0), material: seat, on: chair)
+                addBox((0.38, 0.31, 0.09), at: SCNVector3(0, 0.47, 0.17), material: seat, on: chair)
+                addBox((0.08, 0.28, 0.08), at: SCNVector3(0, 0.14, 0), material: casing, on: chair)
+            }
+
+            for agent in LiteOfficeAgent.allCases {
+                let desk = SCNNode()
+                desk.name = agent.rawValue
+                desk.position = agent.position
+                desk.eulerAngles.y = atan2(-agent.position.x, -agent.position.z)
+                root.addChildNode(desk)
+                let accent = matte(agent.tint)
+                let top: SCNNode
+                if agent == .sarah {
+                    let round = SCNCylinder(radius: 0.88, height: 0.13)
+                    round.radialSegmentCount = 20
+                    round.firstMaterial = table
+                    top = SCNNode(geometry: round)
+                    top.position = SCNVector3(0, 0.61, 0)
+                    desk.addChildNode(top)
+                    addBox((0.25, 0.54, 0.25), at: SCNVector3(0, 0.27, 0), material: table, on: desk)
+                } else {
+                    top = addBox((1.12, 0.13, 1.12), at: SCNVector3(0, 0.61, 0.31),
+                                 material: table, on: desk)
+                    addBox((0.13, 0.53, 0.95), at: SCNVector3(-0.49, 0.28, 0.31), material: table, on: desk)
+                    addBox((0.13, 0.53, 0.95), at: SCNVector3(0.49, 0.28, 0.31), material: table, on: desk)
+                    addBox((0.44, 0.10, 0.44), at: SCNVector3(0, 0.34, -0.45), material: seat, on: desk)
+                    addBox((0.44, 0.34, 0.09), at: SCNVector3(0, 0.49, -0.66), material: seat, on: desk)
+                }
+                top.categoryBitMask |= Self.selectableMask
+                addBox((0.46, 0.32, 0.09), at: SCNVector3(0.12, 0.86, 0.23), material: casing, on: desk)
+                addBox((0.38, 0.23, 0.02), at: SCNVector3(0.12, 0.86, 0.18), material: teal, on: desk)
+
+                let seatZ: Float = agent == .sarah ? -1.24 : -0.44
+                let body = addBox((0.36, 0.47, 0.28), at: SCNVector3(0, 0.58, seatZ), material: accent, on: desk)
+                body.categoryBitMask |= Self.selectableMask
+                let avatar = addBox((0.36, 0.30, 0.31), at: SCNVector3(0, 0.97, seatZ),
+                                    material: accent, on: desk)
+                avatar.categoryBitMask |= Self.selectableMask
+                addBox((0.26, 0.13, 0.026), at: SCNVector3(0, 0.97, seatZ + 0.17), material: casing, on: desk)
+
+                let marker = addBox((1.72, 0.035, 1.24), at: SCNVector3(0, 0.025, -0.02), material: accent, on: desk)
+                marker.isHidden = true
+                markers[agent] = marker
+            }
+
+            let ambient = SCNNode()
+            ambient.light = SCNLight()
+            ambient.light?.type = .ambient
+            ambient.light?.intensity = 470
+            ambient.light?.castsShadow = false
+            root.addChildNode(ambient)
+            let key = SCNNode()
+            key.light = SCNLight()
+            key.light?.type = .directional
+            key.light?.intensity = 750
+            key.light?.castsShadow = false
+            key.eulerAngles = SCNVector3(-0.85, -0.55, 0)
+            root.addChildNode(key)
+
+            let optics = SCNCamera()
+            optics.usesOrthographicProjection = true
+            optics.projectionDirection = .horizontal
+            optics.orthographicScale = 9.3
+            optics.wantsHDR = false
+            optics.zFar = 45
+            camera.camera = optics
+            camera.position = SCNVector3(5, 8.2, 9.5)
+            root.addChildNode(camera)
+            camera.look(at: SCNVector3(0, 0.35, 0))
+            view.scene = scene
+            view.pointOfView = camera
+            view.setNeedsLayout()
+            view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(deskTapped(_:))))
+        }
+
+        func highlight(_ agent: LiteOfficeAgent) {
+            guard visibleSelection != agent else { return }
+            if let visibleSelection = visibleSelection { markers[visibleSelection]?.isHidden = true }
+            markers[agent]?.isHidden = false
+            visibleSelection = agent
+        }
+
+        @objc private func deskTapped(_ gesture: UITapGestureRecognizer) {
+            guard gesture.state == .ended, let view = view else { return }
+            let hit = view.hitTest(gesture.location(in: view), options: [
+                .categoryBitMask: Self.selectableMask,
+                .searchMode: SCNHitTestSearchMode.closest.rawValue
+            ]).first
+            guard let name = hit?.node.parent?.name,
+                  let agent = LiteOfficeAgent(rawValue: name) else { return }
+            onSelection?(agent)
+        }
+
+        private func matte(_ color: UIColor) -> SCNMaterial {
+            let material = SCNMaterial()
+            material.diffuse.contents = color
+            material.lightingModel = .lambert
+            return material
+        }
+
+        @discardableResult
+        private func addBox(_ size: (CGFloat, CGFloat, CGFloat), at location: SCNVector3,
+                            material: SCNMaterial, on parent: SCNNode) -> SCNNode {
+            let box = SCNBox(width: size.0, height: size.1, length: size.2, chamferRadius: 0)
+            box.firstMaterial = material
+            let node = SCNNode(geometry: box)
+            node.position = location
+            node.castsShadow = false
+            parent.addChildNode(node)
+            return node
+        }
+    }
+}
+
+private final class LiteOfficeViewport: SCNView {
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.width > 0, bounds.height > 0, let camera = pointOfView?.camera else { return }
+        let aspect = Double(bounds.width / bounds.height)
+        let scale = max(9.3, aspect * 5.7)
+        if abs(camera.orthographicScale - scale) > 0.01 { camera.orthographicScale = scale }
+    }
+}
+
+/// Assets are verified against the upstream SHA-256 by release CI. The signed
+/// resource is read from the bundle directly (never downloaded or duplicated).
+private enum LegacyBundledModel {
+    static let basename = "qwen2.5-0.5b-instruct-q2_k"
+    static let folder = "LegacyModels"
+
+    static func locate(in bundle: Bundle = .main) -> URL? {
+        guard let url = bundle.url(forResource: basename, withExtension: "gguf", subdirectory: folder),
+              let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+              values.isRegularFile == true, (values.fileSize ?? 0) > 400_000_000,
+              let file = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? file.close() }
+        guard let header = try? file.read(upToCount: 4), header == Data([0x47, 0x47, 0x55, 0x46]) else {
+            return nil
+        }
+        return url
+    }
+}
+
+@available(iOS 15.0, *)
+private struct LegacyBundledChatView: View {
+    private struct Turn: Identifiable {
+        let id = UUID()
+        let question: String
+        let answer: String
+    }
+
+    @State private var turns: [Turn] = []
+    @State private var input = ""
+    @State private var didCheck = false
+    @State private var model: URL?
+    @State private var busy = false
+    @State private var status = ""
+    @FocusState private var composing: Bool
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Text("Chat local").font(.headline)
+                Spacer()
+                Text(model != nil ? "Modèle prêt" : "Modèle indisponible")
+                    .font(.caption)
+            }
+            if !status.isEmpty {
+                HStack {
+                    if busy { ProgressView() }
+                    Text(status).font(.footnote)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel(status)
+            }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    ForEach(turns) { turn in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(turn.question).font(.subheadline.bold())
+                            Text(turn.answer).font(.body).textSelection(.enabled)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+            HStack {
+                TextField("Ta question…", text: $input)
+                    .focused($composing).textFieldStyle(.roundedBorder)
+                    .submitLabel(.send).onSubmit(ask)
+                    .disabled(model == nil || busy)
+                Button("Envoyer", action: ask)
+                    .disabled(model == nil || busy || input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding()
+        .onAppear(perform: checkBundle)
+    }
+
+    private func checkBundle() {
+        guard !didCheck else { return }
+        didCheck = true
+        guard QwenLocalCodeRuntime.shared.isRuntimeLinked else {
+            status = "Cette version ne contient pas le moteur de conversation."
+            return
+        }
+        model = LegacyBundledModel.locate()
+        if model == nil {
+            status = "Cette version ne contient pas un modèle local utilisable."
+        }
+    }
+
+    private func ask() {
+        let clean = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let model, !busy, !clean.isEmpty else { return }
+        guard clean.utf8.count <= 320 else {
+            status = "Écris une question plus courte."
+            return
+        }
+        let safe = clean.replacingOccurrences(of: "<|", with: "")
+            .replacingOccurrences(of: "|>", with: "")
+        busy = true
+        status = "Sarah prépare une réponse…"
+        input = ""
+        composing = false
+        QwenLocalCodeRuntime.shared.generate(
+            modelURL: model,
+            system: "Tu es Sarah. Réponds clairement en français, en deux phrases au maximum.",
+            user: safe,
+            maxTokens: 72,
+            compact: true
+        ) { result in
+            // The runtime's public completion is delivered on the main queue.
+            busy = false
+            if case let .success(response) = result,
+               !response.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if turns.count >= 12 { turns.removeFirst() }
+                turns.append(Turn(question: clean, answer: response))
+                status = ""
+            } else {
+                if input.isEmpty { input = clean }
+                status = "Le modèle n’a pas pu répondre. Réessaie avec une question courte."
+            }
+        }
+    }
+}

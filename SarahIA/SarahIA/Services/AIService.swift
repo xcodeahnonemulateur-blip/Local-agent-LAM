@@ -45,6 +45,7 @@ public final class QwenLocalCodeRuntime {
         system: String,
         user: String,
         maxTokens: Int = 3072,
+        compact: Bool = false,
         completion: @escaping (Result<String, Error>) -> Void
     ) {
         queue.async { [weak self] in
@@ -55,7 +56,8 @@ public final class QwenLocalCodeRuntime {
                     modelURL: modelURL,
                     system: system,
                     user: user,
-                    maxTokens: maxTokens
+                    maxTokens: maxTokens,
+                    compact: compact
                 )
                 DispatchQueue.main.async { completion(.success(value)) }
             } catch {
@@ -77,14 +79,16 @@ public final class QwenLocalCodeRuntime {
         modelURL: URL,
         system: String,
         user: String,
-        maxTokens: Int
+        maxTokens: Int,
+        compact: Bool
     ) throws -> String {
         if !backendInitialized {
             llama_backend_init()
             backendInitialized = true
         }
 
-        let modelParams = llama_model_default_params()
+        var modelParams = llama_model_default_params()
+        if compact { modelParams.n_gpu_layers = 0 }
         guard let model = llama_model_load_from_file(modelURL.path.cString(using: .utf8), modelParams) else {
             throw NSError(
                 domain: "SarahQwenRuntime",
@@ -149,9 +153,10 @@ public final class QwenLocalCodeRuntime {
         }
         tokens = Array(tokens.prefix(Int(tokenCount)))
 
-        let maxContext = SarahEnginePackInstaller.contextTokens
-        let outputBudget = max(128, min(maxTokens, maxContext / 2))
-        let maxPromptTokens = max(512, maxContext - outputBudget - 64)
+        let maxContext = compact ? 512 : SarahEnginePackInstaller.contextTokens
+        let outputBudget = max(compact ? 1 : 128, min(maxTokens, maxContext / 2))
+        let maxPromptTokens = max(compact ? 64 : 512, maxContext - outputBudget - 64)
+        let batchSize = compact ? 64 : 512
         if tokens.count > maxPromptTokens {
             // Keep the latest user request at the end of the prompt.
             tokens = Array(tokens.suffix(maxPromptTokens))
@@ -159,8 +164,9 @@ public final class QwenLocalCodeRuntime {
 
         var contextParams = llama_context_default_params()
         contextParams.n_ctx = UInt32(maxContext)
-        contextParams.n_batch = 512
-        let cpuCount = max(2, min(6, ProcessInfo.processInfo.activeProcessorCount))
+        contextParams.n_batch = UInt32(batchSize)
+        if compact { contextParams.n_ubatch = UInt32(batchSize) }
+        let cpuCount = max(2, min(compact ? 2 : 6, ProcessInfo.processInfo.activeProcessorCount))
         contextParams.n_threads = Int32(cpuCount)
         contextParams.n_threads_batch = Int32(cpuCount)
 
@@ -190,7 +196,7 @@ public final class QwenLocalCodeRuntime {
         // Le prompt est évalué par blocs pour limiter la mémoire temporaire sur iPhone.
         var consumed = 0
         while consumed < tokens.count {
-            let chunkCount = min(512, tokens.count - consumed)
+            let chunkCount = min(batchSize, tokens.count - consumed)
             var batch = llama_batch_init(Int32(chunkCount), 0, 1)
             defer { llama_batch_free(batch) }
             batch.n_tokens = Int32(chunkCount)
