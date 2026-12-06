@@ -56,6 +56,7 @@ public struct VoiceOrbModalView: View {
     }
 
     private var statusSubtitle: String {
+        if let share = viewModel.screenShareStatus { return share }
         switch viewModel.voiceStatus {
         case .error(let message):
             return message
@@ -131,9 +132,9 @@ public struct VoiceOrbModalView: View {
             viewModel.consumeRequestedVoiceStart()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
-            // Sarah ne doit jamais conserver une route audio active quand
-            // l'utilisateur quitte l'app ou ouvre Siri / un appel.
-            viewModel.stopVoiceConversation()
+            // Ne garder le micro en changeant d’app que pendant un partage
+            // explicitement confirmé par le sélecteur système.
+            if !viewModel.hasApprovedVoiceScreen { viewModel.stopVoiceConversation() }
         }
     }
 
@@ -254,6 +255,21 @@ public struct VoiceOrbModalView: View {
             Spacer()
 
             Menu {
+                if viewModel.canShareVoiceScreen {
+                    if viewModel.hasApprovedVoiceScreen {
+                        Button(role: .destructive) {
+                            viewModel.stopVoiceScreen()
+                        } label: {
+                            Label("Arrêter le partage", systemImage: "stop.rectangle")
+                        }
+                    } else {
+                        Button {
+                            viewModel.requestVoiceScreen()
+                        } label: {
+                            Label("Partager l’écran", systemImage: "rectangle.on.rectangle")
+                        }
+                    }
+                }
                 Button {
                     closeVoiceSurface()
                     onOpenMenu()
