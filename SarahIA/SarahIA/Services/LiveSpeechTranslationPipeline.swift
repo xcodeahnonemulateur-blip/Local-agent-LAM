@@ -960,14 +960,18 @@ final class LiveWhisperTranscriber {
         return appInBackground
     }
 
-    private static var modelURL: URL? {
-        SarahEnginePackInstaller.speechURL ?? Bundle.main.url(forResource: "ggml-base", withExtension: "bin", subdirectory: "WhisperModels")
+    private static var modelCandidates: [URL] {
+        // The shipping model is verified and multilingual. A stale or incompatible
+        // optional Engine pack must not shadow it on an otherwise healthy install.
+        let bundled = Bundle.main.url(forResource: "ggml-base", withExtension: "bin", subdirectory: "WhisperModels")
+        let installed = SarahEnginePackInstaller.speechURL
+        return [bundled, installed].compactMap { $0 }
     }
 
     /// Vrai si Whisper et son modèle sont présents dans l'app.
     static var isAvailable: Bool {
         #if canImport(whisper)
-        return modelURL != nil
+        return !modelCandidates.isEmpty
         #else
         return false
         #endif
@@ -1031,31 +1035,36 @@ final class LiveWhisperTranscriber {
             context = nil
             #endif
         }
-        guard let url = Self.modelURL else { return false }
-
-        func load(useGPU: Bool, flashAttention: Bool) -> OpaquePointer? {
+        func load(_ url: URL, useGPU: Bool, flashAttention: Bool) -> OpaquePointer? {
             var params = whisper_context_default_params()
             params.use_gpu = useGPU
             params.flash_attn = flashAttention
             return whisper_init_from_file_with_params(url.path, params)
         }
 
-        #if targetEnvironment(simulator)
-        context = load(useGPU: false, flashAttention: false)
-        #else
-        if background {
-            context = load(useGPU: false, flashAttention: false)
-            contextUsesGPU = false
-        } else if let gpu = load(useGPU: true, flashAttention: true) ?? load(useGPU: true, flashAttention: false) {
-            context = gpu
-            contextUsesGPU = true
-        } else {
-            context = load(useGPU: false, flashAttention: false)
-            contextUsesGPU = false
-            gpuUnavailable = true
+        for url in Self.modelCandidates {
+            #if targetEnvironment(simulator)
+            if let cpu = load(url, useGPU: false, flashAttention: false) {
+                context = cpu
+                return true
+            }
+            #else
+            if !background, !gpuUnavailable,
+               let gpu = load(url, useGPU: true, flashAttention: true)
+                    ?? load(url, useGPU: true, flashAttention: false) {
+                context = gpu
+                contextUsesGPU = true
+                return true
+            }
+            if let cpu = load(url, useGPU: false, flashAttention: false) {
+                context = cpu
+                contextUsesGPU = false
+                if !background { gpuUnavailable = true }
+                return true
+            }
+            #endif
         }
-        #endif
-        return context != nil
+        return false
         #else
         return false
         #endif
