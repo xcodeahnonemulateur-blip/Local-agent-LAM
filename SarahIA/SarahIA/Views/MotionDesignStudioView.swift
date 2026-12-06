@@ -9,6 +9,8 @@ import QuartzCore
 @MainActor
 struct MotionDesignStudioView: View {
     @Environment(\.dismiss) private var dismiss
+    private let initialMovie: URL?
+    @State private var initialMovieUsed = false
     @State private var importOpen = false
     @State private var input: URL?
     @State private var output: URL?
@@ -21,6 +23,8 @@ struct MotionDesignStudioView: View {
     @State private var voices = AVSpeechSynthesisVoice.speechVoices().sorted {
         ($0.language, $0.name) < ($1.language, $1.name)
     }
+
+    init(initialMovie: URL? = nil) { self.initialMovie = initialMovie }
 
     var body: some View {
         NavigationStack {
@@ -68,27 +72,37 @@ struct MotionDesignStudioView: View {
             .interactiveDismissDisabled(busy)
             .fileImporter(isPresented: $importOpen, allowedContentTypes: [.movie]) { result in
                 switch result {
-                case let .success(picked):
-                    busy = true
-                    details = nil
-                    Task {
-                        defer { busy = false }
-                        do {
-                            let local = try await Task.detached(priority: .userInitiated) {
-                                try MotionLocalFiles.copyMovie(picked)
-                            }.value
-                            if let input { try? FileManager.default.removeItem(at: input.deletingLastPathComponent()) }
-                            input = local
-                            output = nil
-                        } catch { details = error.localizedDescription }
-                    }
+                case let .success(picked): importMovie(picked)
                 case let .failure(error): details = error.localizedDescription
                 }
+            }
+        }
+        .task {
+            if let initialMovie, !initialMovieUsed {
+                initialMovieUsed = true
+                importMovie(initialMovie)
             }
         }
         .onDisappear {
             if let input, !busy { try? FileManager.default.removeItem(at: input.deletingLastPathComponent()) }
             // Exported items remain in temporary storage for an outstanding share sheet or OS cleanup.
+        }
+    }
+
+    private func importMovie(_ picked: URL) {
+        guard !busy else { return }
+        busy = true
+        details = nil
+        Task {
+            defer { busy = false }
+            do {
+                let local = try await Task.detached(priority: .userInitiated) {
+                    try MotionLocalFiles.copyMovie(picked)
+                }.value
+                if let input { try? FileManager.default.removeItem(at: input.deletingLastPathComponent()) }
+                input = local
+                output = nil
+            } catch { details = error.localizedDescription }
         }
     }
 

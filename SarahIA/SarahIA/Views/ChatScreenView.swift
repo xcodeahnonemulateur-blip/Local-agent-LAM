@@ -1,4 +1,5 @@
 import SwiftUI
+import ImageIO
 import PhotosUI
 import UniformTypeIdentifiers
 import UIKit
@@ -16,6 +17,9 @@ public struct ChatScreenView: View {
     @Binding var isShowingSettings: Bool
 
     @State private var isShowingAgentChat = false
+    @State private var pendingSharedItems: [LAMShareInbox.Item] = []
+    @State private var presentedSharedItem: LAMShareInbox.Item?
+    @State private var lastPresentedSharedID: UUID?
     @State private var agentChatDesktop: AgentType = .sarah
     @State private var isShowingActionSheet = false
     @State private var isShowingLiveTranslation = false
@@ -103,6 +107,26 @@ public struct ChatScreenView: View {
         }
     }
 
+    private func refreshShareInbox(offer: Bool) {
+        pendingSharedItems = (try? LAMShareInbox.pendingItems()) ?? []
+        guard offer, UIApplication.shared.applicationState == .active,
+              presentedSharedItem == nil, !isShowingSettings, !isShowingAgentChat,
+              !isShowingLiveTranslation, !LiveTranslationSession.shared.isActive,
+              !isShowingCamera, !isShowingPhotoPicker, !isShowingFileImporter,
+              !viewModel.isDrawerOpen, !viewModel.isShowingVoiceOrbModal,
+              !viewModel.isShowingWebsiteBuilder, !viewModel.isShowingVAICodingStudio,
+              !viewModel.isShowingMotionDesign, viewModel.videoLinkDraft == nil,
+              viewModel.assistanceRequest == nil,
+              let next = pendingSharedItems.first, lastPresentedSharedID != next.id else { return }
+        presentSharedItem(next)
+    }
+
+    private func presentSharedItem(_ item: LAMShareInbox.Item) {
+        keyboard.dismiss()
+        lastPresentedSharedID = item.id
+        presentedSharedItem = item
+    }
+
     public var body: some View {
         ZStack {
             modernBackground
@@ -128,6 +152,19 @@ public struct ChatScreenView: View {
                     .padding(.top, 6)
                     .padding(.horizontal, 12)
                     .padding(.bottom, 8)
+
+                if let shared = pendingSharedItems.first, !viewModel.isDrawerOpen {
+                    Button {
+                        presentSharedItem(shared)
+                    } label: {
+                        Label("Partages reçus (\(pendingSharedItems.count))", systemImage: "tray.and.arrow.down")
+                            .font(.subheadline)
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("lam.sharedInbox")
+                }
 
                 // Conserver cette unique instance quand le bouton Chat/Vision change.
                 // Les cartes et leurs états ne sont jamais recréés dans une deuxième vue.
@@ -207,6 +244,12 @@ public struct ChatScreenView: View {
         .fullScreenCover(isPresented: $viewModel.isShowingVAICodingStudio) {
             VAICodingStudioView(viewModel: viewModel)
         }
+        .sheet(item: $presentedSharedItem, onDismiss: { refreshShareInbox(offer: false) }) { item in
+            LocalAgentSharedImportPanel(item: item, onRemove: {
+                presentedSharedItem = nil
+                refreshShareInbox(offer: false)
+            })
+        }
         .sheet(item: $viewModel.assistanceRequest) { request in
             AssistedActionsView(initialAction: request.kind, initialAlarmDate: request.date, initialText: request.text,
                                 onEmergencyStop: { viewModel.stopAssistance() })
@@ -238,6 +281,7 @@ public struct ChatScreenView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             viewModel.enterOfficeVisit()
+            refreshShareInbox(offer: true)
         }
         .onAppear {
             viewModel.bureauAgentChatStore.prepareIfNeeded()
@@ -246,7 +290,8 @@ public struct ChatScreenView: View {
                 presentContinuousTranslation()
             }
             lastDetectedAirPods = nil
-            refreshAirPodsTranslationOffer(allowOffer: true)
+            refreshShareInbox(offer: true)
+            refreshAirPodsTranslationOffer(allowOffer: presentedSharedItem == nil)
         }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
@@ -2248,5 +2293,158 @@ private struct BureauAgentChatView: View {
 private enum AgentChatColors {
     static func chip(_ tint: Color, selected: Bool) -> Color {
         selected ? tint.opacity(0.24) : Color.secondary.opacity(0.10)
+    }
+}
+
+@available(iOS 15.0, *)
+private struct LocalAgentSharedImportPanel: View {
+    private enum Tool: String, Identifiable {
+        case videoLink, motion
+        var id: String { rawValue }
+    }
+
+    let item: LAMShareInbox.Item
+    let onRemove: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var tool: Tool?
+    @State private var image: UIImage?
+    @State private var original = ""
+    @State private var translated = ""
+    @State private var translationAttribution: String?
+    @State private var notice = ""
+    @State private var busy = false
+    @State private var confirmRemove = false
+
+    private var attachment: URL? { try? LAMShareInbox.attachmentURL(for: item) }
+
+    var body: some View {
+        NavigationView {
+            Form {
+                Section("Partage reçu") {
+                    Text(item.displayName)
+                    switch item.kind {
+                    case .webURL:
+                        if let url = item.webURL {
+                            if #available(iOS 16.0, *), VideoLinkSaverView.canReview(url.absoluteString) {
+                                Button("Examiner le lien vidéo") { tool = .videoLink }
+                            }
+                            Button("Copier le lien") {
+                                UIPasteboard.general.url = url
+                                notice = "Lien copié."
+                            }
+                        }
+                    case .movie:
+                        if #available(iOS 16.0, *), attachment != nil {
+                            Button("Monter la vidéo avec Raphaël") { tool = .motion }
+                        } else {
+                            Text("L’atelier vidéo n’est pas disponible pour ce fichier.")
+                        }
+                    case .image:
+                        if let image {
+                            Image(uiImage: image)
+                                .resizable().scaledToFit().frame(maxHeight: 240)
+                                .accessibilityLabel("Aperçu de la photo reçue")
+                            Button("Lire le texte avec Yohan") { readPhoto(image) }.disabled(busy)
+                        } else {
+                            Text("L’image n’est pas disponible ou n’a pas pu être ouverte.")
+                        }
+                    }
+                }
+                if !original.isEmpty {
+                    Section("Texte reconnu") {
+                        Text(original).textSelection(.enabled)
+                        Button("Traduire de l’hébreu vers le français") { translate(from: "he", to: .french) }
+                            .disabled(busy)
+                        Button("Traduire du français vers l’hébreu") { translate(from: "fr", to: .hebrew) }
+                            .disabled(busy)
+                    }
+                }
+                if !translated.isEmpty {
+                    Section("Traduction · Yohan") {
+                        Text(translated).textSelection(.enabled)
+                        if let translationAttribution { Text(translationAttribution).font(.caption).foregroundStyle(.secondary) }
+                    }
+                }
+                if busy { ProgressView("Traitement sur cet iPhone…") }
+                if !notice.isEmpty {
+                    Section { Text(notice).font(.footnote) }
+                }
+                Section {
+                    Button("Supprimer de Local Agent", role: .destructive) { confirmRemove = true }
+                        .disabled(busy)
+                } footer: {
+                    Text("Le fichier original n’est pas modifié.")
+                }
+            }
+            .navigationTitle("Local Agent")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fermer") { dismiss() } } }
+            .task {
+                guard item.kind == .image, let attachment else { return }
+                image = Self.preview(attachment)
+            }
+        }
+        .navigationViewStyle(.stack)
+        .sheet(item: $tool) { action in
+            if #available(iOS 16.0, *) {
+                switch action {
+                case .videoLink:
+                    if let url = item.webURL { VideoLinkSaverView(initialLink: url.absoluteString) }
+                case .motion:
+                    if let attachment { MotionDesignStudioView(initialMovie: attachment) }
+                }
+            }
+        }
+        .confirmationDialog("Supprimer la copie reçue ?", isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button("Supprimer la copie", role: .destructive) {
+                do {
+                    try LAMShareInbox.remove(item)
+                    onRemove()
+                } catch { notice = "La copie n’a pas pu être supprimée." }
+            }
+            Button("Annuler", role: .cancel) {}
+        }
+    }
+
+    private static func preview(_ url: URL) -> UIImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 1_800
+              ] as CFDictionary) else { return nil }
+        return UIImage(cgImage: image)
+    }
+
+    private func readPhoto(_ image: UIImage) {
+        guard !busy else { return }
+        busy = true
+        translated = ""
+        notice = ""
+        Task {
+            let text = await LocalVisionEngine.shared.extractTextAsync(image)
+            original = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(3_000))
+            if original.isEmpty { notice = "Local Agent n’a pas trouvé de texte lisible sur cette photo." }
+            busy = false
+        }
+    }
+
+    private func translate(from source: String, to target: TranslationEngine.TargetLanguage) {
+        guard !busy, !original.isEmpty else { return }
+        busy = true
+        translated = ""
+        notice = ""
+        let text = original
+        Task {
+            let result = await TranslationEngine.shared.translateDetailed(
+                text: text, sourceLang: source, targetLang: target, quality: .best, allowModelDownload: false
+            )
+            if let result, result.text != text {
+                translationAttribution = result.engine.attribution
+                translated = result.text
+            } else {
+                notice = "Aucune traduction disponible sur cet iPhone. Vérifie le sens et les packs de traduction."
+            }
+            busy = false
+        }
     }
 }
