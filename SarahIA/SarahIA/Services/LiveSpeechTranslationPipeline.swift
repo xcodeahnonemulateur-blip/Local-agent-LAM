@@ -114,7 +114,7 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
     private var lastPartialTranslationDate = Date.distantPast
 
     private var whisperPartialTimer: Timer?
-    private var isWhisperPartialInFlight = false
+    private var whisperPartialRequestID: UUID?
     private var hasShownUnavailableNotice = false
 
     private override init() {
@@ -194,6 +194,7 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         silenceTimer = nil
         pendingPartialText = nil
         isPartialTranslationInFlight = false
+        lastPartialTranslationDate = .distantPast
 
         endRecognitionSession()
         setMicSuspended(false)
@@ -314,6 +315,7 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
 
     private func endRecognitionSession() {
         recognitionGeneration += 1
+        whisperPartialRequestID = nil
 
         audioLock.lock()
         let request = _activeRequest
@@ -548,7 +550,7 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
 
     /// Sous-titres partiels Whisper (environ une fois par seconde pendant que la personne parle).
     private func runWhisperPartial() {
-        guard isPipelineRunning, !isWhisperPartialInFlight else { return }
+        guard isPipelineRunning, whisperPartialRequestID == nil else { return }
         // L'inférence partielle sur tout le buffer en permanence surcharge l'iPhone.
         // En économie d'énergie / chauffe, on garde seulement la transcription finale.
         let state = ProcessInfo.processInfo.thermalState
@@ -565,7 +567,8 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         guard isWhisper, hasSpeech, !finalizing,
               Double(snapshot.count) / whisperSampleRate >= whisperMinimumSpeech else { return }
 
-        isWhisperPartialInFlight = true
+        let requestID = UUID()
+        whisperPartialRequestID = requestID
         let generation = recognitionGeneration
         let segmentId = currentSegmentId
         let language = currentLanguagePair.sourceLanguage
@@ -573,8 +576,8 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         Task { [weak self] in
             let text = await LiveWhisperTranscriber.shared.transcribe(snapshot, language: language, skipIfBusy: true)
             await MainActor.run {
-                guard let self = self else { return }
-                self.isWhisperPartialInFlight = false
+                guard let self, self.whisperPartialRequestID == requestID else { return }
+                self.whisperPartialRequestID = nil
                 guard let text = text,
                       generation == self.recognitionGeneration,
                       segmentId == self.currentSegmentId,
@@ -936,7 +939,7 @@ final class LiveWhisperTranscriber {
 
     private let queue = DispatchQueue(label: "sarah.live.whisper", qos: .userInitiated)
     private let lock = NSLock()
-    private var busy = false
+    private var pendingInferences = 0
     private var context: OpaquePointer?
     /// Le modèle chargé utilise-t-il la puce graphique (GPU) ?
     private var contextUsesGPU = false
@@ -1000,19 +1003,23 @@ final class LiveWhisperTranscriber {
     func transcribe(_ samples: [Float], language: String?, skipIfBusy: Bool = false) async -> String? {
         guard !samples.isEmpty else { return nil }
         lock.lock()
-        if skipIfBusy && busy {
+        // This includes running and queued finals; a completed job must not
+        // mark the recognizer idle while another sentence still awaits inference.
+        if skipIfBusy && pendingInferences > 0 {
             lock.unlock()
             return nil
         }
-        busy = true
+        pendingInferences += 1
         lock.unlock()
 
         return await withCheckedContinuation { continuation in
             queue.async { [weak self] in
                 let text = self?.runInference(samples, language: language)
-                self?.lock.lock()
-                self?.busy = false
-                self?.lock.unlock()
+                if let self {
+                    self.lock.lock()
+                    self.pendingInferences -= 1
+                    self.lock.unlock()
+                }
                 continuation.resume(returning: text)
             }
         }

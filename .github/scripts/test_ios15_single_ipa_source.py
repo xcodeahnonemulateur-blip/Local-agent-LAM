@@ -35,6 +35,25 @@ class LegacyBootstrap(unittest.TestCase):
         self.assertIn(".antialiasingMode = .none", legacy)
         self.assertIn("tab == .studio && scenePhase == .active", legacy)
 
+    def test_lite_translation_uses_the_real_session_without_automatic_mic(self):
+        view = legacy.split("private struct LegacyTranslateLiveView", 1)[1].split("private enum LiteOfficeAgent", 1)[0]
+        self.assertIn("LiveTranslationSession.shared", view)
+        self.assertIn("session.startPhone(voiceEnabled: false)", view)
+        self.assertIn("if session.isActive { session.stop() }", view)
+        self.assertIn("item.attribution", view)
+        self.assertIn("guard current.isActive, current.microphoneSource == .watch", legacy)
+        self.assertNotIn(".onAppear", view)
+        self.assertNotIn(".onDisappear", view)
+
+    def test_local_desktop_package_has_ios15_navigation_without_changing_pairing(self):
+        root = ROOT / "ios/SarayaDesktopBridge"
+        self.assertIn("platforms: [.iOS(.v15)]", read(root / "Package.swift"))
+        scanner = read(root / "Sources/SarayaDesktopBridge/ConnectionSettingsView.swift")
+        self.assertIn("if #available(iOS 16, *) {\n                NavigationStack { scannerContent }", scanner)
+        self.assertIn("NavigationView { scannerContent }", scanner)
+        self.assertEqual(scanner.count("pairFromSixRingScan"), 1)
+        self.assertEqual(scanner.count("scanOrbital"), 1)
+
     def test_shared_runtime_only_reduces_the_explicit_compact_path(self):
         engine = read(APP / "Services/AIService.swift")
         self.assertIn("compact: Bool = false", engine)

@@ -37,6 +37,30 @@ class WatchTranslationSource(unittest.TestCase):
         self.assertNotIn("recoverCaptureIfNeeded", dark)
         self.assertNotIn("stop()", dark)
 
+    def test_phone_wait_never_stops_existing_watch_recording(self):
+        watchdog = segment(self.source, "    private func startWatchdog()", "    func start(mode:")
+        self.assertNotIn("self.stop(", watchdog)
+        resume = segment(self.source, "    private func requestPhoneResumeIfNeeded()", "    func stop(")
+        self.assertIn("phoneHasAcceptedStart || Date() >= startDeadline", resume)
+
+    def test_wrist_lowered_during_activation_does_not_cancel_granted_session(self):
+        activation = segment(self.source, "    private func startAudioCapture(", "    private func installAndStartAudioEngine(")
+        self.assertIn("guard hasStartedCapture || sceneIsActive", activation)
+        completion = activation.split("session.activate(options: [])", 1)[1]
+        self.assertIn("guard self.startEpoch == epoch", completion)
+        self.assertNotIn("guard self.hasStartedCapture || self.sceneIsActive", completion)
+        self.assertIn("self.installAndStartAudioEngine(mode: mode)", completion)
+
+    def test_start_payload_separates_stable_identity_from_retry_time(self):
+        payload = segment(self.source, "    private var translationStartPayload", "    private func requestOpenNotice(")
+        self.assertIn('"sessionStartedAt": sessionStartedAt.timeIntervalSince1970', payload)
+        self.assertIn('"requestedAt": Date().timeIntervalSince1970', payload)
+        bridge = (ROOT / "SarahIA" / "SarahIA" / "Services" / "SarahWatchBridge.swift").read_text()
+        self.assertIn('let sessionAt = (message["sessionStartedAt"] as? Double)', bridge)
+        self.assertIn('let sessionAt = (userInfo["sessionStartedAt"] as? Double)', bridge)
+        busy = segment(bridge, "if isResume && live.isActive {", "guard UIApplication")
+        self.assertNotIn('"terminal"', busy)
+
     def test_system_interruption_gates_activation_recovery(self):
         interrupt = segment(self.source, "    private func observeAudioInterruptions()", "    private func scheduleCaptureRecovery(")
         self.assertIn("self.audioInterrupted = true", interrupt)

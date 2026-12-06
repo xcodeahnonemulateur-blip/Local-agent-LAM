@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import SceneKit
 import SwiftUI
@@ -6,10 +7,11 @@ import UIKit
 /// The compatibility UI shares the app target and native inference runtime.
 @available(iOS 15.0, *)
 struct LAMLegacyHomeView: View {
-    private enum Tab { case studio, chat }
+    private enum Tab { case studio, chat, translate }
     @Environment(\.scenePhase) private var scenePhase
     @State private var tab: Tab = .studio
     @State private var chatOpened = false
+    @State private var translationOpened = false
     @State private var agent: LiteOfficeAgent = .sarah
 
     var body: some View {
@@ -26,18 +28,31 @@ struct LAMLegacyHomeView: View {
                         .allowsHitTesting(tab == .chat)
                         .accessibilityHidden(tab != .chat)
                 }
+                if translationOpened {
+                    LegacyTranslateLiveView()
+                        .opacity(tab == .translate ? 1 : 0)
+                        .allowsHitTesting(tab == .translate)
+                        .accessibilityHidden(tab != .translate)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
             HStack(spacing: 12) {
                 tabButton("Studio", icon: "cube", tab: .studio)
                 tabButton("Chat", icon: "bubble.left.fill", tab: .chat)
+                tabButton("Traduire", icon: "waveform", tab: .translate)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
             .background(Color(UIColor.systemBackground))
         }
         .background(Color(UIColor.systemBackground).ignoresSafeArea())
+        .onReceive(NotificationCenter.default.publisher(for: .sarahPresentLiveTranslation)) { _ in
+            let current = LiveTranslationSession.shared
+            guard current.isActive, current.microphoneSource == .watch else { return }
+            translationOpened = true
+            tab = .translate
+        }
     }
 
     private var studio: some View {
@@ -86,15 +101,95 @@ struct LAMLegacyHomeView: View {
     private func tabButton(_ title: String, icon: String, tab target: Tab) -> some View {
         Button {
             if target == .chat { chatOpened = true }
+            if target == .translate { translationOpened = true }
             tab = target
         } label: {
             Label(title, systemImage: icon)
                 .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .foregroundColor(target == tab ? .accentColor : .secondary)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(target == tab ? .isSelected : [])
+    }
+}
+
+/// Reuses the real capture and translation session; opening the tab never opens the mic.
+private struct LegacyTranslateLiveView: View {
+    @ObservedObject private var session = LiveTranslationSession.shared
+    private var pair: LiveLanguagePair { session.languagePair }
+    private var phrases: [LiveTranscriptItem] {
+        Array(session.items.lazy.filter {
+            $0.isSpeech && $0.originalLanguage == pair.sourceLanguage && $0.targetLanguage == pair.targetLanguage
+        }.suffix(40).reversed())
+    }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Text("Translate Live").font(.title2.bold())
+            HStack {
+                Menu("\(pair.sourceFlag) \(pair.sourceName) → \(pair.targetFlag) \(pair.targetName)") {
+                    Button("Hébreu → Français") { select("he", "fr") }
+                    Button("Français → Hébreu") { select("fr", "he") }
+                    Button("Anglais → Français") { select("en", "fr") }
+                    Button("Français → Anglais") { select("fr", "en") }
+                    Button("Anglais → Hébreu") { select("en", "he") }
+                    Button("Hébreu → Anglais") { select("he", "en") }
+                }
+                .disabled(session.isActive && session.microphoneSource == .watch)
+                Button { session.swapLanguages() } label: { Image(systemName: "arrow.left.arrow.right") }
+                    .accessibilityLabel("Inverser les langues")
+            }
+            .padding(.horizontal)
+            if let error = session.lastError {
+                Text(error).font(.footnote).foregroundColor(.secondary)
+                    .padding(.horizontal)
+            }
+            if session.isActive {
+                Text(session.microphoneSource == .watch ? "Micro : Apple Watch" : "Micro : iPhone")
+                    .font(.footnote)
+            }
+            List {
+                if phrases.isEmpty { Text("Les sous-titres apparaîtront ici.").foregroundColor(.secondary) }
+                ForEach(phrases) { item in
+                    VStack(alignment: .leading, spacing: 4) {
+                        caption(item.originalText, language: item.originalLanguage).foregroundColor(.secondary)
+                        if !item.translatedText.isEmpty {
+                            caption(item.translatedText, language: item.targetLanguage)
+                        }
+                        if let attribution = item.attribution {
+                            Text(attribution).font(.caption2).foregroundColor(.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .listStyle(.plain)
+            Button {
+                if session.isActive { session.stop() }
+                else { session.startPhone(voiceEnabled: false) }
+            } label: {
+                Label(session.isActive ? "Stop" : "Démarrer sur l’iPhone",
+                      systemImage: session.isActive ? "stop.fill" : "mic.fill")
+                    .frame(maxWidth: .infinity, minHeight: 32)
+            }
+            .buttonStyle(.borderedProminent)
+            .padding([.horizontal, .bottom])
+        }
+        .padding(.top, 8)
+    }
+
+    private func select(_ source: String, _ target: String) {
+        session.setLanguages(LiveLanguagePair(sourceLanguage: source, targetLanguage: target,
+                                             isVoiceEnabled: pair.isVoiceEnabled))
+    }
+
+    private func caption(_ text: String, language: String) -> some View {
+        let rtl = LiveLanguagePair.isRightToLeft(language)
+        return Text(text).frame(maxWidth: .infinity, alignment: .leading)
+            .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
     }
 }
 
