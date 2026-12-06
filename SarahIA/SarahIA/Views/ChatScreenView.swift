@@ -377,15 +377,6 @@ public struct ChatScreenView: View {
 
     private var composerDock: some View {
         VStack(alignment: .trailing, spacing: 6) {
-            if viewModel.isContinuousConversationActive &&
-               !viewModel.isShowingVoiceOrbModal &&
-               !isShowingLiveTranslation &&
-               !viewModel.isDrawerOpen {
-                compactVoiceBubble
-                    .padding(.trailing, 16)
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
-            }
-
         MessageBar(
             text: $viewModel.inputText,
             activeAgent: $viewModel.activeAgent,
@@ -467,6 +458,7 @@ public struct ChatScreenView: View {
     private var deepPlum: Color { Color(red: 0.22, green: 0.12, blue: 0.19) }
 
     private var topBar: some View {
+        VStack(spacing: 5) {
         ZStack {
             HStack {
                 glassCircleButton(systemName: "line.3.horizontal") {
@@ -500,6 +492,16 @@ public struct ChatScreenView: View {
                 }
                 .accessibilityIdentifier("sarah.mode.chat")
             }
+        }
+            if viewModel.isContinuousConversationActive &&
+               !viewModel.isShowingVoiceOrbModal &&
+               !isShowingLiveTranslation &&
+               !viewModel.isDrawerOpen {
+                compactVoiceBubble
+                    .padding(.top, 2)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
         }
     }
 

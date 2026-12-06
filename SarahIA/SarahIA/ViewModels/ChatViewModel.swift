@@ -908,7 +908,7 @@ public final class ChatViewModel: ObservableObject {
         startVoiceConversation()
     }
 
-    public func toggleMicrophone() {
+    public func toggleMicrophone(forceMuteToggle: Bool = false) {
         guard isContinuousConversationActive else { return }
         ensureVoicePipelinePrepared()
         haptics.buttonTap()
@@ -924,7 +924,7 @@ public final class ChatViewModel: ObservableObject {
             isVoiceStarting = false
         }
         if isContinuousConversationActive && !isVoiceMicrophoneMuted &&
-           !(isVoiceStarting && !isMicRunning) {
+           (forceMuteToggle || !(isVoiceStarting && !isMicRunning)) {
             isVoiceMicrophoneMuted = true
             WhisperSpeechRecognizer.shared.stopListening()
             isMicRunning = false
