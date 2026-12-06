@@ -450,23 +450,34 @@ public final class ChatViewModel: ObservableObject {
                 voiceManager.speak(text: "Active d’abord Partager l’écran dans le menu du mode vocal.", for: .sarah)
                 return true
             }
-            guard let image = LAMScreenCapture.shared.latestFrame(for: session) else {
+            guard let snapshot = LAMScreenCapture.shared.latestFrame(for: session) else {
                 voiceManager.speak(text: "Je ne vois pas d’image récente de ton écran. Bouge un peu l’écran puis réessaie.", for: .sarah)
                 return true
             }
             screenQuestionInFlight = true
             Task { [weak self] in
-                // Use only OCR. The generic photo analyzer also decodes QR
-                // payloads, and should not read non-visible screen data aloud.
-                let ocr = await LocalVisionEngine.shared.extractTextAsync(image)
-                guard let self, self.voiceSessionGeneration == session else { return }
-                self.screenQuestionInFlight = false
-                guard self.isContinuousConversationActive, !self.isVoiceMicrophoneMuted,
-                      self.hasApprovedVoiceScreen else { return }
+                // OCR and classification inspect only visible pixels. The
+                // generic photo analyzer also decodes QR payloads; do not use it.
+                let ocr = await LocalVisionEngine.shared.extractTextAsync(snapshot.image)
                 let visibleText = String(ocr.trimmingCharacters(in: .whitespacesAndNewlines).prefix(300))
-                let response = visibleText.isEmpty
-                    ? "Je ne peux pas lire de texte sur cet écran."
-                    : "Je lis à l’écran : " + visibleText
+                guard let self, self.voiceSessionGeneration == session else { return }
+                defer {
+                    if self.voiceSessionGeneration == session { self.screenQuestionInFlight = false }
+                }
+                guard self.isContinuousConversationActive, !self.isVoiceMicrophoneMuted,
+                      LAMScreenCapture.shared.isCurrentFrameEpoch(snapshot.epoch, for: session) else { return }
+                let response: String
+                if !visibleText.isEmpty {
+                    response = "Je lis à l’écran : " + visibleText
+                } else if let pixels = snapshot.image.cgImage,
+                          let object = await LAMScreenImageSummary.likelyVisibleObject(in: pixels) {
+                    response = "L’image à l’écran semble montrer " + object + "."
+                } else {
+                    response = "Je ne lis pas de texte et je ne reconnais pas l’image avec assez de certitude."
+                }
+                guard self.voiceSessionGeneration == session, self.isContinuousConversationActive,
+                      !self.isVoiceMicrophoneMuted,
+                      LAMScreenCapture.shared.isCurrentFrameEpoch(snapshot.epoch, for: session) else { return }
                 self.voiceManager.speak(text: response, for: .sarah)
             }
             return true

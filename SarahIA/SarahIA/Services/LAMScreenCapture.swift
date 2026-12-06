@@ -6,6 +6,7 @@ import CoreMedia
 // without linking it; an older runtime or simulator has no screen-share UI.
 #if compiler(>=6.4) && os(iOS) && canImport(ScreenCaptureKit) && !targetEnvironment(simulator)
 import ScreenCaptureKit
+import Vision
 
 @available(iOS 27.0, *)
 @MainActor
@@ -23,6 +24,7 @@ final class LAMScreenCapture: NSObject, SCContentSharingPickerObserver, SCStream
     private var captureReady = false
     private var startTask: Task<Void, Never>?
     private var frame: (image: UIImage, uptime: TimeInterval)?
+    private var frameEpoch = UUID()
     private var onState: ((State) -> Void)?
 
     private override init() {}
@@ -47,10 +49,19 @@ final class LAMScreenCapture: NSObject, SCContentSharingPickerObserver, SCStream
         owner == session && captureReady
     }
 
-    func latestFrame(for session: UUID) -> UIImage? {
+    func latestFrame(for session: UUID) -> (image: UIImage, epoch: UUID)? {
         guard isSharing(for: session), let frame,
               ProcessInfo.processInfo.systemUptime - frame.uptime <= 5 else { return nil }
-        return frame.image
+        return (frame.image, frameEpoch)
+    }
+
+    func isCurrentFrameEpoch(_ epoch: UUID, for session: UUID) -> Bool {
+        isSharing(for: session) && frame != nil && frameEpoch == epoch
+    }
+
+    private func clearFrame() {
+        frame = nil
+        frameEpoch = UUID()
     }
 
     func stop(for session: UUID) {
@@ -61,7 +72,7 @@ final class LAMScreenCapture: NSObject, SCContentSharingPickerObserver, SCStream
     private func finish(_ state: State, stopStream: Bool = true) {
         guard owner != nil else { return }
         owner = nil
-        frame = nil
+        clearFrame()
         captureReady = false
         picker.remove(self)
         picker.isActive = false
@@ -166,13 +177,49 @@ final class LAMScreenCapture: NSObject, SCContentSharingPickerObserver, SCStream
             return
         }
         guard status == .complete || status == .started else {
-            frame = nil
+            if frame != nil { clearFrame() }
             return
         }
-        guard let buffer = sample.imageBuffer else { frame = nil; return }
+        guard let buffer = sample.imageBuffer else { clearFrame(); return }
         let ci = CIImage(cvPixelBuffer: buffer)
-        guard let image = renderer.createCGImage(ci, from: ci.extent) else { frame = nil; return }
+        guard let image = renderer.createCGImage(ci, from: ci.extent) else { clearFrame(); return }
         frame = (UIImage(cgImage: image), now)
+    }
+}
+
+/// Local, conservative image-only fallback for explicit screen questions.
+/// Never recognizes identities, barcodes, or metadata; never exposes raw labels.
+@available(iOS 27.0, *)
+enum LAMScreenImageSummary {
+    private static let queue = DispatchQueue(label: "lam.screen.local-classification", qos: .userInitiated)
+    private static let frenchLabels: [String: String] = [
+        "cat": "un chat", "dog": "un chien", "bird": "un oiseau",
+        "horse": "un cheval", "bicycle": "un vélo", "car": "une voiture",
+        "bus": "un bus", "train": "un train", "airplane": "un avion",
+        "mountain": "une montagne", "beach": "une plage", "forest": "une forêt",
+        "waterfall": "une cascade", "flower": "une fleur", "building": "un bâtiment",
+        "guitar": "une guitare", "piano": "un piano", "pizza": "une pizza"
+    ]
+
+    static func likelyVisibleObject(in image: CGImage) async -> String? {
+        await withCheckedContinuation { continuation in
+            queue.async {
+                let request = VNClassifyImageRequest()
+                do {
+                    try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+                    let top = request.results?.max { $0.confidence < $1.confidence }
+                    guard let top, top.confidence >= 0.85 else {
+                        continuation.resume(returning: nil)
+                        return
+                    }
+                    // If the strongest class is unknown, do not substitute a
+                    // weaker convenient label or read English identifiers aloud.
+                    continuation.resume(returning: frenchLabels[top.identifier])
+                } catch {
+                    continuation.resume(returning: nil)
+                }
+            }
+        }
     }
 }
 #endif

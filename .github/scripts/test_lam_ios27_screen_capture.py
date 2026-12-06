@@ -30,9 +30,22 @@ class ScreenSharingTests(unittest.TestCase):
         for capability in ("URLSession", "FileManager", "SCRecordingOutput", "type: .microphone"):
             self.assertNotIn(capability, self.picker)
         answer = self.voice.split("private func answerVoiceScreenQuestion", 1)[1].split("let commands", 1)[1].split("prefix(300)", 1)[0]
-        self.assertIn("extractTextAsync(image)", answer)
+        self.assertIn("extractTextAsync(snapshot.image)", answer)
         self.assertNotIn("appendMessage", answer)
         self.assertNotIn("sendMessage", answer)
+
+    def test_image_only_fallback_is_conservative_and_local(self):
+        image = self.picker.split("enum LAMScreenImageSummary", 1)[1]
+        self.assertIn("VNClassifyImageRequest()", image)
+        self.assertIn("top.confidence >= 0.85", image)
+        self.assertIn("frenchLabels[top.identifier]", image)
+        for forbidden in ("VNDetectBarcodesRequest", "URLSession", "FileManager", "VNDetectFace"):
+            self.assertNotIn(forbidden, image)
+        answer = self.voice.split("private func answerVoiceScreenQuestion", 1)[1].split("public init()", 1)[0]
+        self.assertLess(answer.index("if !visibleText.isEmpty"), answer.index("likelyVisibleObject(in: pixels)"))
+        self.assertGreaterEqual(answer.count("isCurrentFrameEpoch(snapshot.epoch, for: session)"), 2)
+        self.assertIn("L’image à l’écran semble montrer", answer)
+        self.assertIn("assez de certitude", answer)
 
     def test_stop_and_background_lifetime(self):
         stop = self.voice.split("public func stopVoiceConversation", 1)[1].split("public func speakMessage", 1)[0]
