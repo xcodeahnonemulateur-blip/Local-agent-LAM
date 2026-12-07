@@ -1,0 +1,115 @@
+name: Captures LAM 3.1.2 — sans envoi à Apple
+on:
+  push:
+    branches: [capture/lam-312-candidate]
+    paths: ['.github/workflows/lam-312-capture-candidate.yml']
+permissions:
+  contents: read
+concurrency:
+  group: lam-testflight-single-provider
+  cancel-in-progress: false
+jobs:
+  capture:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Préparer sources et construire les simulateurs
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > SarahIA/SarahIA/Services/WhisperService.swift <<'SWIFT'
+          import Foundation
+          import AVFoundation
+          import Combine
+          @available(iOS 13.0, *)
+          public final class WhisperService: ObservableObject {
+              public static let shared = WhisperService()
+              @Published public private(set) var isRecording = false
+              @Published public private(set) var isTranscribing = false
+              @Published public private(set) var currentText = ""
+              @Published public private(set) var micEnergyLevel: Float = 0
+              @Published public private(set) var isModelReady = true
+              @Published public private(set) var isModelLoading = false
+              @Published public private(set) var lastError: String? = nil
+              public var onPartialTranscription: ((String) -> Void)?
+              public var onFinalTranscription: ((String) -> Void)?
+              public var onVoiceActivity: (() -> Void)?
+              private init() {}
+              public func prepareModel() {}
+              public func requestAuthorization(completion: @escaping (Bool) -> Void) { completion(true) }
+              public func startRecording(autoFinalizeOnSilence: Bool = true) { isRecording = true }
+              public func stopRecordingAndTranscribe(completion: ((String?) -> Void)? = nil) { isRecording = false; completion?(nil) }
+              public func stopRecordingWithoutTranscription() { isRecording = false }
+              public func startTranscription() { startRecording() }
+              public func stopTranscription() { stopRecordingAndTranscribe() }
+              public func appendAudioBuffer(_ buffer: AVAudioPCMBuffer) {}
+              public func reset() { isRecording = false; isTranscribing = false; currentText = "" }
+          }
+          func whisperIsNonSpeechAnnotation(_ segment: String) -> Bool {
+              let text = segment.trimmingCharacters(in: .whitespacesAndNewlines)
+              guard let first = text.first, let last = text.last, text.count >= 2 else { return false }
+              let pairs: [Character: Character] = ["*": "*", "[": "]", "(": ")", "♪": "♪", "♫": "♫"]
+              if let closing = pairs[first], last == closing { return true }
+              return text.allSatisfy { "♪♫ .".contains($0) }
+          }
+          SWIFT
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("SarahIA/SarahIA.xcodeproj/project.pbxproj")
+          s = p.read_text()
+          s, a = re.subn(r'\s*"-framework",\s*whisper,', '', s)
+          s, b = re.subn(r'\s*"-framework",\s*llama,', '', s)
+          if a != 2 or b != 2: raise SystemExit(f"Unexpected simulator linker entries whisper={a} llama={b}")
+          p.write_text(s)
+          PY
+          xcodebuild -project SarahIA/SarahIA.xcodeproj -scheme SarahIA -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/DerivedData" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO CURRENT_PROJECT_VERSION=1228 SWIFT_TREAT_WARNINGS_AS_ERRORS=NO build | tee "$RUNNER_TEMP/build.log"
+          # The iOS scheme already builds and embeds the Watch simulator product.
+          echo "IOS_APP=$(find "$RUNNER_TEMP/DerivedData" -name SarahIA.app -type d -print -quit)" >> "$GITHUB_ENV"
+          echo "WATCH_APP=$(find "$RUNNER_TEMP/DerivedData" -path '*SarahiaWatch.app' -type d -print -quit)" >> "$GITHUB_ENV"
+      - name: Capturer l’interface réelle sur iPhone grand écran
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p appstore-captures
+          PHONE=$(python3 - <<'PY'
+          import json, subprocess
+          def sim(*args):
+              return subprocess.check_output(['xcrun','simctl',*args], text=True, timeout=90)
+          options=('iPhone 18 Pro Max','iPhone 17 Pro Max','iPhone 16 Pro Max')
+          devs=json.loads(sim('list','devices','available','--json'))['devices']
+          for name in options:
+              for devices in devs.values():
+                  for d in devices:
+                      if d['name']==name:
+                          print(d['udid']); raise SystemExit
+          types=json.loads(sim('list','devicetypes','--json'))['devicetypes']
+          runtimes=json.loads(sim('list','runtimes','--json'))['runtimes']
+          newest=max((r for r in runtimes if '.iOS-' in r['identifier'] and r.get('isAvailable')),
+                     key=lambda r: tuple(int(n) for n in r['version'].split('.')))
+          dtype=next(t for name in options for t in types if t['name']==name)
+          print(sim('create','LAM-Store-Capture',dtype['identifier'],newest['identifier']).strip())
+          PY
+          )
+          trap 'xcrun simctl shutdown "$PHONE" || true' EXIT
+          xcrun simctl boot "$PHONE" || true
+          xcrun simctl bootstatus "$PHONE" -b
+          xcrun simctl status_bar "$PHONE" override --time 9:41 --batteryState charged --batteryLevel 100 || true
+          test -d "$IOS_APP"
+          xcrun simctl install "$PHONE" "$IOS_APP"
+          xcrun simctl privacy "$PHONE" grant notifications com.localagentllm.apple || true
+          xcrun simctl launch "$PHONE" com.localagentllm.apple -AppleLanguages '(fr)' -AppleLocale fr_FR
+          sleep 12
+          IMG=appstore-captures/01-LAM-iPhone-FR.png
+          xcrun simctl io "$PHONE" screenshot "$IMG"
+          test "$(sips -g pixelWidth "$IMG" | awk '/pixelWidth/{print $2}')" = 1320
+          test "$(sips -g pixelHeight "$IMG" | awk '/pixelHeight/{print $2}')" = 2868
+      - name: Archiver les captures pour inspection visuelle
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: LAM-312-captures-a-verifier
+          path: appstore-captures/
+          if-no-files-found: warn
+          retention-days: 10
