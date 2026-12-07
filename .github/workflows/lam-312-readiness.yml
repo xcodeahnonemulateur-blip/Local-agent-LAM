@@ -1,0 +1,85 @@
+name: Audit en lecture seule de l’App Store 3.1.2
+on:
+  push:
+    branches: [audit/lam-312-readiness-20261207]
+    paths: ['.github/workflows/lam-312-readiness.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install --quiet "pyjwt[crypto]==2.10.1"
+      - name: Vérifier sans modifier chez Apple
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: |
+          python - <<'PY'
+          import base64, json, os, time, urllib.error, urllib.parse, urllib.request
+          import jwt
+          
+          app = '6836798813'
+          key = os.environ['ASC_KEY']
+          if 'BEGIN PRIVATE KEY' not in key:
+              key = base64.b64decode(key).decode()
+          now = int(time.time())
+          token = jwt.encode({'iss': os.environ['ASC_ISSUER'], 'iat': now, 'exp': now+600, 'aud': 'appstoreconnect-v1'}, key, algorithm='ES256', headers={'kid': os.environ['ASC_KEY_ID']})
+          
+          def read(label, path, query=None):
+              url = 'https://api.appstoreconnect.apple.com/' + path
+              if query:
+                  url += '?' + urllib.parse.urlencode(query)
+              req = urllib.request.Request(url, headers={'Authorization': 'Bearer '+token}, method='GET')
+              try:
+                  with urllib.request.urlopen(req, timeout=15) as result:
+                      return json.load(result)
+              except urllib.error.HTTPError as error:
+                  print(f'{label}: HTTP {error.code}; non vérifié')
+              except (TimeoutError, urllib.error.URLError):
+                  print(f'{label}: indisponible; non vérifié')
+              return {}
+          
+          def attributes(record):
+              return record.get('attributes', {}) if isinstance(record, dict) else {}
+          
+          versions = read('Versions', f'v1/apps/{app}/appStoreVersions', {'filter[platform]':'IOS', 'filter[versionString]':'3.1.2'})
+          version = next((v for v in versions.get('data', []) if attributes(v).get('versionString') == '3.1.2'), None)
+          if version:
+              id = version['id']
+              a = attributes(version)
+              print('Version 3.1.2 :', a.get('appVersionState') or a.get('appStoreState'), '| Copyright présent :', bool(a.get('copyright')))
+              build = read('Build associé', f'v1/appStoreVersions/{id}/build')
+              print('Build associé :', attributes(build.get('data', {})).get('version') or 'aucun ou non vérifié')
+              detail = read('Informations App Review', f'v1/appStoreVersions/{id}/appStoreReviewDetail')
+              if detail.get('data'):
+                  review = attributes(detail['data'])
+                  print('Coordonnées de revue complètes :', all(bool(review.get(k)) for k in ('contactFirstName','contactLastName','contactEmail','contactPhone')), '| Identifiants de démo exigés :', review.get('demoAccountRequired'))
+              locs = read('Localisations', f'v1/appStoreVersions/{id}/appStoreVersionLocalizations', {'limit':50})
+              for loc in locs.get('data', []):
+                  a = attributes(loc)
+                  print('Fiche', a.get('locale'), '| description :', bool(a.get('description')), '| mots-clés :', bool(a.get('keywords')), '| support :', bool(a.get('supportUrl')), '| nouveautés :', bool(a.get('whatsNew')))
+                  sets = read('Groupes de captures', f"v1/appStoreVersionLocalizations/{loc['id']}/appScreenshotSets", {'include':'appScreenshots', 'limit':30,'limit[appScreenshots]':10})
+                  if 'data' in sets:
+                      assets = sets.get('included',[])
+                      def state(id):
+                          return next((attributes(x).get('assetDeliveryState',{}).get('state') for x in assets if x['id']==id), None)
+                      print('Captures',a.get('locale'),[(attributes(x).get('screenshotDisplayType'), sum(state(r['id'])=='COMPLETE' for r in x.get('relationships',{}).get('appScreenshots',{}).get('data',[]))) for x in sets['data']])
+          else:
+              print('Brouillon version 3.1.2 introuvable ou non vérifié.')
+          availability = read('Disponibilité', f'v1/apps/{app}/appAvailabilityV2', {'include':'territoryAvailabilities','limit[territoryAvailabilities]':200})
+          if 'data' in availability:
+              entries = [x for x in availability.get('included',[]) if x.get('type')=='territoryAvailabilities']
+              if not entries:
+                  availability_id = availability['data']['id'] if isinstance(availability['data'],dict) else None
+                  if availability_id:
+                      entries = read('Territoires',f'v2/appAvailabilities/{availability_id}/territoryAvailabilities',{'include':'territory','limit':200}).get('data',[])
+              for code in ('USA','FRA','ISR'):
+                  row=next((x for x in entries if x.get('relationships',{}).get('territory',{}).get('data',{}).get('id')==code), None)
+                  print('Distribution', code, ':', attributes(row).get('available', 'non vérifiée'))
+          PY
