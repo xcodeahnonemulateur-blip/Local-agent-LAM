@@ -1,8 +1,8 @@
-name: LAM 1226 - iPhone et Watch vers TestFlight via GitHub
-run-name: LAM 1226 - un IPA iPhone 7 et récents, Watch et modèle local
+name: LAM 1227 - iPhone et Watch vers TestFlight via GitHub
+run-name: LAM 1227 - un IPA iPhone 7 et récents, Watch et modèle local
 on:
   push:
-    branches: [ci/lam-native-testflight-1226]
+    branches: [ci/lam-native-testflight-1227]
     paths:
       - '.github/workflows/lam-testflight-1226.yml'
 permissions:
@@ -41,6 +41,8 @@ jobs:
           python3 .github/scripts/test_live_whisper_bootstrap.py
           python3 .github/scripts/test_check_universal_lam_ipa.py
           python3 .github/scripts/test_ios15_single_ipa_source.py
+          python3 .github/scripts/test_lam_device_model_selection.py
+          python3 .github/scripts/test_lam_accessible_assistance.py
           python3 .github/scripts/test_vision_round_table.py
           python3 .github/scripts/test_agent_chat_icon_layout.py
           python3 .github/scripts/test_agent_chat_native.py
@@ -55,7 +57,7 @@ jobs:
           python3 .github/scripts/test_live_accents_and_continuity.py
           python3 .github/scripts/test_native_rating_policy.py
           xcrun swiftc -frontend -parse SarahIA/SarahiaWatch/SarahiaWatchApp.swift
-          for file in SarahIA/SarahIA/Views/{BureauOvaleView,ChatScreenView,SettingsView}.swift SarahIA/SarahIA/ViewModels/ChatViewModel.swift SarahIA/SarahIA/Services/{SarahActionCoordinator,MultiAgentVoiceManager,SpeechManager,TranslationEngine}.swift; do
+          for file in SarahIA/SarahIA/ContentView.swift SarahIA/SarahIA/Views/{BureauOvaleView,ChatScreenView,SettingsView,LAMLegacyHomeView,VoiceOrbModalView}.swift SarahIA/SarahIA/ViewModels/ChatViewModel.swift SarahIA/SarahIA/Services/{SarahActionCoordinator,MultiAgentVoiceManager,SpeechManager,TranslationEngine,AIService}.swift; do
             xcrun swiftc -frontend -parse "$file"
           done
 
@@ -186,7 +188,7 @@ jobs:
 
       - name: Numéro de build
         env:
-          LAM_BUILD_NUMBER: '1226'
+          LAM_BUILD_NUMBER: '1227'
           LAM_APP_VERSION: '3.1.2'
         run: |
           set -euo pipefail
