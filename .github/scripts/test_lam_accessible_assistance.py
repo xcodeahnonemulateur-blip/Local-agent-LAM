@@ -28,17 +28,27 @@ class AssistedActionSourceContract(unittest.TestCase):
         stop = model.split("func stopAssistance()", 1)[1].split("static func videoLinkForReview", 1)[0]
         for key in ("pendingAssistanceID = nil", "assistanceRequest = nil", "stopVoiceConversation()", "cancelCurrentGeneration()"):
             self.assertIn(key, stop)
-        self.assertIn("stopVoiceScreen()", model.split("public func stopVoiceConversation", 1)[1])
         self.assertIn('accessibilityIdentifier("sarah.voice.stopEverything")',
                       (APP / "Views/VoiceOrbModalView.swift").read_text())
 
-    def test_alarm_and_capture_permission_keys(self):
+    def test_alarm_and_photo_permission_keys(self):
         manifest = plistlib.loads((APP / "Info.plist").read_bytes())
         self.assertIn("NSAlarmKitUsageDescription", manifest)
         self.assertIn("NSPhotoLibraryAddUsageDescription", manifest)
-        self.assertIn("screen-capture", manifest["UIBackgroundModes"])
         self.assertIn("/* AssistedActionsView.swift in Sources */,",
                       (ROOT / "SarahIA.xcodeproj/project.pbxproj").read_text())
+
+    def test_voice_does_not_capture_screen(self):
+        manifest = plistlib.loads((APP / "Info.plist").read_bytes())
+        self.assertNotIn("screen-capture", manifest["UIBackgroundModes"])
+        self.assertNotIn("NSScreenCaptureUsageDescription", manifest)
+        self.assertFalse((APP / "Services/LAMScreenCapture.swift").exists())
+        orb = (APP / "Views/VoiceOrbModalView.swift").read_text()
+        self.assertNotIn("requestVoiceScreen", orb)
+        self.assertIn("viewModel.stopVoiceConversation()", orb.split("UIApplication.didEnterBackgroundNotification", 1)[1])
+        model = (APP / "ViewModels/ChatViewModel.swift").read_text()
+        self.assertNotIn("answerVoiceScreenQuestion", model)
+        self.assertIn("self.sendMessage(cleaned, isSpokenInput: true)", model)
 
 
 if __name__ == "__main__":

@@ -344,7 +344,7 @@ public struct ChatScreenView: View {
                     .background(Circle().fill(Color.white.opacity(0.12)))
             }
             .buttonStyle(PlainButtonStyle())
-            .accessibilityLabel("Tout arrêter : mode vocal et partage d’écran")
+            .accessibilityLabel("Tout arrêter : mode vocal")
             .accessibilityIdentifier("sarah.voice.compactStop")
 
             Button {

@@ -69,10 +69,7 @@
 	<array>
 		<string>audio</string>
 		<string>fetch</string>
-		<string>screen-capture</string>
 	</array>
-	<key>NSScreenCaptureUsageDescription</key>
-	<string>Quand tu choisis de partager ton écran en mode vocal, Sarah peut en décrire le contenu sur cet iPhone, sans enregistrer ni envoyer d’image.</string>
 	<key>NSAlarmKitUsageDescription</key>
 	<string>Sarah programme uniquement les alarmes que tu vérifies et confirmes.</string>
 	<key>NSMicrophoneUsageDescription</key>
