@@ -29,13 +29,13 @@ class DeviceModelSelection(unittest.TestCase):
 
     def test_ram_gate_applies_even_to_known_devices(self):
         body = content.split("static func packTier", 1)[1].split("static var tier", 1)[0]
-        self.assertNotIn("deviceNames[", body)
-        self.assertIn('!identifier.hasPrefix("iPhone9,")', body)
+        self.assertIn("deviceNames[identifier] != nil, memory >=", body)
+        self.assertIn('identifier.hasPrefix("iPhone9,")', body)
         self.assertIn('memory >= 5_200_000_000 else { return "Lite" }', body)
-        self.assertIn('[tier == "Lite" ? liteChat : standardChat]', content)
+        self.assertIn('[usesSmallDownload ? liteChat : standardChat]', content)
 
     def test_lite_uses_signed_bundle_before_download(self):
-        self.assertIn('guard tier == "Lite" else { return nil }', content)
+        self.assertIn('guard tier == "Legacy" else { return nil }', content)
         self.assertIn('return LegacyBundledModel.locate()', content)
         self.assertIn('bundledLiteChatURL ?? installed(recommended[0])', content)
         self.assertIn('static var ready: Bool { chatURL != nil }', content)
@@ -43,6 +43,13 @@ class DeviceModelSelection(unittest.TestCase):
         self.assertIn('if let pack = SarahEnginePackInstaller.chatURL', downloader)
         self.assertIn('modelURL.lastPathComponent == LegacyBundledModel.basename + ".gguf"', runtime)
         self.assertIn('compact: useCompactRuntime', runtime)
+
+    def test_legacy_question_is_visible_before_inference_and_failure_is_visible(self):
+        ask = legacy.split("private func ask()", 1)[1]
+        self.assertLess(ask.index("turns.append(turn)"), ask.index("QwenLocalCodeRuntime.shared.generate("))
+        self.assertIn("turns[index].answer = response", ask)
+        self.assertIn("turns[index].answer = error.localizedDescription", ask)
+        self.assertNotIn('"Modèle prêt"', legacy)
 
     def test_settings_use_the_same_source_as_the_installer(self):
         self.assertNotIn('HardwareDetector.recommendModel()', settings)

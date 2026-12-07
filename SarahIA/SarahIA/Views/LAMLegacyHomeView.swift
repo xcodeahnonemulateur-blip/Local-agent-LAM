@@ -452,7 +452,7 @@ private struct LegacyBundledChatView: View {
     private struct Turn: Identifiable {
         let id = UUID()
         let question: String
-        let answer: String
+        var answer: String?
     }
 
     @State private var turns: [Turn] = []
@@ -468,7 +468,7 @@ private struct LegacyBundledChatView: View {
             HStack {
                 Text("Chat local").font(.headline)
                 Spacer()
-                Text(model != nil ? "Modèle prêt" : "Modèle indisponible")
+                Text(model != nil ? "Modèle intégré" : "Modèle indisponible")
                     .font(.caption)
             }
             if !status.isEmpty {
@@ -484,7 +484,9 @@ private struct LegacyBundledChatView: View {
                     ForEach(turns) { turn in
                         VStack(alignment: .leading, spacing: 4) {
                             Text(turn.question).font(.subheadline.bold())
-                            Text(turn.answer).font(.body).textSelection(.enabled)
+                            if let answer = turn.answer {
+                                Text(answer).font(.body).textSelection(.enabled)
+                            }
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
@@ -524,6 +526,9 @@ private struct LegacyBundledChatView: View {
         }
         let safe = clean.replacingOccurrences(of: "<|", with: "")
             .replacingOccurrences(of: "|>", with: "")
+        let turn = Turn(question: clean, answer: nil)
+        if turns.count >= 12 { turns.removeFirst() }
+        turns.append(turn)
         busy = true
         status = "Sarah prépare une réponse…"
         input = ""
@@ -537,14 +542,20 @@ private struct LegacyBundledChatView: View {
         ) { result in
             // The runtime's public completion is delivered on the main queue.
             busy = false
-            if case let .success(response) = result,
-               !response.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                if turns.count >= 12 { turns.removeFirst() }
-                turns.append(Turn(question: clean, answer: response))
+            guard let index = turns.firstIndex(where: { $0.id == turn.id }) else { return }
+            switch result {
+            case .success(let response) where !response.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty:
+                turns[index].answer = response
                 status = ""
-            } else {
+            case .success:
+                turns[index].answer = "Le moteur local n’a produit aucun texte."
                 if input.isEmpty { input = clean }
-                status = "Le modèle n’a pas pu répondre. Réessaie avec une question courte."
+                status = "Tu peux renvoyer la question."
+            case .failure(let error):
+                // Keep the attempted turn and its real failure instead of leaving a blank chat.
+                turns[index].answer = error.localizedDescription
+                if input.isEmpty { input = clean }
+                status = "Tu peux renvoyer la question."
             }
         }
     }

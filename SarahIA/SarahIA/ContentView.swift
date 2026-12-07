@@ -653,6 +653,8 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
         let profiles: [String: DeviceProfile]
     }
     private static let deviceNames: [String: String] = [
+        "iPhone8,1": "iPhone 6s", "iPhone8,2": "iPhone 6s Plus",
+        "iPhone8,4": "iPhone SE (1re génération)",
         "iPhone9,1": "iPhone 7", "iPhone9,3": "iPhone 7",
         "iPhone9,2": "iPhone 7 Plus", "iPhone9,4": "iPhone 7 Plus",
         "iPhone10,1": "iPhone 8", "iPhone10,4": "iPhone 8",
@@ -699,36 +701,38 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
         return "Appareil non identifié"
     }
 
-    // Marketing names never bypass the minimum measured physical memory for a pack.
+    // A known phone still needs the required RAM. An unknown identifier never
+    // borrows the name of a different iPhone or downloads the largest pack.
     static func packTier(identifier: String, memory: UInt64) -> String {
-        guard !identifier.hasPrefix("iPhone9,"), !identifier.hasPrefix("iPhone10,"),
-              memory >= 5_200_000_000 else { return "Lite" }
+        if identifier.hasPrefix("iPhone8,") || identifier.hasPrefix("iPhone9,") ||
+           identifier.hasPrefix("iPhone10,") || memory < 3_000_000_000 { return "Legacy" }
+        guard deviceNames[identifier] != nil, memory >= 5_200_000_000 else { return "Lite" }
         return memory >= 7 * 1024 * 1024 * 1024 ? "Performance" : "Compact"
     }
     static var tier: String { packTier(identifier: deviceIdentifier, memory: memory) }
     static var contextTokens: Int {
-        let safe = tier == "Performance" ? 4096 : (tier == "Lite" ? 1024 : 2048)
+        let safe = tier == "Performance" ? 4096 : (tier == "Lite" || tier == "Legacy" ? 1024 : 2048)
         return min(safe, deviceProfile?.contextTokens ?? safe)
     }
     static var packLabel: String {
-        let mode = tier == "Lite" ? "Léger" : (tier == "Performance" ? "Performance" : "Optimisé")
+        let mode = tier == "Legacy" ? "Intégré" : (tier == "Lite" ? "Léger" : (tier == "Performance" ? "Performance" : "Optimisé"))
         return detectedDeviceName + " · " + mode
     }
     static var textModelStatus: String {
-        if bundledLiteChatURL != nil { return "Modèle léger intégré" }
-        if chatURL != nil { return tier == "Lite" ? "Pack léger installé" : "Pack optimisé installé" }
-        return tier == "Lite" ? "Pack léger à installer" : "Pack optimisé à installer"
+        if bundledLiteChatURL != nil { return "0,5B · ultra-léger intégré" }
+        let label = usesSmallDownload ? "0,5B · léger" : "1,5B · optimisé"
+        return label + (chatURL != nil ? " installé" : " à installer")
     }
     static var bundledLiteChatURL: URL? {
-        // Only low-memory chat uses the signed compact model packaged for older phones.
-        guard tier == "Lite" else { return nil }
+        guard tier == "Legacy" else { return nil }
         return LegacyBundledModel.locate()
     }
+    private static var usesSmallDownload: Bool { tier == "Legacy" || tier == "Lite" }
     static var bundledSpeechURL: URL? {
         Bundle.main.url(forResource: "ggml-base", withExtension: "bin", subdirectory: "WhisperModels")
     }
     static var recommended: [Asset] {
-        [tier == "Lite" ? liteChat : standardChat]
+        [usesSmallDownload ? liteChat : standardChat]
     }
     private static func downloadURL(for asset: Asset) -> URL? {
         if asset.name == standardChat.name, let profile = deviceProfile {

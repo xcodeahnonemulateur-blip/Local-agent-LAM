@@ -94,7 +94,7 @@ public final class QwenLocalCodeRuntime {
             throw NSError(
                 domain: "SarahQwenRuntime",
                 code: 1002,
-                userInfo: [NSLocalizedDescriptionKey: "Impossible de charger le modèle Qwen3 GGUF."]
+                userInfo: [NSLocalizedDescriptionKey: "Le fichier du modèle local n’a pas pu être chargé."]
             )
         }
         defer { llama_model_free(model) }
@@ -103,7 +103,7 @@ public final class QwenLocalCodeRuntime {
             throw NSError(
                 domain: "SarahQwenRuntime",
                 code: 1003,
-                userInfo: [NSLocalizedDescriptionKey: "Tokenizer Qwen3 indisponible."]
+                userInfo: [NSLocalizedDescriptionKey: "Le moteur local n’a pas pu lire le vocabulaire du modèle."]
             )
         }
 
@@ -175,7 +175,7 @@ public final class QwenLocalCodeRuntime {
             throw NSError(
                 domain: "SarahQwenRuntime",
                 code: 1005,
-                userInfo: [NSLocalizedDescriptionKey: "Impossible d'initialiser le contexte Qwen3."]
+                userInfo: [NSLocalizedDescriptionKey: "Le moteur local n’a pas pu réserver la mémoire nécessaire."]
             )
         }
         defer { llama_free(context) }
@@ -215,7 +215,7 @@ public final class QwenLocalCodeRuntime {
                 throw NSError(
                     domain: "SarahQwenRuntime",
                     code: 1007,
-                    userInfo: [NSLocalizedDescriptionKey: "Qwen3 n'a pas pu évaluer le prompt."]
+                    userInfo: [NSLocalizedDescriptionKey: "Le moteur local n’a pas pu lire cette question."]
                 )
             }
             consumed += chunkCount
