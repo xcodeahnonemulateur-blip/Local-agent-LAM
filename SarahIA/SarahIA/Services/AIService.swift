@@ -48,6 +48,7 @@ public final class QwenLocalCodeRuntime {
         compact: Bool = false,
         completion: @escaping (Result<String, Error>) -> Void
     ) {
+        let useCompactRuntime = compact || modelURL.lastPathComponent == LegacyBundledModel.basename + ".gguf"
         queue.async { [weak self] in
             guard let self else { return }
             #if canImport(llama)
@@ -57,7 +58,7 @@ public final class QwenLocalCodeRuntime {
                     system: system,
                     user: user,
                     maxTokens: maxTokens,
-                    compact: compact
+                    compact: useCompactRuntime
                 )
                 DispatchQueue.main.async { completion(.success(value)) }
             } catch {

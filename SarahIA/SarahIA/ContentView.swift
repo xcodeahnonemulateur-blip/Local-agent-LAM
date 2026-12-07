@@ -628,16 +628,18 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
     static let liteSpeech = Asset(name: "ggml-base-q5_1.bin", size: 59707625, sha: "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898")
     static let standardSpeech = Asset(name: "ggml-small-q5_1.bin", size: 190085487, sha: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb")
     static var memory: UInt64 { ProcessInfo.processInfo.physicalMemory }
-    static var deviceIdentifier: String {
+    static let deviceIdentifier: String = {
+        #if targetEnvironment(simulator)
         if let simulated = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] {
             return simulated
         }
+        #endif
         var system = utsname()
-        uname(&system)
+        guard uname(&system) == 0 else { return "" }
         return withUnsafeBytes(of: &system.machine) { raw in
             String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
         }
-    }
+    }()
     private struct DeviceProfile: Decodable {
         let name: String
         let contextTokens: Int
@@ -651,6 +653,20 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
         let profiles: [String: DeviceProfile]
     }
     private static let deviceNames: [String: String] = [
+        "iPhone9,1": "iPhone 7", "iPhone9,3": "iPhone 7",
+        "iPhone9,2": "iPhone 7 Plus", "iPhone9,4": "iPhone 7 Plus",
+        "iPhone10,1": "iPhone 8", "iPhone10,4": "iPhone 8",
+        "iPhone10,2": "iPhone 8 Plus", "iPhone10,5": "iPhone 8 Plus",
+        "iPhone10,3": "iPhone X", "iPhone10,6": "iPhone X",
+        "iPhone11,2": "iPhone XS", "iPhone11,4": "iPhone XS Max",
+        "iPhone11,6": "iPhone XS Max", "iPhone11,8": "iPhone XR",
+        "iPhone12,1": "iPhone 11", "iPhone12,3": "iPhone 11 Pro",
+        "iPhone12,5": "iPhone 11 Pro Max", "iPhone12,8": "iPhone SE (2e génération)",
+        "iPhone13,1": "iPhone 12 mini", "iPhone13,2": "iPhone 12",
+        "iPhone13,3": "iPhone 12 Pro", "iPhone13,4": "iPhone 12 Pro Max",
+        "iPhone14,4": "iPhone 13 mini", "iPhone14,5": "iPhone 13",
+        "iPhone14,2": "iPhone 13 Pro", "iPhone14,3": "iPhone 13 Pro Max",
+        "iPhone14,6": "iPhone SE (3e génération)",
         "iPhone14,7": "iPhone 14", "iPhone14,8": "iPhone 14 Plus",
         "iPhone15,2": "iPhone 14 Pro", "iPhone15,3": "iPhone 14 Pro Max",
         "iPhone15,4": "iPhone 15", "iPhone15,5": "iPhone 15 Plus",
@@ -677,21 +693,36 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
               profile.chatURL == release + standardChat.name else { return nil }
         return profile
     }
-    static var tier: String {
-        if deviceNames[deviceIdentifier] != nil {
-            return memory >= 7 * 1024 * 1024 * 1024 ? "Performance" : "Compact"
-        }
-        if memory >= 7 * 1024 * 1024 * 1024 { return "Performance" }
-        if memory >= 5_200_000_000 { return "Compact" }
-        return "Lite"
+    static var detectedDeviceName: String {
+        if let name = deviceNames[deviceIdentifier] { return name }
+        if deviceIdentifier.hasPrefix("iPhone") { return "iPhone (\(deviceIdentifier))" }
+        return "Appareil non identifié"
     }
+
+    // Marketing names never bypass the minimum measured physical memory for a pack.
+    static func packTier(identifier: String, memory: UInt64) -> String {
+        guard !identifier.hasPrefix("iPhone9,"), !identifier.hasPrefix("iPhone10,"),
+              memory >= 5_200_000_000 else { return "Lite" }
+        return memory >= 7 * 1024 * 1024 * 1024 ? "Performance" : "Compact"
+    }
+    static var tier: String { packTier(identifier: deviceIdentifier, memory: memory) }
     static var contextTokens: Int {
-        let safe = tier == "Performance" ? 4096 : 2048
+        let safe = tier == "Performance" ? 4096 : (tier == "Lite" ? 1024 : 2048)
         return min(safe, deviceProfile?.contextTokens ?? safe)
     }
     static var packLabel: String {
-        if let name = deviceNames[deviceIdentifier] { return name + " · Optimisé" }
-        return tier == "Lite" ? "Léger" : (tier == "Performance" ? "Performance" : "Optimisé")
+        let mode = tier == "Lite" ? "Léger" : (tier == "Performance" ? "Performance" : "Optimisé")
+        return detectedDeviceName + " · " + mode
+    }
+    static var textModelStatus: String {
+        if bundledLiteChatURL != nil { return "Modèle léger intégré" }
+        if chatURL != nil { return tier == "Lite" ? "Pack léger installé" : "Pack optimisé installé" }
+        return tier == "Lite" ? "Pack léger à installer" : "Pack optimisé à installer"
+    }
+    static var bundledLiteChatURL: URL? {
+        // Only low-memory chat uses the signed compact model packaged for older phones.
+        guard tier == "Lite" else { return nil }
+        return LegacyBundledModel.locate()
     }
     static var bundledSpeechURL: URL? {
         Bundle.main.url(forResource: "ggml-base", withExtension: "bin", subdirectory: "WhisperModels")
@@ -723,10 +754,13 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
         }
         return url
     }
-    static var chatURL: URL? { installed(recommended[0]) }
+    static var chatURL: URL? { bundledLiteChatURL ?? installed(recommended[0]) }
     static var speechURL: URL? { bundledSpeechURL ?? installed(liteSpeech) ?? installed(standardSpeech) }
-    static var ready: Bool { recommended.allSatisfy { installed($0) != nil } }
-    static var downloadBytes: Int64 { recommended.filter { installed($0) == nil }.reduce(0) { $0 + $1.size } }
+    static var ready: Bool { chatURL != nil }
+    static var downloadBytes: Int64 {
+        if bundledLiteChatURL != nil { return 0 }
+        return recommended.filter { installed($0) == nil }.reduce(0) { $0 + $1.size }
+    }
     @Published private(set) var isInstalled = SarahEnginePackInstaller.ready
     @Published private(set) var isInstalling = false
     @Published private(set) var progress: Double = 0
@@ -788,11 +822,15 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
                 for case let task as URLSessionDownloadTask in tasks {
                     guard !self.completedIDs.contains(task.taskIdentifier),
                           let asset = Self.asset(for: task) else { continue }
+                    guard !Self.ready, Self.recommended.contains(where: { $0.name == asset.name }) else {
+                        task.cancel()
+                        continue
+                    }
                     self.active[task.taskIdentifier] = task
                     self.received[asset.name] = max(0, task.countOfBytesReceived)
                 }
                 // A download can have finished before a system suspension during hashing.
-                for asset in Self.recommended where Self.installed(asset) == nil {
+                for asset in Self.recommended where !Self.ready && Self.installed(asset) == nil {
                     if FileManager.default.fileExists(atPath: Self.staging(asset).path),
                        !self.active.values.contains(where: { Self.asset(for: $0)?.name == asset.name }) {
                         self.verifyStaged(asset)
@@ -809,7 +847,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
     }
 
     @MainActor func install() {
-        guard !isInstalling || restoring else { return }
+        guard (!isInstalling || restoring), !Self.ready else { return }
         cancelled = false
         error = nil
         UserDefaults.standard.set(true, forKey: intentKey)
@@ -819,6 +857,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
     }
 
     private func startMissing() {
+        guard !Self.ready else { return }
         do {
             try Self.prepareDirectory()
             let missing = Self.recommended.filter { asset in
@@ -925,14 +964,16 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
                     didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
                     totalBytesExpectedToWrite: Int64) {
-        guard let asset = Self.asset(for: downloadTask), !cancelled else { return }
+        guard let asset = Self.asset(for: downloadTask), !cancelled,
+              !Self.ready, Self.recommended.contains(where: { $0.name == asset.name }) else { return }
         received[asset.name] = max(0, totalBytesWritten)
         refresh()
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
                     didFinishDownloadingTo location: URL) {
-        guard let asset = Self.asset(for: downloadTask), !cancelled else { return }
+        guard let asset = Self.asset(for: downloadTask), !cancelled,
+              !Self.ready, Self.recommended.contains(where: { $0.name == asset.name }) else { return }
         do {
             guard let response = downloadTask.response as? HTTPURLResponse,
                   (200...299).contains(response.statusCode) else { throw URLError(.badServerResponse) }
@@ -952,7 +993,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
         active.removeValue(forKey: task.taskIdentifier)
         if let asset = Self.asset(for: task) {
             received.removeValue(forKey: asset.name)
-            if let failure, !cancelled {
+            if let failure, !cancelled, !Self.ready, Self.recommended.contains(where: { $0.name == asset.name }) {
                 if let data = (failure as NSError).userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
                     UserDefaults.standard.set(data, forKey: "SarahEngine.resume." + asset.name)
                 }

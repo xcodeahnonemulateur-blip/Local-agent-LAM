@@ -1955,9 +1955,10 @@ private struct SarahEngineSettingsView: View {
                         icon: "cpu.fill",
                         tint: .cyan,
                         title: "Moteur texte",
-                        value: HardwareDetector.recommendModel(),
+                        value: SarahEnginePackInstaller.textModelStatus,
                         detail: String(
-                            format: "%.1f Go de RAM détectés",
+                            format: "%@ · %.1f Go de RAM",
+                            SarahEnginePackInstaller.detectedDeviceName,
                             SarahGenerativeModelCatalog.physicalRAMGB
                         )
                     )

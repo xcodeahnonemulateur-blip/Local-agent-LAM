@@ -59,7 +59,7 @@ struct LAMLegacyHomeView: View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Studio").font(.title2.bold())
-                Text("Le bureau de Sarah · mode léger").font(.subheadline).foregroundColor(.secondary)
+                Text(SarahEnginePackInstaller.detectedDeviceName + " · mode léger").font(.subheadline).foregroundColor(.secondary)
             }
             .padding(.horizontal, 14)
             .padding(.top, 8)
@@ -430,7 +430,7 @@ private final class LiteOfficeViewport: SCNView {
 
 /// Assets are verified against the upstream SHA-256 by release CI. The signed
 /// resource is read from the bundle directly (never downloaded or duplicated).
-private enum LegacyBundledModel {
+enum LegacyBundledModel {
     static let basename = "qwen2.5-0.5b-instruct-q2_k"
     static let folder = "LegacyModels"
 

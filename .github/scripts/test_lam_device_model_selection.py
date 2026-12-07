@@ -1,0 +1,55 @@
+"""Source integration tests for the active Sarah Engine pack and model display."""
+from pathlib import Path
+import re
+import unittest
+
+APP = Path(__file__).resolve().parents[2] / "SarahIA/SarahIA"
+content = (APP / "ContentView.swift").read_text()
+settings = (APP / "Views/SettingsView.swift").read_text()
+legacy = (APP / "Views/LAMLegacyHomeView.swift").read_text()
+runtime = (APP / "Services/AIService.swift").read_text()
+downloader = (APP / "Services/BackgroundModelDownloader.swift").read_text()
+names = dict(re.findall(r'"(iPhone[\d,]+)": "([^"]+)"', content))
+
+
+class DeviceModelSelection(unittest.TestCase):
+    def test_device_names_include_old_and_new_variants(self):
+        for code, name in {
+            "iPhone9,1": "iPhone 7", "iPhone9,3": "iPhone 7", "iPhone9,4": "iPhone 7 Plus",
+            "iPhone11,8": "iPhone XR", "iPhone12,1": "iPhone 11",
+            "iPhone14,7": "iPhone 14", "iPhone15,2": "iPhone 14 Pro",
+            "iPhone18,3": "iPhone 17",
+        }.items():
+            self.assertEqual(names[code], name)
+        self.assertIn('if deviceIdentifier.hasPrefix("iPhone")', content)
+
+    def test_simulator_environment_cannot_override_real_hardware(self):
+        self.assertRegex(content, r'#if targetEnvironment\(simulator\)\s+if let simulated')
+        self.assertIn('guard uname(&system) == 0 else', content)
+
+    def test_ram_gate_applies_even_to_known_devices(self):
+        body = content.split("static func packTier", 1)[1].split("static var tier", 1)[0]
+        self.assertNotIn("deviceNames[", body)
+        self.assertIn('!identifier.hasPrefix("iPhone9,")', body)
+        self.assertIn('memory >= 5_200_000_000 else { return "Lite" }', body)
+        self.assertIn('[tier == "Lite" ? liteChat : standardChat]', content)
+
+    def test_lite_uses_signed_bundle_before_download(self):
+        self.assertIn('guard tier == "Lite" else { return nil }', content)
+        self.assertIn('return LegacyBundledModel.locate()', content)
+        self.assertIn('bundledLiteChatURL ?? installed(recommended[0])', content)
+        self.assertIn('static var ready: Bool { chatURL != nil }', content)
+        self.assertIn('guard !Self.ready else { return }', content)
+        self.assertIn('if let pack = SarahEnginePackInstaller.chatURL', downloader)
+        self.assertIn('modelURL.lastPathComponent == LegacyBundledModel.basename + ".gguf"', runtime)
+        self.assertIn('compact: useCompactRuntime', runtime)
+
+    def test_settings_use_the_same_source_as_the_installer(self):
+        self.assertNotIn('HardwareDetector.recommendModel()', settings)
+        self.assertIn('value: SarahEnginePackInstaller.textModelStatus', settings)
+        self.assertIn('SarahEnginePackInstaller.detectedDeviceName', settings)
+        self.assertIn('SarahEnginePackInstaller.detectedDeviceName', legacy)
+
+
+if __name__ == "__main__":
+    unittest.main()
