@@ -10,7 +10,7 @@ import Vision
 
 @available(iOS 27.0, *)
 @MainActor
-final class LAMScreenCapture: NSObject, SCContentSharingPickerObserver, SCStreamDelegate, SCStreamOutput {
+final class LAMScreenCapture: NSObject, SCStreamDelegate, SCStreamOutput {
     static let shared = LAMScreenCapture()
 
     enum State: Equatable {
@@ -20,6 +20,7 @@ final class LAMScreenCapture: NSObject, SCContentSharingPickerObserver, SCStream
     private let picker = SCContentSharingPicker.shared
     private let renderer = CIContext()
     private var owner: UUID?
+    private var pickerAttempt: LAMScreenPickerAttempt?
     private var stream: SCStream?
     private var captureReady = false
     private var startTask: Task<Void, Never>?
@@ -31,14 +32,17 @@ final class LAMScreenCapture: NSObject, SCContentSharingPickerObserver, SCStream
     private override init() {}
 
     func requestFullDisplay(for session: UUID, onState: @escaping (State) -> Void) {
-        guard owner == nil, UIApplication.shared.applicationState == .active else { return }
+        guard owner == nil else { return }
+        guard UIApplication.shared.applicationState == .active else { onState(.failed); return }
+        let attempt = LAMScreenPickerAttempt(capture: self)
         owner = session
+        pickerAttempt = attempt
         self.onState = onState
         onState(.choosing)
         var configuration = SCContentSharingPickerConfiguration()
         configuration.showsMicrophoneControl = false
         picker.defaultConfiguration = configuration
-        picker.add(self)
+        picker.add(attempt)
         picker.isActive = true
         // This system sheet is the only path to a capture filter. No in-app
         // imitation, saved authorization, recording, or network transport.
@@ -75,7 +79,9 @@ final class LAMScreenCapture: NSObject, SCContentSharingPickerObserver, SCStream
         owner = nil
         clearFrame()
         captureReady = false
-        picker.remove(self)
+        let previousAttempt = pickerAttempt
+        pickerAttempt = nil
+        if let previousAttempt { picker.remove(previousAttempt) }
         picker.isActive = false
         let previous = stream
         stream = nil
@@ -87,8 +93,8 @@ final class LAMScreenCapture: NSObject, SCContentSharingPickerObserver, SCStream
         callback?(state)
     }
 
-    private func accept(_ filter: SCContentFilter, for existing: SCStream?) {
-        guard let session = owner else { return }
+    fileprivate func accept(_ filter: SCContentFilter, for existing: SCStream?, attempt: UUID) {
+        guard pickerAttempt?.token == attempt, let session = owner else { return }
         if let existing {
             // Do not keep a frame from the source that the system replaced.
             guard existing === stream else { return }
@@ -127,20 +133,14 @@ final class LAMScreenCapture: NSObject, SCContentSharingPickerObserver, SCStream
         }
     }
 
-    nonisolated func contentSharingPicker(_ picker: SCContentSharingPicker,
-                                          didUpdateWith filter: SCContentFilter, for stream: SCStream?) {
-        Task { @MainActor [weak self] in self?.accept(filter, for: stream) }
+    fileprivate func pickerCancelled(for stream: SCStream?, attempt: UUID) {
+        guard pickerAttempt?.token == attempt, stream == nil, self.stream == nil else { return }
+        finish(.ended)
     }
 
-    nonisolated func contentSharingPicker(_ picker: SCContentSharingPicker, didCancelFor stream: SCStream?) {
-        Task { @MainActor [weak self] in
-            guard let self, stream == nil, self.stream == nil else { return }
-            self.finish(.ended)
-        }
-    }
-
-    nonisolated func contentSharingPickerStartDidFailWithError(_ error: Error) {
-        Task { @MainActor [weak self] in self?.finish(.failed) }
+    fileprivate func pickerFailed(attempt: UUID) {
+        guard pickerAttempt?.token == attempt, stream == nil else { return }
+        finish(.failed)
     }
 
     nonisolated func stream(_ stream: SCStream, didStopWithError error: Error) {
@@ -188,6 +188,32 @@ final class LAMScreenCapture: NSObject, SCContentSharingPickerObserver, SCStream
         let ci = CIImage(cvPixelBuffer: buffer)
         guard let image = renderer.createCGImage(ci, from: ci.extent) else { clearFrame(); return }
         frame = (UIImage(cgImage: image), now)
+    }
+}
+
+// A fresh observer carries the identity of this specific system picker attempt.
+// Queued callbacks from a stopped attempt may arrive after a new one begins.
+@available(iOS 27.0, *)
+private final class LAMScreenPickerAttempt: NSObject, SCContentSharingPickerObserver {
+    let token = UUID()
+    private weak var capture: LAMScreenCapture?
+
+    init(capture: LAMScreenCapture) {
+        self.capture = capture
+        super.init()
+    }
+
+    func contentSharingPicker(_ picker: SCContentSharingPicker,
+                              didUpdateWith filter: SCContentFilter, for stream: SCStream?) {
+        Task { @MainActor [weak capture, token] in capture?.accept(filter, for: stream, attempt: token) }
+    }
+
+    func contentSharingPicker(_ picker: SCContentSharingPicker, didCancelFor stream: SCStream?) {
+        Task { @MainActor [weak capture, token] in capture?.pickerCancelled(for: stream, attempt: token) }
+    }
+
+    func contentSharingPickerStartDidFailWithError(_ error: Error) {
+        Task { @MainActor [weak capture, token] in capture?.pickerFailed(attempt: token) }
     }
 }
 
