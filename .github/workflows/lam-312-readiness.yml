@@ -82,4 +82,22 @@ jobs:
               for code in ('USA','FRA','ISR'):
                   row=next((x for x in entries if x.get('relationships',{}).get('territory',{}).get('data',{}).get('id')==code), None)
                   print('Distribution', code, ':', attributes(row).get('available', 'non vérifiée'))
+          live = read('Anciennes captures',f'v1/apps/{app}/appStoreVersions',{'filter[platform]':'IOS','filter[versionString]':'3.1.1'})
+          for item in live.get('data', []):
+              locs = read('Localisations 3.1.1', f"v1/appStoreVersions/{item['id']}/appStoreVersionLocalizations", {'limit':50})
+              for loc in locs.get('data',[]):
+                  lang = attributes(loc).get('locale')
+                  if lang not in ('fr-FR','he'): continue
+                  sets = read('Captures 3.1.1',f"v1/appStoreVersionLocalizations/{loc['id']}/appScreenshotSets",{'include':'appScreenshots','limit':30,'limit[appScreenshots]':10})
+                  print('Formats source 3.1.1',lang,[(attributes(x).get('imageAsset',{}).get('width'),attributes(x).get('imageAsset',{}).get('height'),attributes(x).get('assetDeliveryState',{}).get('state')) for x in sets.get('included',[])])
+          library = read('Bibliothèque médias', f'v1/apps/{app}/assetLibrary')
+          data=library.get('data') or {}
+          rel=data.get('relationships',{})
+          for field in ('images','imageAssets','appAssetLibraryImages'):
+              endpoint=rel.get(field,{}).get('links',{}).get('related')
+              if not endpoint or not endpoint.startswith('https://api.appstoreconnect.apple.com/v1/'): continue
+              photos=read('Images bibliothèque',endpoint.removeprefix('https://api.appstoreconnect.apple.com/'))
+              print('Formats bibliothèque',[(attributes(x).get('imageAsset',{}).get('width'),attributes(x).get('imageAsset',{}).get('height'),attributes(x).get('assetDeliveryState',{}).get('state')) for x in photos.get('data',[])])
+          if data:
+              print('Relations médias disponibles :', sorted(rel))
           PY
