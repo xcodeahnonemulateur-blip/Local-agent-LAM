@@ -5,6 +5,7 @@ on:
     branches: [ci/lam-native-testflight-1227]
     paths:
       - '.github/workflows/lam-testflight-1226.yml'
+# The source preflight checks that the release branch matches the build number.
 permissions:
   contents: read
 concurrency:

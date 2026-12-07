@@ -1,5 +1,6 @@
 """Static checks. Does not benchmark the models or execute Swift."""
 from pathlib import Path
+import re
 import unittest
 
 root = Path(__file__).resolve().parents[2]
@@ -40,7 +41,9 @@ class WhisperFamiliesTests(unittest.TestCase):
         self.assertIn("394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2", download)
         self.assertIn("ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb", download)
         self.assertLess(download.index("shasum"), download.index("mv -f"))
-        self.assertIn("branches: [ci/lam-native-testflight-1226]", package)
+        build = re.search(r"(?m)^\s+LAM_BUILD_NUMBER: '(\d+)'$", package)
+        self.assertIsNotNone(build)
+        self.assertIn(f"branches: [ci/lam-native-testflight-{build.group(1)}]", package)
         for model in (turbo, small, "ggml-base"):
             self.assertIn(f"WhisperModels/{model}.bin", package)
         self.assertLess(package.index("stage_whisper_variants.sh"), package.index("ipa-entries.txt"))
