@@ -779,6 +779,8 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
     private var completedIDs = Set<Int>()
     private var restoring = true
     private var cancelled = false
+    private var retryOnReturn = false
+    private var verificationLease: UIBackgroundTaskIdentifier = .invalid
     private var backgroundCompletion: (() -> Void)?
     private var backgroundEventsFinished = false
 
@@ -835,14 +837,24 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
                 }
                 // A download can have finished before a system suspension during hashing.
                 for asset in Self.recommended where !Self.ready && Self.installed(asset) == nil {
-                    if FileManager.default.fileExists(atPath: Self.staging(asset).path),
-                       !self.active.values.contains(where: { Self.asset(for: $0)?.name == asset.name }) {
+                    let staged = Self.staging(asset)
+                    let destination = Self.directory.appendingPathComponent(asset.name)
+                    guard !self.active.values.contains(where: { Self.asset(for: $0)?.name == asset.name }) else { continue }
+                    // If the process stopped between moving the verified file and
+                    // writing its marker, re-hash that file instead of downloading again.
+                    if FileManager.default.fileExists(atPath: staged.path) {
                         self.verifyStaged(asset)
+                    } else if (try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize) == Int(asset.size) {
+                        self.verifyStaged(asset, recoveredDestination: destination)
                     }
                 }
                 self.restoring = false
-                if UserDefaults.standard.bool(forKey: self.intentKey), self.error == nil {
-                    self.startMissing()
+                if UserDefaults.standard.bool(forKey: self.intentKey) {
+                    if self.retryOnReturn && UIApplication.shared.applicationState == .active {
+                        self.retryOnReturn = false
+                        self.error = nil
+                    }
+                    if self.error == nil { self.startMissing() }
                 }
                 self.refresh()
                 self.finishBackgroundEventsIfPossible()
@@ -854,6 +866,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
         guard (!isInstalling || restoring), !Self.ready else { return }
         cancelled = false
         error = nil
+        retryOnReturn = false
         UserDefaults.standard.set(true, forKey: intentKey)
         isInstalling = true
         status = "Préparation…"
@@ -886,6 +899,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
                     task = network.downloadTask(with: url)
                 }
                 task.taskDescription = asset.name
+                task.countOfBytesClientExpectsToReceive = asset.size
                 active[task.taskIdentifier] = task
                 received[asset.name] = 0
                 task.resume()
@@ -895,6 +909,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
 
     @MainActor func cancel() {
         cancelled = true
+        retryOnReturn = false
         UserDefaults.standard.set(false, forKey: intentKey)
         for task in active.values {
             if let asset = Self.asset(for: task) {
@@ -907,6 +922,26 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
     }
 
     func refreshInstallationStatus() { refresh() }
+
+    // The delegate may not emit byte updates while the view is inactive.
+    // Read the system-owned tasks on return; never start a second copy.
+    @MainActor func resumeAfterForegrounding() {
+        guard !restoring else { return }
+        for (id, task) in active {
+            guard !completedIDs.contains(id), let asset = Self.asset(for: task) else { continue }
+            received[asset.name] = max(received[asset.name] ?? 0, task.countOfBytesReceived)
+        }
+        guard !cancelled, !Self.ready, UserDefaults.standard.bool(forKey: intentKey) else {
+            refresh()
+            return
+        }
+        if active.isEmpty && verifying.isEmpty {
+            retryOnReturn = false
+            error = nil
+            startMissing()
+        }
+        refresh()
+    }
 
     private func refresh() {
         let assets = Self.recommended
@@ -926,8 +961,11 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
             return
         }
         isInstalling = false
-        UserDefaults.standard.set(false, forKey: intentKey)
+        if isInstalled || cancelled || !retryOnReturn {
+            UserDefaults.standard.set(false, forKey: intentKey)
+        }
         if isInstalled {
+            retryOnReturn = false
             status = "Sarah Engine installé"
             error = nil
             if !wasInstalled {
@@ -939,6 +977,8 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
         } else if cancelled {
             status = "Installation annulée"
             error = "Les composants déjà vérifiés sont conservés."
+        } else if retryOnReturn {
+            status = "Téléchargement interrompu · reprise à la réouverture"
         } else if error != nil {
             status = "Installation interrompue · Réessayez"
         } else {
@@ -953,7 +993,9 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
     }
 
     private func finishBackgroundEventsIfPossible() {
-        guard backgroundEventsFinished, !restoring, verifying.isEmpty,
+        // The temporary URL was already moved to durable staging. Do not
+        // hold iOS's session completion while hashing a large file.
+        guard backgroundEventsFinished, !restoring,
               let completion = backgroundCompletion else { return }
         backgroundCompletion = nil
         backgroundEventsFinished = false
@@ -1001,43 +1043,62 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
                 if let data = (failure as NSError).userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
                     UserDefaults.standard.set(data, forKey: "SarahEngine.resume." + asset.name)
                 }
+                let failureCode = (failure as? URLError)?.code
+                retryOnReturn = failureCode == .networkConnectionLost ||
+                    failureCode == .notConnectedToInternet || failureCode == .timedOut ||
+                    failureCode == .cancelled || failureCode == .backgroundSessionWasDisconnected
                 error = failure.localizedDescription
             }
         }
         refresh()
     }
 
-    private func verifyStaged(_ asset: Asset) {
+    private func verifyStaged(_ asset: Asset, recoveredDestination: URL? = nil) {
         guard verifying.insert(asset.name).inserted else { return }
+        if verificationLease == .invalid {
+            verificationLease = UIApplication.shared.beginBackgroundTask(withName: "Sarah Engine model verification") { [weak self] in
+                DispatchQueue.main.async { self?.endVerificationLease() }
+            }
+        }
         refresh()
         verificationQueue.async { [weak self] in
             let staging = Self.staging(asset)
             var failure: String?
             do {
-                try Self.verify(staging, asset: asset)
+                try Self.verify(recoveredDestination ?? staging, asset: asset)
                 let destination = Self.directory.appendingPathComponent(asset.name)
                 let marker = Self.directory.appendingPathComponent(asset.name + ".verified")
                 try? FileManager.default.removeItem(at: marker)
-                if FileManager.default.fileExists(atPath: destination.path) {
-                    try FileManager.default.removeItem(at: destination)
+                if recoveredDestination == nil {
+                    if FileManager.default.fileExists(atPath: destination.path) {
+                        try FileManager.default.removeItem(at: destination)
+                    }
+                    try FileManager.default.moveItem(at: staging, to: destination)
                 }
-                try FileManager.default.moveItem(at: staging, to: destination)
                 try asset.sha.write(to: marker, atomically: true, encoding: .utf8)
                 try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: marker.path)
             } catch {
                 failure = error.localizedDescription
-                try? FileManager.default.removeItem(at: staging)
+                try? FileManager.default.removeItem(at: recoveredDestination ?? staging)
             }
             let result = failure
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.verifying.remove(asset.name)
                 if let result { self.error = result }
+                if self.verifying.isEmpty { self.endVerificationLease() }
                 self.refresh()
                 self.finishBackgroundEventsIfPossible()
             }
         }
     }
+    private func endVerificationLease() {
+        let lease = verificationLease
+        verificationLease = .invalid
+        guard lease != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(lease)
+    }
+
     private static func verify(_ url: URL, asset: Asset) throws {
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }

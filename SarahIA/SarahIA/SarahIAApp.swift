@@ -203,6 +203,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func sceneDidBecomeActive(_ scene: UIScene) {
+        if #available(iOS 16.2, *) {
+            SarahEnginePackInstaller.shared.resumeAfterForegrounding()
+        }
         SessionTimeoutManager.shared.checkAndResetSessionIfNeeded()
         NotificationService.shared.requestPermission()
         SarahWatchBridge.shared.resumePendingNotification()
