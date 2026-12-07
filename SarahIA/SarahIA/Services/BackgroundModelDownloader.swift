@@ -61,12 +61,17 @@ public final class BackgroundModelDownloader: NSObject {
     /// Same model readiness for Chat and its agents. The current pack was
     /// already hash-verified; a legacy installation still needs its budget gate.
     static var readyConversationModelURL: URL? {
-        if let pack = SarahEnginePackInstaller.chatURL {
-            return hasGGUFHeader(pack) ? pack : nil
+        if let pack = SarahEnginePackInstaller.chatURL, hasGGUFHeader(pack) {
+            return pack
         }
-        guard ModelSelectionEngine.shared.isLocalGGUFAllowed(),
-              let legacy = localModelURL, hasGGUFHeader(legacy) else { return nil }
-        return legacy
+        if ModelSelectionEngine.shared.isLocalGGUFAllowed(),
+           let legacy = localModelURL, hasGGUFHeader(legacy) {
+            return legacy
+        }
+        // The signed universal IPA carries this small model for the legacy UI.
+        // Chat and Bureau can also use it offline while the recommended pack
+        // is missing, without downloading anything or marking that pack installed.
+        return LegacyBundledModel.locate()
     }
 
     static func requestConversationModelInstaller() {

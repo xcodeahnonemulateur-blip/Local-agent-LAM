@@ -1130,7 +1130,14 @@ struct SarahEngineInstallerView: View {
                 Text("Le cerveau et le moteur de votre application.").foregroundStyle(.secondary).multilineTextAlignment(.center)
                 Label("Pack \(SarahEnginePackInstaller.packLabel)", systemImage: "checkmark.seal")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(.cyan)
-                Text(engine.isInstalled ? "Votre moteur est installé." : "Installez le modèle de conversation. Whisper est déjà inclus.").multilineTextAlignment(.center)
+                if engine.isInstalled {
+                    Text("Votre moteur est installé.").multilineTextAlignment(.center)
+                } else if LegacyBundledModel.locate() != nil {
+                    Text("Le chat peut démarrer hors ligne avec le modèle léger intégré. Installez le modèle recommandé pour votre iPhone via Wi-Fi. Whisper est déjà inclus.")
+                        .multilineTextAlignment(.center)
+                } else {
+                    Text("Installez le modèle de conversation. Whisper est déjà inclus.").multilineTextAlignment(.center)
+                }
                 if engine.isInstalling {
                     ProgressView(value: engine.progress).tint(.cyan)
                     Text("\(Int(engine.progress * 100)) % · \(engine.status)").font(.subheadline)
