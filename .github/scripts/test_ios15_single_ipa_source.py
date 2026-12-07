@@ -36,7 +36,11 @@ class LegacyBootstrap(unittest.TestCase):
 
     def test_legacy_has_a_signed_bundle_asset_not_a_download(self):
         self.assertIn('folder = "LegacyModels"', legacy)
-        self.assertIn('basename = "qwen2.5-0.5b-instruct-q2_k"', legacy)
+        self.assertIn('basename = "qwen2.5-0.5b-instruct-q3_k_m"', legacy)
+        self.assertIn("values.fileSize == 432_041_824", legacy)
+        workflow = read(ROOT / ".github/workflows/lam-testflight-1226.yml")
+        self.assertIn("LAM_LEGACY_MODEL: qwen2.5-0.5b-instruct-q3_k_m.gguf", workflow)
+        self.assertIn("590d2479d401db206fe12a4562294d2de6211e06338a6e34fbad64b32f1469d0", workflow)
         self.assertIn("bundle.url(forResource:", legacy)
         self.assertIn("Data([0x47, 0x47, 0x55, 0x46])", legacy)
         for not_legacy in ("URLSession", "download", "NavigationStack", "PhotosPicker"):

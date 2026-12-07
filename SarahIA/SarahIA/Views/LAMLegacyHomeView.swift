@@ -431,13 +431,13 @@ private final class LiteOfficeViewport: SCNView {
 /// Assets are verified against the upstream SHA-256 by release CI. The signed
 /// resource is read from the bundle directly (never downloaded or duplicated).
 enum LegacyBundledModel {
-    static let basename = "qwen2.5-0.5b-instruct-q2_k"
+    static let basename = "qwen2.5-0.5b-instruct-q3_k_m"
     static let folder = "LegacyModels"
 
     static func locate(in bundle: Bundle = .main) -> URL? {
         guard let url = bundle.url(forResource: basename, withExtension: "gguf", subdirectory: folder),
               let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
-              values.isRegularFile == true, (values.fileSize ?? 0) > 400_000_000,
+              values.isRegularFile == true, values.fileSize == 432_041_824,
               let file = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? file.close() }
         guard let header = try? file.read(upToCount: 4), header == Data([0x47, 0x47, 0x55, 0x46]) else {
