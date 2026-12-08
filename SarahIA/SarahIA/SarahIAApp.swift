@@ -121,6 +121,15 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
 
     // MARK: - Deep links
 
+    static let engineProgressNotification = Notification.Name("SarahEngineShowProgress")
+    private static var pendingEngineProgressPresentation = false
+
+    static func consumeEngineProgressPresentation() -> Bool {
+        guard pendingEngineProgressPresentation else { return false }
+        pendingEngineProgressPresentation = false
+        return true
+    }
+
     func application(
         _ app: UIApplication,
         open url: URL,
@@ -132,6 +141,13 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
 
     static func handleDeepLink(_ url: URL) {
         guard let host = url.host?.lowercased() else { return }
+
+        if url.scheme?.lowercased() == "localagentllm", host == "engine" {
+            // Keep the intent until the hosting view is mounted on a cold launch.
+            pendingEngineProgressPresentation = true
+            NotificationCenter.default.post(name: engineProgressNotification, object: nil)
+            return
+        }
 
         NotificationCenter.default.post(
             name: NSNotification.Name("SarahOpenDeepLink"),
