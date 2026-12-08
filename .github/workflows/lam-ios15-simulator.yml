@@ -1,0 +1,168 @@
+name: iOS 15 Simulator audit (unsigned)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/lam-unified-ios15-simulator]
+    paths: ['.github/workflows/lam-ios15-simulator.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lam-unified-ios15-simulator
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: macos-15
+    timeout-minutes: 75
+    env:
+      LAM_SIM_ARTIFACTS: ios15-sim-artifacts
+      QWEN_FILE: qwen2.5-0.5b-instruct-q2_k.gguf
+      QWEN_SHA: 9ee36184e616dfc76df4f5dd66f908dbde6979524ae36e6cefb67f532f798cb8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+          persist-credentials: false
+
+      - name: Choose an iOS 15 compatible Xcode
+        run: |
+          set -euo pipefail
+          mkdir -p "$LAM_SIM_ARTIFACTS"
+          find /Applications -maxdepth 1 -name 'Xcode*.app' -print | sort | tee "$LAM_SIM_ARTIFACTS/xcodes.txt"
+          # Xcode 27 has a newer minimum Simulator OS even though it can deploy to iOS 15.
+          for v in 26.3 26.2 26.1.1 26.0.1 16.4 16.2; do
+            for suffix in "" ".0"; do
+              candidate="/Applications/Xcode_$v$suffix.app/Contents/Developer"
+              if [[ -d "$candidate" ]]; then
+                sudo xcode-select -s "$candidate"
+                xcodebuild -version | tee "$LAM_SIM_ARTIFACTS/xcode.txt"
+                exit 0
+              fi
+            done
+          done
+          echo "No supported Xcode selected; see runner inventory." >&2
+          exit 1
+
+      - name: Provision Apple iOS 15.5 only if missing
+        run: |
+          set -euo pipefail
+          xcrun simctl list -j runtimes | tee "$LAM_SIM_ARTIFACTS/runtimes-before.json"
+          available() {
+            xcrun simctl list runtimes -j | python3 -c 'import json,sys; v=json.load(sys.stdin); sys.exit(not any(x.get("isAvailable") and x.get("version") == "15.5" and ".iOS-" in x["identifier"] for x in v["runtimes"]))'
+          }
+          if available; then exit 0; fi
+          xcodebuild -downloadPlatform iOS -buildVersion 15.5 2>&1 | tee "$LAM_SIM_ARTIFACTS/xcode-download.txt" || true
+          if available; then exit 0; fi
+          # Original Xcode 13.4.1 simulator package from Apple's downloadable index.
+          dmg="$RUNNER_TEMP/lam-apple-ios15.5.dmg"
+          mount="$RUNNER_TEMP/lam-apple-ios15.5-mount"
+          mkdir -p "$mount"
+          trap 'hdiutil detach "$mount" -quiet || true; rm -f "$dmg"' EXIT
+          df -h "$RUNNER_TEMP"
+          curl -fL --retry 2 --max-time 1200 \
+            https://devimages-cdn.apple.com/downloads/xcode/simulators/com.apple.pkg.iPhoneSimulatorSDK15_5-15.5.1.1653527639.dmg \
+            -o "$dmg"
+          hdiutil attach "$dmg" -readonly -nobrowse -mountpoint "$mount"
+          pkg=$(find "$mount" -name '*.pkg' -print | sed -n '1p')
+          test -n "$pkg"
+          pkgutil --check-signature "$pkg" | tee "$LAM_SIM_ARTIFACTS/runtime-signature.txt"
+          grep -Eiq 'Apple Inc|Software Update' "$LAM_SIM_ARTIFACTS/runtime-signature.txt"
+          sudo installer -pkg "$pkg" -target / | tee "$LAM_SIM_ARTIFACTS/runtime-install.txt"
+          xcrun simctl list runtimes -j | tee "$LAM_SIM_ARTIFACTS/runtimes-after.json"
+          available
+
+      - name: Verify the exact iPhone 7 simulator or report the explicitly named fallback
+        run: python3 .github/scripts/lam_ios15_select_simulator.py
+
+      - name: Build native iOS Simulator slices
+        run: |
+          set -euo pipefail
+          LLAMA="$RUNNER_TEMP/lam-llama-sim"
+          WHISPER="$RUNNER_TEMP/lam-whisper-sim"
+          git clone --depth 1 --branch v0.4.1 https://github.com/ggml-org/llama.cpp.git "$LLAMA"
+          git clone --depth 1 --branch v1.9.4 https://github.com/ggml-org/whisper.cpp.git "$WHISPER"
+          (
+            cd "$LLAMA"
+            python3 "$GITHUB_WORKSPACE/.github/scripts/configure_ios15_ggml_build.py" \
+              llama-v0.4.1 build-xcframework.sh build-xcframework.ios15.sh
+            bash ./build-xcframework.ios15.sh ios-sim
+          ) 2>&1 | tee "$LAM_SIM_ARTIFACTS/llama-build.txt"
+          (
+            cd "$WHISPER"
+            python3 "$GITHUB_WORKSPACE/.github/scripts/configure_ios15_ggml_build.py" \
+              whisper-v1.9.4 build-xcframework.sh build-xcframework.ios15.sh
+            python3 - <<'PY'
+          from pathlib import Path
+          script = Path("build-xcframework.ios15.sh").read_text()
+          stop = 'echo "Building for iOS devices..."'
+          assert script.count(stop) == 1
+          sim_only = script.split(stop,1)[0].rstrip() + """
+          setup_framework_structure build-ios-sim "$IOS_MIN_OS_VERSION" ios
+          combine_static_libraries build-ios-sim Release-iphonesimulator ios true
+          """
+          Path("build-xcframework.only-sim.sh").write_text(sim_only)
+          PY
+            bash ./build-xcframework.only-sim.sh
+          ) 2>&1 | tee "$LAM_SIM_ARTIFACTS/whisper-build.txt"
+          for entry in "LLAMA_ROOT=$LLAMA" "WHISPER_ROOT=$WHISPER"; do echo "$entry" >> "$GITHUB_ENV"; done
+          test -f "$LLAMA/build-ios-sim/framework/llama.framework/llama"
+          test -f "$WHISPER/build-ios-sim/framework/whisper.framework/whisper"
+
+      - name: Build and install Sarah, with the verified bundled 0.5B model
+        run: |
+          set -euo pipefail
+          xcodebuild -project SarahIA/SarahIA.xcodeproj -scheme SarahIA \
+            -configuration Debug -sdk iphonesimulator -destination "id=$SIM_UDID" \
+            -derivedDataPath "$RUNNER_TEMP/lam-ios15-derived" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO \
+            FRAMEWORK_SEARCH_PATHS="\$(inherited) $LLAMA_ROOT/build-ios-sim/framework $WHISPER_ROOT/build-ios-sim/framework" \
+            LD_RUNPATH_SEARCH_PATHS='$(inherited) @executable_path/Frameworks' \
+            build 2>&1 | tee "$LAM_SIM_ARTIFACTS/xcode-build.txt"
+          APP="$RUNNER_TEMP/lam-ios15-derived/Build/Products/Debug-iphonesimulator/SarahIA.app"
+          test -d "$APP"
+          mkdir -p "$APP/Frameworks" "$APP/LegacyModels"
+          for F in "$LLAMA_ROOT/build-ios-sim/framework/llama.framework" "$WHISPER_ROOT/build-ios-sim/framework/whisper.framework"; do
+            cp -R "$F" "$APP/Frameworks/"
+          done
+          curl -fL --retry 3 "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/6dd44a1fb35d11b5d1b28902876ce3cc9e882d0e/$QWEN_FILE" -o "$APP/LegacyModels/$QWEN_FILE"
+          printf '%s  %s\n' "$QWEN_SHA" "$APP/LegacyModels/$QWEN_FILE" | shasum -a 256 -c - | tee "$LAM_SIM_ARTIFACTS/model-hash.txt"
+          otool -L "$APP/SarahIA" | tee "$LAM_SIM_ARTIFACTS/native-links.txt"
+          grep -q 'llama.framework' "$LAM_SIM_ARTIFACTS/native-links.txt"
+          xcrun simctl status_bar "$SIM_UDID" override --time 9:41 --dataNetwork wifi --wifiMode active --cellularMode active --batteryState unplugged --batteryLevel 100 || true
+          xcrun simctl install "$SIM_UDID" "$APP"
+          xcrun simctl launch "$SIM_UDID" com.localagentllm.apple
+          sleep 5
+          xcrun simctl io "$SIM_UDID" screenshot "$LAM_SIM_ARTIFACTS/launch.png"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Capture the 3D scene, drawer and project editor
+        run: |
+          set -euo pipefail
+          curl -fsSL https://get.maestro.mobile.dev | bash
+          export PATH="$HOME/.maestro/bin:$PATH"
+          export MAESTRO_DRIVER_STARTUP_TIMEOUT=300000
+          maestro --device "$SIM_UDID" test .maestro/ios15-unified-studio.yaml 2>&1 | tee "$LAM_SIM_ARTIFACTS/maestro.txt"
+
+      - name: Upload screenshots and runner evidence (never an app bundle)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lam-ios15-simulator-evidence
+          path: ios15-sim-artifacts/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Shut down temporary simulator
+        if: always()
+        run: |
+          if [[ -n "${SIM_UDID:-}" ]]; then
+            xcrun simctl shutdown "$SIM_UDID" || true
+            xcrun simctl delete "$SIM_UDID" || true
+          fi
