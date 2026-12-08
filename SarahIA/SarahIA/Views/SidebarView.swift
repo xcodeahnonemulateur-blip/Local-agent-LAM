@@ -1,6 +1,16 @@
 import Foundation
 import SwiftUI
 
+// Shared visual language from the approved discussions drawer.
+private enum LAMDrawerPalette {
+    static let paper = Color(red: 0.966, green: 0.953, blue: 0.968)
+    static let ink = Color(red: 0.16, green: 0.14, blue: 0.18)
+    static let muted = Color(red: 0.42, green: 0.39, blue: 0.44)
+    static let rose = Color(red: 0.94, green: 0.88, blue: 0.92)
+    static let accent = Color(red: 0.40, green: 0.28, blue: 0.36)
+    static let surface = Color(red: 0.93, green: 0.91, blue: 0.94)
+}
+
 /// Menu latéral principal de Sarah.
 /// Inspiré d'un tiroir de messagerie moderne : titre, recherche, épinglés,
 /// récents, puis deux actions fixes en bas. L'interface s'adapte à toutes
@@ -21,7 +31,7 @@ public struct SidebarView: View {
     }
 
     @State private var pendingSkill: SkillDestination?
-    @State private var isSearching = false
+    @State private var isSearching = true
     @State private var isShowingArchives = false
     @State private var conversationPendingDeletion: Conversation?
     @State private var isShowingDeleteConfirmation = false
@@ -41,7 +51,7 @@ public struct SidebarView: View {
             let insets = currentSafeAreaInsets
 
             ZStack(alignment: .bottom) {
-                Color.black.ignoresSafeArea()
+                LAMDrawerPalette.paper.ignoresSafeArea()
 
                 VStack(spacing: 0) {
                     header(
@@ -88,7 +98,7 @@ public struct SidebarView: View {
                 )
             }
         }
-        .preferredColorScheme(.dark)
+        .environment(\.colorScheme, .light)
         .accessibilityIdentifier("sarah.sidebar")
         .sheet(item: $catalog, onDismiss: openPendingSkill) { selected in
             NavigationView {
@@ -153,11 +163,11 @@ public struct SidebarView: View {
 
     private func catalogLinks(horizontal: CGFloat) -> some View {
         VStack(spacing: 0) {
-            catalogLink(title: "Apps", icon: "square.grid.2x2", tint: Color(red: 0.93, green: 0.77, blue: 0.86), catalog: .apps)
-            catalogLink(title: "Connexions", icon: "at", tint: .cyan, catalog: .connections)
-            catalogLink(title: "Skills", icon: "sparkles.rectangle.stack", tint: .purple, catalog: .skills)
+            catalogLink(title: "Apps", icon: "square.grid.2x2", tint: LAMDrawerPalette.accent, catalog: .apps)
+            catalogLink(title: "Connexions", icon: "at", tint: LAMDrawerPalette.muted, catalog: .connections)
+            catalogLink(title: "Skills", icon: "sparkles.rectangle.stack", tint: LAMDrawerPalette.muted, catalog: .skills)
         }
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+        .background(Color.clear, in: RoundedRectangle(cornerRadius: 16))
         .padding(.horizontal, horizontal)
     }
 
@@ -173,7 +183,7 @@ public struct SidebarView: View {
                     .accessibilityHidden(true)
                 Text(title)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(LAMDrawerPalette.ink)
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
@@ -182,7 +192,7 @@ public struct SidebarView: View {
             }
             .padding(.horizontal, 12)
             .frame(minHeight: 44)
-            .background(catalog == .apps ? Color.pink.opacity(0.11) : .clear,
+            .background(catalog == .apps ? LAMDrawerPalette.rose : .clear,
                         in: RoundedRectangle(cornerRadius: 11))
             .contentShape(Rectangle())
         }
@@ -199,11 +209,23 @@ public struct SidebarView: View {
         topInset: CGFloat
     ) -> some View {
         HStack(alignment: .center, spacing: 12) {
-            Text(isShowingArchives ? "Archives" : "Sarah")
-                .font(.system(size: titleSize, weight: .bold, design: .rounded))
-                .foregroundColor(.white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
+            Image(systemName: isShowingArchives ? "archivebox" : "sparkles")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(LAMDrawerPalette.accent)
+                .frame(width: 40, height: 40)
+                .background(LAMDrawerPalette.rose, in: RoundedRectangle(cornerRadius: 13))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(isShowingArchives ? "Archives" : "Sarah")
+                    .font(.system(size: min(23, titleSize), weight: .bold, design: .rounded))
+                    .foregroundColor(LAMDrawerPalette.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                if !isShowingArchives {
+                    Text("Local Agent LAM").textCase(.uppercase).tracking(0.9)
+                        .font(.system(size: 9, weight: .semibold)).foregroundStyle(LAMDrawerPalette.muted)
+                }
+            }
 
             Spacer(minLength: 12)
 
@@ -243,14 +265,14 @@ public struct SidebarView: View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 17, weight: .medium))
-                .foregroundColor(Color.white.opacity(0.50))
+                .foregroundColor(LAMDrawerPalette.muted)
 
             TextField("Rechercher", text: $viewModel.searchQuery)
                 .accessibilityIdentifier("sarah.sidebar.search.field")
                 .textInputAutocapitalization(.never)
                 .disableAutocorrection(true)
                 .font(.system(size: 17))
-                .foregroundColor(.white)
+                .foregroundColor(LAMDrawerPalette.ink)
                 .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
                 .contentShape(Rectangle())
 
@@ -260,7 +282,7 @@ public struct SidebarView: View {
                     viewModel.searchQuery = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .foregroundColor(Color.white.opacity(0.38))
+                        .foregroundColor(LAMDrawerPalette.muted)
                         .frame(width: 32, height: 32)
                         .contentShape(Rectangle())
                 }
@@ -272,7 +294,7 @@ public struct SidebarView: View {
         .frame(height: 48)
         .background(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Color.white.opacity(0.10))
+                .fill(LAMDrawerPalette.surface)
                 .allowsHitTesting(false)
         )
         .padding(.horizontal, horizontal)
@@ -299,7 +321,7 @@ public struct SidebarView: View {
 
                     Text("Aucune discussion pour le moment.")
                         .font(.system(size: 15))
-                        .foregroundColor(Color.white.opacity(0.42))
+                        .foregroundColor(LAMDrawerPalette.muted)
                         .padding(.top, 2)
                 }
                 .padding(.horizontal, horizontal)
@@ -310,7 +332,7 @@ public struct SidebarView: View {
 
                     Text("Aucune discussion trouvée.")
                         .font(.system(size: 15))
-                        .foregroundColor(Color.white.opacity(0.42))
+                        .foregroundColor(LAMDrawerPalette.muted)
                 }
                 .padding(.horizontal, horizontal)
             }
@@ -353,9 +375,9 @@ public struct SidebarView: View {
 
                     Text("\(viewModel.filteredArchivedConversations.count)")
                         .font(.caption.weight(.semibold))
-                        .foregroundColor(Color.white.opacity(0.40))
+                        .foregroundColor(LAMDrawerPalette.muted)
                 }
-                .foregroundColor(.white)
+                .foregroundColor(LAMDrawerPalette.ink)
                 .padding(.horizontal, horizontal)
                 .frame(height: 48)
                 .contentShape(Rectangle())
@@ -381,7 +403,7 @@ public struct SidebarView: View {
 
                 Text("Aucune discussion archivée.")
                     .font(.system(size: 15))
-                    .foregroundColor(Color.white.opacity(0.42))
+                    .foregroundColor(LAMDrawerPalette.muted)
             }
             .padding(.horizontal, horizontal)
         } else {
@@ -442,15 +464,15 @@ public struct SidebarView: View {
                     Text("Nouveau chat")
                         .font(.system(size: 17, weight: .bold))
                 }
-                .foregroundColor(.white)
+                .foregroundColor(LAMDrawerPalette.ink)
                 .padding(.horizontal, 16)
                 .frame(height: circleSize)
                 .background(
                     Capsule(style: .continuous)
-                        .fill(viewModel.activeAgent.themeColor)
+                        .fill(LAMDrawerPalette.rose)
                 )
                 .shadow(
-                    color: viewModel.activeAgent.themeColor.opacity(0.22),
+                    color: LAMDrawerPalette.accent.opacity(0.13),
                     radius: 14,
                     y: 5
                 )
@@ -477,9 +499,9 @@ public struct SidebarView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color.black.opacity(0.0),
-                    Color.black.opacity(0.90),
-                    Color.black
+                    LAMDrawerPalette.paper.opacity(0.0),
+                    LAMDrawerPalette.paper.opacity(0.94),
+                    LAMDrawerPalette.paper
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -496,14 +518,14 @@ public struct SidebarView: View {
         Button(action: action) {
             ZStack {
                 Circle()
-                    .fill(Color.white.opacity(0.10))
+                    .fill(LAMDrawerPalette.surface)
 
                 Circle()
-                    .stroke(Color.white.opacity(0.09), lineWidth: 1)
+                    .stroke(LAMDrawerPalette.ink.opacity(0.08), lineWidth: 1)
 
                 Image(systemName: systemName)
                     .font(.system(size: size * 0.37, weight: .medium))
-                    .foregroundColor(.white)
+                    .foregroundColor(LAMDrawerPalette.ink)
             }
             .frame(width: size, height: size)
         }
@@ -546,12 +568,12 @@ private struct ConversationHistoryRow: View {
                 HStack(spacing: 11) {
                     Image(systemName: "bubble.left")
                         .font(.system(size: 17, weight: .regular))
-                        .foregroundColor(Color.white.opacity(isSelected ? 0.95 : 0.82))
+                        .foregroundColor(isSelected ? LAMDrawerPalette.accent : LAMDrawerPalette.muted)
                         .frame(width: 24)
 
                     Text(conversation.title)
                         .font(.system(size: rowFont, weight: .regular))
-                        .foregroundColor(.white)
+                        .foregroundColor(LAMDrawerPalette.ink)
                         .lineLimit(1)
                         .truncationMode(.tail)
 
@@ -568,14 +590,14 @@ private struct ConversationHistoryRow: View {
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundColor(Color.white.opacity(0.50))
+                    .foregroundColor(LAMDrawerPalette.muted)
                     .frame(width: 40, height: 44)
                     .contentShape(Rectangle())
             }
         }
         .background(
             RoundedRectangle(cornerRadius: 17, style: .continuous)
-                .fill(isSelected ? Color.white.opacity(0.12) : Color.clear)
+                .fill(isSelected ? LAMDrawerPalette.rose : Color.clear)
         )
         .contextMenu {
             rowActions
@@ -622,7 +644,7 @@ private extension View {
     func sectionTitleStyle() -> some View {
         self
             .font(.system(size: 15, weight: .bold))
-            .foregroundColor(Color.white.opacity(0.88))
+            .foregroundColor(LAMDrawerPalette.muted)
     }
 }
 
