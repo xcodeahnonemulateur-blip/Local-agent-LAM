@@ -12,7 +12,7 @@ class LegacyPackEntry(unittest.TestCase):
     def test_ios15_root_presents_same_engine_installer(self):
         self.assertIn("@available(iOS 15.0, *)\nstruct LAMLegacyHomeView", legacy)
         self.assertIn("UIHostingController(rootView: LAMLegacyHomeView())", app)
-        self.assertRegex(legacy, r'Button\s*\{\s*showEngineInstaller = true\s*\}\s*label:')
+        self.assertRegex(legacy, r'drawerRow\("Sarah Engine", [^\n]*\{\s*setDrawer\(false\)\s*showEngineInstaller = true')
         self.assertIn('.accessibilityIdentifier("legacy.sarah-engine.open")', legacy)
         self.assertRegex(legacy, r'\.sheet\(isPresented: \$showEngineInstaller\)\s*\{\s*SarahEngineInstallerView\(engine: SarahEnginePackInstaller.shared\)')
         self.assertIn("SarahEngineInstallerView(engine: engine)", content)
@@ -55,6 +55,26 @@ class LegacyPackEntry(unittest.TestCase):
         )[0]
         self.assertIn('if info["sarahPackInstalled"] as? Bool == true', cold)
         self.assertIn("AppDelegate.requestEngineProgressPresentation()", cold)
+
+    def test_legacy_shell_uses_top_modes_and_real_translate_entry(self):
+        shell = legacy.split("private enum LegacyAppearance", 1)[0]
+        self.assertIn('@State private var tab: Tab = .chat', shell)
+        self.assertIn('modeButton("Vision A", icon: "eye.fill", target: .studio)', shell)
+        self.assertIn('modeButton("Chat", icon: "bubble.left.and.bubble.right.fill", target: .chat)', shell)
+        self.assertIn('drawerRow("Traduire", icon: "waveform", selected: tab == .translate) { open(.translate) }', shell)
+        self.assertNotIn("tabButton(", shell)
+        self.assertIn("LegacyTranslateLiveView()", shell)
+        self.assertIn("session.startPhone(voiceEnabled: false)", legacy)
+        self.assertIn("session.microphoneSource == .watch", legacy)
+
+    def test_scene_stays_lightweight_and_fills_vision(self):
+        self.assertIn('if visionOpened {', legacy)
+        self.assertRegex(legacy, r'LiteOfficeScene\(selection: \$agent, active: [^\n]*\)\s*\.ignoresSafeArea\(')
+        self.assertIn("optics.orthographicScale = 7.55", legacy)
+        self.assertIn("view.backgroundColor = LegacyAppearance.officeBackground", legacy)
+        self.assertIn("view.rendersContinuously = false", legacy)
+        self.assertIn("view.preferredFramesPerSecond = 24", legacy)
+        self.assertNotIn("NavigationStack", legacy)
 
     def test_signed_legacy_model_no_redownload(self):
         self.assertIn('identifier.hasPrefix("iPhone9,")', content)
