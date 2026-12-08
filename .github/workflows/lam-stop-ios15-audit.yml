@@ -1,0 +1,33 @@
+name: Cancel iOS simulator audit
+on:
+  push:
+    branches: [ci/lam-unified-ios15-simulator]
+    paths: ['.github/workflows/lam-stop-ios15-audit.yml']
+permissions:
+  actions: write
+jobs:
+  cancel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Stop the single queued audit; do not build anything
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          route="repos/$GITHUB_REPOSITORY/actions/runs/48132171920"
+          status="$(gh api "$route" --jq .status)"
+          if [ "$status" = completed ]; then
+            gh api "$route" --jq '{status, conclusion}'
+            exit 0
+          fi
+          gh api --method POST "$route/cancel"
+          for i in 1 2 3 4 5; do
+            status="$(gh api "$route" --jq .status)"
+            if [ "$status" = completed ]; then
+              gh api "$route" --jq '{status, conclusion}'
+              exit 0
+            fi
+            sleep 3
+          done
+          gh api --method POST "$route/force-cancel" || test "$(gh api "$route" --jq .status)" = completed
