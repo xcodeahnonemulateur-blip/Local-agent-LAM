@@ -39,16 +39,16 @@ class DeviceModelSelection(unittest.TestCase):
         self.assertIn('return LegacyBundledModel.locate()', content)
         self.assertIn('bundledLiteChatURL ?? installed(recommended[0])', content)
         self.assertIn('static var ready: Bool { chatURL != nil }', content)
-        self.assertIn('guard !Self.ready else { return }', content)
+        self.assertIn('guard (!isInstalling || restoring), !Self.ready else { return }', content)
         self.assertIn('if let pack = SarahEnginePackInstaller.chatURL', downloader)
         self.assertIn('modelURL.lastPathComponent == LegacyBundledModel.basename + ".gguf"', runtime)
         self.assertIn('compact: useCompactRuntime', runtime)
 
     def test_legacy_question_is_visible_before_inference_and_failure_is_visible(self):
         ask = legacy.split("private func ask()", 1)[1]
-        self.assertLess(ask.index("turns.append(turn)"), ask.index("QwenLocalCodeRuntime.shared.generate("))
-        self.assertIn("turns[index].answer = response", ask)
-        self.assertIn("turns[index].answer = error.localizedDescription", ask)
+        self.assertLess(ask.index("history.append(turn, to: conversationID)"), ask.index("QwenLocalCodeRuntime.shared.generate("))
+        self.assertIn("history.answer(response, to: turn.id, in: conversationID)", ask)
+        self.assertIn("history.answer(error.localizedDescription, to: turn.id, in: conversationID)", ask)
         self.assertNotIn('"Modèle prêt"', legacy)
 
     def test_settings_use_the_same_source_as_the_installer(self):
