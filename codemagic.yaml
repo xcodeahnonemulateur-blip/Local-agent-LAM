@@ -30,7 +30,7 @@ workflows:
             echo "La branche Codemagic ne correspond pas à la demande 1229."
             exit 1
           fi
-          git merge-base --is-ancestor 93e35eb2ac786bde2a1650f87b6d4c4ff8f15bfe HEAD || {
+          [[ "${LAM_EXPECTED_COMMIT:-}" =~ ^[0-9a-f]{40}$ && "$(git rev-parse HEAD)" == "$LAM_EXPECTED_COMMIT" ]] || {
             echo "Le code téléchargé ne contient pas la candidate 1229."
             exit 1
           }
