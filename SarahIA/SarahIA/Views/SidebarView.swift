@@ -95,7 +95,7 @@ public struct SidebarView: View {
                 Group {
                     switch selected {
                     case .apps:
-                        LAMAppStudioView()
+                        appsHub
                     case .connections:
                         ConnectionsSettingsView()
                     case .skills:
@@ -151,11 +151,58 @@ public struct SidebarView: View {
         }
     }
 
+    private var appsHub: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Text("Tes outils de création")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .accessibilityAddTraits(.isHeader)
+
+                NavigationLink(destination: LAMAppStudioView()) {
+                    HStack(spacing: 14) {
+                        Image(systemName: "square.on.square")
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundStyle(.purple)
+                            .frame(width: 50, height: 50)
+                            .background(Color.purple.opacity(0.16), in: RoundedRectangle(cornerRadius: 13))
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(verbatim: "Create App")
+                                .font(.headline)
+                                .foregroundStyle(.primary)
+                            Text("Maquettes et prototypes d’applications")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 4)
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 16))
+                    .contentShape(RoundedRectangle(cornerRadius: 16))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("lam.apps.create-app")
+                .accessibilityHint("Ouvre la liste de tes projets de maquette")
+            }
+            .padding(20)
+        }
+        .navigationTitle("Apps")
+        .navigationBarTitleDisplayMode(.inline)
+        .accessibilityIdentifier("lam.apps.hub")
+    }
+
     private func catalogLinks(horizontal: CGFloat) -> some View {
         VStack(spacing: 0) {
             catalogLink(title: "Connexions", icon: "at", tint: .cyan, catalog: .connections)
             catalogLink(title: "Skills", icon: "sparkles.rectangle.stack", tint: .purple, catalog: .skills)
-            catalogLink(title: "App", icon: "rectangle.on.rectangle", tint: .pink, catalog: .apps)
+            catalogLink(title: "Apps", icon: "rectangle.on.rectangle", tint: .pink, catalog: .apps)
         }
         .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
         .padding(.horizontal, horizontal)
