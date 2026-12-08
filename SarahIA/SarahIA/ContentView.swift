@@ -5,6 +5,10 @@ import Foundation
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
 import Darwin
+import UserNotifications
+#if canImport(ActivityKit)
+import ActivityKit
+#endif
 
 /// Vue racine de SarahIA orientée stabilité.
 ///
@@ -31,6 +35,12 @@ public struct ContentView: View {
     @AppStorage("lam.review.lastVersion") private var reviewLastVersion = ""
 
     public init() {}
+
+    private func presentPendingEngineProgress() {
+        guard AppDelegate.consumeEngineProgressPresentation() else { return }
+        engine.refreshInstallationStatus()
+        showEngineInstaller = true
+    }
 
     public var body: some View {
         GeometryReader { geo in
@@ -107,6 +117,9 @@ public struct ContentView: View {
         .sheet(isPresented: $showEngineInstaller) {
             SarahEngineInstallerView(engine: engine)
         }
+        .onReceive(NotificationCenter.default.publisher(for: AppDelegate.engineProgressNotification)) { _ in
+            presentPendingEngineProgress()
+        }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("SarahEngineInstallRequested"))) { _ in
             engine.refreshInstallationStatus()
             if !engine.isInstalled && !LiveTranslationSession.shared.isActive { showEngineInstaller = true }
@@ -121,6 +134,7 @@ public struct ContentView: View {
         }
         .onDisappear { reviewRequestTask?.cancel() }
         .onAppear {
+            presentPendingEngineProgress()
             if reviewFirstUse == 0 { reviewFirstUse = Date().timeIntervalSince1970 }
 
             // Toujours repartir d'un état visuel interactif et déterministe.
@@ -791,6 +805,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
     @Published private(set) var isInstalled = SarahEnginePackInstaller.ready
     @Published private(set) var isInstalling = false
     @Published private(set) var progress: Double = 0
+    var presentationPercent: Int { isInstalled ? 100 : min(99, Int(progress * 100)) }
     @Published private(set) var status = ""
     @Published private(set) var error: String?
     static let backgroundIdentifier = "com.sarahia.engine.pack.download.v1"
@@ -915,6 +930,11 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
         UserDefaults.standard.set(true, forKey: intentKey)
         isInstalling = true
         status = "Préparation…"
+        #if canImport(ActivityKit)
+        if #available(iOS 16.2, *) {
+            SarahPackLiveProgress.shared.start(.init(percent: presentationPercent, phase: "Préparation…"))
+        }
+        #endif
         // A tap can race with the first system-task lookup. Let iOS finish
         // handing off the user's already-requested transfer if they leave immediately.
         if handoffLease == .invalid {
@@ -993,6 +1013,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
     }
 
     private func refresh() {
+        defer { publishDownloadPresentation() }
         let assets = Self.recommended
         let total = assets.reduce(Int64(0)) { $0 + $1.size }
         let done = assets.reduce(Int64(0)) { sum, asset in
@@ -1003,7 +1024,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
         isInstalled = Self.ready
         progress = isInstalled ? 1 : min(0.99, Double(done) / Double(max(1, total)))
         let wanted = UserDefaults.standard.bool(forKey: intentKey)
-        if (restoring && wanted) || !active.isEmpty || !verifying.isEmpty {
+        if !isInstalled && ((restoring && wanted) || !active.isEmpty || !verifying.isEmpty) {
             isInstalling = true
             if !cancelled {
                 if !verifying.isEmpty && active.isEmpty {
@@ -1029,6 +1050,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
             status = "Sarah Engine installé"
             error = nil
             if !wasInstalled {
+                if wanted && UIApplication.shared.applicationState != .active { notifyVerifiedModel() }
                 NotificationCenter.default.post(name: Notification.Name("SarahModelDownloadCompleted"), object: nil)
                 if UIApplication.shared.applicationState == .active {
                     TranslationEngine.shared.prepareOfflinePacks(for: ["he", "fr", "en"])
@@ -1044,6 +1066,47 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
         } else {
             status = ""
         }
+    }
+
+    private func notifyVerifiedModel() {
+        // The system honors the user's notification settings; there is no
+        // extra permission prompt and we never send per-percent alerts.
+        let content = UNMutableNotificationContent()
+        content.title = "Local Agent"
+        content.body = "Sarah Engine est installé sur ton iPhone."
+        content.userInfo = ["sarahPackInstalled": true]
+        UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: "SarahEngine.verified", content: content, trigger: nil)
+        )
+    }
+
+    private func publishDownloadPresentation() {
+        #if canImport(ActivityKit)
+        if #available(iOS 16.2, *) {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let phase: String
+                let terminal: Bool
+                if self.isInstalled { phase = "Installé"; terminal = true }
+                else if self.cancelled { phase = "Installation annulée"; terminal = true }
+                else if !self.isInstalling && !self.retryOnReturn && self.error != nil {
+                    phase = "Installation interrompue"; terminal = true
+                } else if !self.verifying.isEmpty && self.active.isEmpty {
+                    phase = "Vérification du modèle…"; terminal = false
+                } else if self.retryOnReturn {
+                    phase = "Chargement en pause"; terminal = false
+                } else if self.active.isEmpty {
+                    phase = "Préparation…"; terminal = false
+                } else if Set(self.active.keys).isSubset(of: self.waitingForWiFi) {
+                    phase = "En attente du Wi-Fi"; terminal = false
+                } else {
+                    phase = "Chargement"; terminal = false
+                }
+                SarahPackLiveProgress.shared.publish(.init(percent: self.presentationPercent, phase: phase),
+                                                     terminal: terminal)
+            }
+        }
+        #endif
     }
 
     func handleBackgroundEvents(completion: @escaping () -> Void) {
@@ -1199,8 +1262,8 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
                     self.error = result
                     self.received.removeValue(forKey: asset.name)
                 }
-                if self.verifying.isEmpty { self.endVerificationLease() }
                 self.refresh()
+                if self.verifying.isEmpty { self.endVerificationLease() }
                 self.finishBackgroundEventsIfPossible()
             }
         }
@@ -1227,63 +1290,209 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
         }
     }
 }
+#if canImport(ActivityKit)
+/// The system owns the transfer. ActivityKit only mirrors verified byte progress
+/// when iOS gives the app time to process URLSession events; no remote push token.
+@available(iOS 16.2, *)
+@MainActor
+private final class SarahPackLiveProgress {
+    static let shared = SarahPackLiveProgress()
+    typealias State = SarahPackActivityAttributes.ContentState
+    private typealias DownloadActivity = Activity<SarahPackActivityAttributes>
+    private var running: DownloadActivity?
+    private var sending = false
+    private var pending: (state: State, terminal: Bool)?
+    private var last: State?
+    private var lastUpdate = Date.distantPast
+
+    func start(_ state: State) {
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        if activeActivity() == nil {
+            do {
+                running = try Activity.request(attributes: SarahPackActivityAttributes(),
+                                               content: ActivityContent(state: state, staleDate: nil),
+                                               pushType: nil)
+                last = state
+                lastUpdate = Date()
+            } catch {
+                // Activity permission or system limits never block the download.
+                return
+            }
+        }
+        publish(state, terminal: false)
+    }
+
+    private func activeActivity() -> DownloadActivity? {
+        if let running, running.activityState == .active || running.activityState == .stale {
+            return running
+        }
+        running = Activity<SarahPackActivityAttributes>.activities.first {
+            $0.activityState == .active || $0.activityState == .stale
+        }
+        return running
+    }
+
+    func publish(_ state: State, terminal: Bool) {
+        guard let activity = activeActivity() else { return }
+        if sending {
+            pending = (state, terminal)
+            return
+        }
+        guard terminal || state != last else { return }
+        if !terminal, let last, last.phase == state.phase, state.percent < 99,
+           abs(last.percent - state.percent) < 3, Date().timeIntervalSince(lastUpdate) < 2 { return }
+        last = state
+        lastUpdate = Date()
+        sending = true
+        // Keep only the most recent pending sample and serialize asynchronous updates.
+        Task { @MainActor in
+            let content = ActivityContent(state: state, staleDate: nil)
+            if terminal {
+                await activity.end(content, dismissalPolicy: state.percent == 100
+                    ? .after(Date().addingTimeInterval(90)) : .immediate)
+                if running?.id == activity.id { running = nil }
+            } else {
+                await activity.update(content)
+            }
+            sending = false
+            if let next = pending {
+                pending = nil
+                publish(next.state, terminal: next.terminal)
+            }
+        }
+    }
+}
+#endif
+
+/// Shared by the main interface and the iOS 15 Studio screen.
 struct SarahEngineInstallerView: View {
     @ObservedObject var engine: SarahEnginePackInstaller
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var more = false
+
+    private var percent: Int { engine.presentationPercent }
+    private var ink: Color { Color(red: 0.17, green: 0.12, blue: 0.17) }
+    private var pink: Color { Color(red: 0.93, green: 0.85, blue: 0.90) }
+    private var text: String {
+        if engine.isInstalled { return "Installé" }
+        if engine.isInstalling { return "Chargement" }
+        return "Sarah Engine"
+    }
+
     var body: some View {
         ScrollView {
-            VStack(spacing: 19) {
-                ZStack {
-                    Circle().fill(RadialGradient(colors: [.cyan, .blue, Color(red: 0.02, green: 0.03, blue: 0.2)], center: .center, startRadius: 4, endRadius: 85))
-                        .overlay(Circle().strokeBorder(LinearGradient(colors: [.cyan, .purple], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 3))
-                    Image(systemName: "waveform").font(.system(size: 55, weight: .medium)).foregroundStyle(.white)
-                }.frame(width: 142, height: 142).shadow(color: .blue.opacity(0.6), radius: 18)
-                Text("Sarah Engine").font(.largeTitle.bold())
-                Text("Le cerveau et le moteur de votre application.").foregroundStyle(.secondary).multilineTextAlignment(.center)
-                Label("Pack \(SarahEnginePackInstaller.packLabel)", systemImage: "checkmark.seal")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(.cyan)
-                if engine.isInstalled {
-                    Text("Votre moteur est installé.").multilineTextAlignment(.center)
-                } else if LegacyBundledModel.locate() != nil {
-                    Text("Le chat peut démarrer hors ligne avec le modèle léger intégré. Installez le modèle recommandé pour votre iPhone via Wi-Fi. Whisper est déjà inclus.")
-                        .multilineTextAlignment(.center)
-                } else {
-                    Text("Installez le modèle de conversation. Whisper est déjà inclus.").multilineTextAlignment(.center)
-                }
-                if engine.isInstalling {
-                    if engine.progress > 0 {
-                        ProgressView(value: engine.progress).tint(.cyan)
-                    } else {
-                        ProgressView().tint(.cyan)
+            VStack(spacing: 17) {
+                HStack {
+                    Label("Local Agent", systemImage: "square.grid.2x2")
+                        .font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 14, weight: .semibold))
+                            .frame(width: 44, height: 44)
+                            .background(.white.opacity(0.65), in: Circle())
                     }
-                    Text(engine.progress > 0 ? "\(Int(engine.progress * 100)) % · \(engine.status)" : engine.status)
-                        .font(.subheadline)
-                    Button("Continuer en arrière-plan") { dismiss() }.foregroundStyle(.cyan)
-                    Button("Annuler") { engine.cancel() }.foregroundStyle(.secondary)
+                    .accessibilityLabel("Fermer")
+                }
+                VStack(spacing: 10) {
+                    badge.frame(width: 88, height: 88)
+                        .padding(.bottom, 4)
+                        .accessibilityHidden(true)
+                    Text(text).font(.system(.largeTitle, design: .rounded).bold()).multilineTextAlignment(.center)
+                    Text(SarahEnginePackInstaller.packLabel)
+                        .font(.subheadline).multilineTextAlignment(.center).foregroundStyle(.secondary)
+                }.frame(maxWidth: .infinity).padding(.top, 5)
+
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text(engine.isInstalled ? "Modèle prêt" : "Modèle de conversation")
+                            .font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Text("\(percent) %").monospacedDigit().font(.subheadline.weight(.semibold))
+                    }
+                    ProgressView(value: Double(percent), total: 100).tint(ink)
+                        .accessibilityLabel("Progression du modèle")
+                        .accessibilityValue("\(percent) pour cent")
+                    Text(details).font(.footnote).foregroundStyle(.secondary)
+                }
+                .padding(15)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.white.opacity(0.69), in: RoundedRectangle(cornerRadius: 16))
+
+                if engine.isInstalling {
+                    Button { dismiss() } label: { action("Continuer en arrière-plan", icon: "arrow.down.circle") }
+                    Button("Annuler l’installation", role: .destructive) { engine.cancel() }
+                        .font(.footnote.weight(.semibold)).padding(.vertical, 4)
                 } else {
                     Button {
                         if engine.isInstalled { dismiss() } else { engine.install() }
                     } label: {
-                        Label(engine.isInstalled ? "Commencer" : "Installer le modèle", systemImage: engine.isInstalled ? "checkmark" : "arrow.down.circle.fill")
-                            .font(.headline).frame(maxWidth: .infinity, minHeight: 52)
-                            .background(LinearGradient(colors: [.blue, .indigo], startPoint: .leading, endPoint: .trailing), in: RoundedRectangle(cornerRadius: 18))
-                    }.buttonStyle(.plain)
+                        action(engine.isInstalled ? "Terminé" : "Installer le modèle",
+                               icon: engine.isInstalled ? "checkmark" : "arrow.down.circle")
+                    }
                     if !engine.isInstalled {
-                        if !engine.status.isEmpty {
-                            Text(engine.status).font(.footnote).foregroundStyle(.secondary)
-                        }
-                        Text(ByteCountFormatter.string(fromByteCount: SarahEnginePackInstaller.downloadBytes, countStyle: .file) + " · Wi-Fi").font(.caption).foregroundStyle(.secondary)
-                        Button("Plus tard") { dismiss() }.foregroundStyle(.secondary)
+                        Button("Plus tard") { dismiss() }.font(.footnote.weight(.semibold))
                     }
                 }
-                if let error = engine.error { Text(error).font(.footnote).foregroundStyle(.orange).multilineTextAlignment(.center) }
-                Button(more ? "Voir moins" : "Voir plus") { withAnimation { more.toggle() } }.foregroundStyle(.cyan)
-                if more {
-                    Text("Sarah Engine permet de comprendre votre voix et de répondre à vos questions directement sur l’appareil. Le modèle de conversation est choisi selon le modèle exact de votre iPhone et sa mémoire, téléchargé depuis GitHub et vérifié avant installation. Whisper multilingue est déjà inclus. Les packs de traduction hors ligne sont préparés séparément.").font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                if let error = engine.error {
+                    Text(error).font(.footnote).foregroundStyle(Color(red: 0.58, green: 0.21, blue: 0.24))
+                        .multilineTextAlignment(.center)
                 }
-            }.padding(24).frame(maxWidth: 480).frame(maxWidth: .infinity)
-        }.background(Color(red: 0.025, green: 0.055, blue: 0.14).ignoresSafeArea()).preferredColorScheme(.dark)
-            .interactiveDismissDisabled(false)
+                if !engine.isInstalled {
+                    Button(more ? "Voir moins" : "Comment ça marche ?") { more.toggle() }
+                        .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                }
+                if more {
+                    Text("Le téléchargement utilise le Wi-Fi et continue quand tu changes d’app. La barre atteint 100 % seulement quand le fichier a été vérifié et que le modèle est prêt.")
+                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
+            }
+            .padding(.horizontal, 22).padding(.top, 11).padding(.bottom, 24)
+            .frame(maxWidth: 480).frame(maxWidth: .infinity)
+        }
+        .background(Color(red: 0.96, green: 0.93, blue: 0.95).ignoresSafeArea())
+        .foregroundStyle(ink)
+        .preferredColorScheme(.light)
+        .accessibilityIdentifier("lam.engine.installer")
+    }
+
+    private var details: String {
+        if engine.isInstalled {
+            return SarahEnginePackInstaller.bundledLiteChatURL != nil
+                ? "Intégré à cette version. Aucun téléchargement nécessaire."
+                : "Le fichier est vérifié et installé sur ton iPhone."
+        }
+        if !engine.status.isEmpty { return engine.status }
+        let size = ByteCountFormatter.string(fromByteCount: SarahEnginePackInstaller.downloadBytes, countStyle: .file)
+        return "\(size) · téléchargement en Wi-Fi"
+    }
+
+    private func action(_ label: String, icon: String) -> some View {
+        Label(label, systemImage: icon)
+            .font(.headline)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 10).padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(pink, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private var badge: some View {
+        let corner = RoundedRectangle(cornerRadius: 20)
+        let blur = reduceMotion ? 0 : (1 - Double(percent) / 100) * 7
+        return ZStack {
+            corner.fill(pink)
+            Group {
+                if let logo = SarahPackMark.image {
+                    Image(uiImage: logo).resizable().scaledToFill()
+                } else {
+                    Image(systemName: "waveform").font(.system(size: 35, weight: .medium))
+                }
+            }.blur(radius: CGFloat(blur))
+        }
+        .clipShape(corner)
+        .overlay(corner.strokeBorder(ink.opacity(0.10), lineWidth: 1))
+        .shadow(color: ink.opacity(0.13), radius: 9, y: 4)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.32), value: percent)
     }
 }
