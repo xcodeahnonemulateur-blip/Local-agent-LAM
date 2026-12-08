@@ -2,25 +2,26 @@ import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
+import ImageIO
 
-private struct StudioProject: Codable, Identifiable, Equatable {
+private struct StudioProject: Codable, Identifiable, Equatable, Sendable {
     var schema = "lam-studio-1"
     var id = UUID().uuidString
     var name = "Nouvelle app"
     var screens = [StudioScreen()]
 }
 
-private struct StudioScreen: Codable, Identifiable, Equatable {
+private struct StudioScreen: Codable, Identifiable, Equatable, Sendable {
     var id = UUID().uuidString
     var name = "Accueil"
     var w = 390.0
-    var h = 740.0
+    var h = 844.0
     var bg = "#f5effa"
     var elements: [StudioLayer] = []
 }
 
-private struct StudioLayer: Codable, Identifiable, Equatable {
-    enum Kind: String, Codable, CaseIterable {
+private struct StudioLayer: Codable, Identifiable, Equatable, Sendable {
+    enum Kind: String, Codable, CaseIterable, Sendable {
         case text, button, rect, circle
         var title: String {
             switch self {
@@ -51,6 +52,7 @@ private struct StudioLayer: Codable, Identifiable, Equatable {
     var ink = "#ffffff"
     var font = 22.0
     var to = ""
+    var imageJPEG: Data?
 
     init(kind: Kind) {
         self.kind = kind
@@ -200,6 +202,7 @@ private enum StudioAgentEdits {
                     if let kind = e.kind {
                         layer.kind = kind
                         if kind != .button { layer.to = "" }
+                        if kind != .rect { layer.imageJPEG = nil }
                     }
                 }
                 if let text = e.text {
@@ -315,6 +318,7 @@ private final class StudioProjectMerge {
         layer.color = field(base.color, agent.color, user.color)
         layer.ink = field(base.ink, agent.ink, user.ink)
         layer.font = field(base.font, agent.font, user.font)
+        layer.imageJPEG = field(base.imageJPEG, agent.imageJPEG, user.imageJPEG)
         // Preserve the links that this rejected screen deletion would have cleared.
         let destination = agent.to.isEmpty && retainedScreenIDs.contains(base.to) ? base.to : agent.to
         layer.to = field(base.to, destination, user.to)
@@ -360,18 +364,55 @@ private final class StudioProjectMerge {
     }
 }
 
+private struct StudioAgentMessage: Codable, Identifiable, Sendable {
+    var id = UUID()
+    var fromUser: Bool
+    var text: String
+}
+
 @MainActor
 private final class StudioWorkspace: ObservableObject {
     static let shared = StudioWorkspace()
     private static let key = "lam.app-studio.projects.v1"
     private static let pendingKey = "lam.app-studio.pending-agent.v1"
 
+    private static let store: URL? = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)
+        .first?.appendingPathComponent("LAMAppStudio", isDirectory: true)
+    private let storageQueue = DispatchQueue(label: "lam.studio.persistence", qos: .utility)
+
     @Published var projects: [StudioProject] {
-        didSet {
-            if let data = try? JSONEncoder().encode(projects) {
-                UserDefaults.standard.set(data, forKey: Self.key)
+        didSet { persist(projects, file: "projects.json") }
+    }
+    @Published private(set) var threads: [String: [StudioAgentMessage]] = [:] {
+        didSet { persist(threads, file: "threads.json") }
+    }
+    @Published private(set) var storageError: String?
+    private func persist<T: Encodable & Sendable>(_ value: T, file: String) {
+        guard let root = Self.store else {
+            storageError = "Le dossier des projets n’est pas accessible."
+            return
+        }
+        storageQueue.async { [weak self] in
+            do {
+                try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+                try JSONEncoder().encode(value).write(to: root.appendingPathComponent(file), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            } catch {
+                Task { @MainActor in self?.storageError = "Enregistrement impossible. Vérifie l’espace libre sur ton iPhone." }
             }
         }
+    }
+    private func record(_ text: String, in id: String, fromUser: Bool = false) {
+        guard projects.contains(where: { $0.id == id }) else { return }
+        var messages = threads[id] ?? []
+        messages.append(StudioAgentMessage(fromUser: fromUser, text: text))
+        threads[id] = Array(messages.suffix(60))
+    }
+    func remove(_ id: String) {
+        cancel(projectID: id)
+        projects.removeAll { $0.id == id }
+        threads[id] = nil
+        statuses[id] = nil
+        undo[id] = nil
     }
     @Published private(set) var busyProject: String?
     @Published private(set) var statuses: [String: String] = [:]
@@ -381,27 +422,45 @@ private final class StudioWorkspace: ObservableObject {
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
 
     private init() {
-        let data = UserDefaults.standard.data(forKey: Self.key) ?? Data()
-        projects = (try? JSONDecoder().decode([StudioProject].self, from: data)) ?? []
+        let migrated = UserDefaults.standard.data(forKey: Self.key)
+            .flatMap { try? JSONDecoder().decode([StudioProject].self, from: $0) } ?? []
+        if let root = Self.store {
+            let projectURL = root.appendingPathComponent("projects.json")
+            projects = (try? Data(contentsOf: projectURL)).flatMap {
+                try? JSONDecoder().decode([StudioProject].self, from: $0)
+            } ?? migrated
+            threads = (try? Data(contentsOf: root.appendingPathComponent("threads.json"))).flatMap {
+                try? JSONDecoder().decode([String: [StudioAgentMessage]].self, from: $0)
+            } ?? [:]
+            if !FileManager.default.fileExists(atPath: projectURL.path), !migrated.isEmpty {
+                persist(projects, file: "projects.json")
+            }
+        } else {
+            projects = migrated
+        }
         if let interrupted = UserDefaults.standard.string(forKey: Self.pendingKey) {
-            statuses[interrupted] = "La dernière demande a été interrompue. Tu peux la relancer."
+            let message = "La dernière demande a été interrompue. Tu peux la relancer."
+            statuses[interrupted] = message
+            record(message, in: interrupted)
             UserDefaults.standard.removeObject(forKey: Self.pendingKey)
         }
     }
 
     func run(_ value: String, project original: StudioProject, screenID: String) {
         let instruction = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !instruction.isEmpty, activeTicket == nil else { return }
+        guard !instruction.isEmpty, activeTicket == nil, projects.contains(where: { $0.id == original.id }) else { return }
+        let history = (threads[original.id] ?? []).suffix(4)
+        record(String(instruction.prefix(1600)), in: original.id, fromUser: true)
         guard QwenLocalCodeRuntime.shared.isRuntimeLinked,
               let url = BackgroundModelDownloader.readyConversationModelURL else {
-            statuses[original.id] = "Le moteur local n’est pas prêt. Vérifie Sarah Engine."
+            updateStatus("Le moteur local n’est pas prêt. Vérifie Sarah Engine.", id: original.id)
             return
         }
         let compact = url.lastPathComponent == LegacyBundledModel.basename + ".gguf"
         guard instruction.count <= (compact ? 220 : 1600) else {
-            statuses[original.id] = compact
+            updateStatus(compact
                 ? "Avec le moteur léger, donne une consigne courte (220 caractères maximum)."
-                : "Donne une consigne de 1 600 caractères maximum."
+                : "Donne une consigne de 1 600 caractères maximum.", id: original.id)
             return
         }
         let current = original.screens.firstIndex { $0.id == screenID } ?? 0
@@ -409,13 +468,9 @@ private final class StudioWorkspace: ObservableObject {
         let system = """
         Tu es Raphaël. Modifie la maquette. Réponds uniquement par un tableau JSON.         op: project,screen+,screen,screen-,layer+,layer,layer-.         s=écran (défaut actif), i=calque; indices dès 1.         Champs text,kind(text/button/rect/circle),x,y,w,h,color(#RRGGBB),ink,font,dest(écran,0=aucun).         Ex: [{"op":"layer+","kind":"button","text":"Continuer"}]
         """
-        let screenList = original.screens.enumerated().map { "\($0.offset + 1):\($0.element.name)" }.joined(separator: ", ")
-        let layerList = board.elements.enumerated().map { "\($0.offset + 1):\($0.element.kind.rawValue) \(String($0.element.text.prefix(26)))" }.joined(separator: ", ")
-        let prompt = """
-        Écrans: \(String(screenList.prefix(compact ? 100 : 640)))
-        Actif: \(current + 1), \(Int(board.w))x\(Int(board.h)), \(board.bg). Calques: \(String(layerList.prefix(compact ? 85 : 700)))
-        Demande: \(instruction)
-        """
+        let prompt = StudioAgentContext.prompt(project: original, active: current, instruction: instruction,
+                                              recent: history.map { ($0.fromUser ? "Toi: " : "Agent: ") + $0.text },
+                                              compact: compact)
         let ticket = UUID()
         activeTicket = ticket
         discardResult = false
@@ -451,19 +506,25 @@ private final class StudioWorkspace: ObservableObject {
             let merge = StudioProjectMerge()
             let changed = merge.apply(base: original, agent: proposed, user: current)
             guard changed != current else {
-                statuses[original.id] = merge.hasConflicts
+                updateStatus(merge.hasConflicts
                     ? "Tes retouches ont la priorité. Aucun changement de Raphaël n’a été appliqué."
-                    : "La maquette est déjà dans cet état."
+                    : "La maquette est déjà dans cet état.", id: original.id)
                 return
             }
             undo[original.id] = (current, changed)
             projects[i] = changed
-            statuses[original.id] = merge.hasConflicts
-                ? "Raphaël a appliqué ses autres changements. Tes retouches ont la priorité."
-                : "Modifications de Raphaël appliquées."
+            let detail = StudioAgentContext.summary(before: current, after: changed)
+            updateStatus(merge.hasConflicts
+                ? "\(detail) Tes retouches ont la priorité."
+                : detail, id: original.id)
         } catch {
-            statuses[original.id] = "Aucun changement : " + error.localizedDescription
+            updateStatus("Aucun changement : " + error.localizedDescription, id: original.id)
         }
+    }
+
+    private func updateStatus(_ value: String, id: String) {
+        statuses[id] = value
+        record(value, in: id)
     }
 
     func cancel(projectID: String) {
@@ -473,7 +534,7 @@ private final class StudioWorkspace: ObservableObject {
     private func cancelResult(projectID: String, message: String) {
         guard busyProject == projectID, !discardResult else { return }
         discardResult = true
-        statuses[projectID] = message
+        updateStatus(message, id: projectID)
         UserDefaults.standard.removeObject(forKey: Self.pendingKey)
         endBackgroundTask()
     }
@@ -504,76 +565,133 @@ private final class StudioWorkspace: ObservableObject {
     }
 }
 
-/// Éditeur natif : aucune WebView, requête réseau ou connexion requise.
+/// Le contexte est reconstruit à chaque demande depuis le document actuel, pas depuis une photo ni une copie périmée.
+private enum StudioAgentContext {
+    static func prompt(project: StudioProject, active: Int, instruction: String, recent: [String], compact: Bool) -> String {
+        let board = project.screens[active]
+        let index = Dictionary(project.screens.enumerated().map { ($0.element.id, $0.offset + 1) },
+                               uniquingKeysWith: { first, _ in first })
+        let directory = project.screens.enumerated().map { i, screen in
+            "\(i + 1):\(screen.name.prefix(28))"
+        }.joined(separator: ", ")
+        let important = project.screens.indices.sorted { lhs, rhs in
+            func score(_ position: Int) -> Int {
+                let name = project.screens[position].name
+                if !name.isEmpty, instruction.localizedCaseInsensitiveContains(name) { return 0 }
+                return position == active ? 1 : 2
+            }
+            let left = score(lhs), right = score(rhs)
+            return left == right ? lhs < rhs : left < right
+        }
+        let detail = important.map { s -> String in
+            let page = project.screens[s]
+            let layers = page.elements.enumerated().map { i, layer -> String in
+                let base = "\(i + 1):\(layer.imageJPEG == nil ? layer.kind.rawValue : "image") \(layer.text.prefix(compact ? 12 : 44))"
+                guard !compact else { return base }
+                return base + " @\(Int(layer.x)),\(Int(layer.y)) \(Int(layer.w))x\(Int(layer.h)) \(layer.color)/\(layer.ink) f\(Int(layer.font)) >\(index[layer.to] ?? 0)"
+            }.joined(separator: "; ")
+            return "s\(s + 1) \(page.name.prefix(28)) \(Int(page.w))x\(Int(page.h)) \(page.bg): \(layers)"
+        }.joined(separator: "\n")
+        return """
+        Projet : \(project.name.prefix(compact ? 22 : 80)). Écrans : \(directory.prefix(compact ? 75 : 320))
+        Actif : \(active + 1) (\(Int(board.w))×\(Int(board.h))).
+        \(detail.prefix(compact ? 110 : 1300))
+        \(compact ? "" : String(recent.joined(separator: " | ").suffix(340)))
+        Demande : \(instruction)
+        """
+    }
+
+    static func summary(before: StudioProject, after: StudioProject) -> String {
+        let changed = after.screens.filter { screen in !before.screens.contains(screen) }.map(\.name)
+        let removed = before.screens.filter { screen in !after.screens.contains(where: { $0.id == screen.id }) }.map(\.name)
+        var lines: [String] = []
+        if before.name != after.name { lines.append("Projet renommé en « \(after.name) ».") }
+        if !changed.isEmpty { lines.append("Écrans mis à jour : \(changed.joined(separator: ", ")).") }
+        if !removed.isEmpty { lines.append("Écrans supprimés : \(removed.joined(separator: ", ")).") }
+        return lines.isEmpty ? "Maquette mise à jour." : lines.joined(separator: " ")
+    }
+}
+
+private enum StudioTheme {
+    static let base = Color(red: 0.973, green: 0.965, blue: 0.969)
+    static let paper = Color(red: 0.992, green: 0.984, blue: 0.992)
+    static let ink = Color(red: 0.16, green: 0.14, blue: 0.18)
+    static let rose = Color(red: 0.42, green: 0.28, blue: 0.37)
+    static let pink = Color(red: 0.94, green: 0.88, blue: 0.92)
+    static let grid = Color(red: 0.933, green: 0.916, blue: 0.941)
+    static func fill(_ hex: String) -> Color {
+        let n = UInt32(hex.dropFirst(), radix: 16) ?? 0x261f34
+        return Color(red: Double((n >> 16) & 255) / 255, green: Double((n >> 8) & 255) / 255, blue: Double(n & 255) / 255)
+    }
+    static func color(_ value: Binding<String>) -> Binding<Color> {
+        Binding(get: { fill(value.wrappedValue) }, set: { color in
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            guard UIColor(color).getRed(&r, green: &g, blue: &b, alpha: &a) else { return }
+            value.wrappedValue = String(format: "#%02x%02x%02x", Int(r * 255), Int(g * 255), Int(b * 255))
+        })
+    }
+}
+
+/// Éditeur natif, stockage et inférence locaux. Le format existant conserve ses quatre types de base.
 @available(iOS 15.0, *)
 @MainActor
 struct LAMAppStudioView: View {
+    private enum Route: Equatable { case editor, agent }
     @ObservedObject private var workspace = StudioWorkspace.shared
     @State private var selectedProject: String?
+    @State private var actionProject: StudioProject?
+    @State private var deletion: StudioProject?
+    @State private var route: Route = .editor
+    @State private var agentScreenID: String?
     @State private var importOpen = false
     @State private var errorText: String?
 
-    private var color: Color { Color(red: 0.79, green: 0.67, blue: 0.99) }
-
     var body: some View {
         Group {
-            if let id = selectedProject, workspace.projects.contains(where: { $0.id == id }) {
-                StudioNativeEditor(project: Binding(
-                    get: { workspace.projects.first { $0.id == id } ?? StudioProject() },
-                    set: { value in
-                        guard let i = workspace.projects.firstIndex(where: { $0.id == id }) else { return }
-                        workspace.projects[i] = value
-                    }
-                ), workspace: workspace, onBack: { selectedProject = nil })
-                .id(id)
+            if let id = selectedProject, let project = workspace.projects.first(where: { $0.id == id }) {
+                if route == .editor {
+                    StudioNativeEditor(project: binding(project), workspace: workspace, initialScreen: agentScreenID,
+                                       onAgent: { agentScreenID = $0; route = .agent })
+                        .id(id).navigationTitle(project.name)
+                } else {
+                    StudioAgentThread(project: project, workspace: workspace, screenID: agentScreenID,
+                                      onEditor: { route = .editor })
+                        .id(id).navigationTitle("Raphaël")
+                }
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 15) {
-                        Label("STUDIO MAQUETTES", systemImage: "square.on.square")
-                            .font(.caption.bold()).foregroundStyle(color)
-                        Text("Mes projets").font(.largeTitle.bold())
-                        Text("Dessine les écrans de ta prochaine application.")
-                            .foregroundStyle(.secondary)
-                        if workspace.busyProject != nil {
-                            Label("Moteur de Raphaël occupé", systemImage: "sparkles")
-                                .font(.footnote).foregroundStyle(.secondary)
-                        }
-                        if workspace.projects.isEmpty {
-                            Button(action: create) {
-                                VStack(spacing: 12) {
-                                    Image(systemName: "plus").font(.system(size: 30, weight: .semibold))
-                                        .frame(width: 64, height: 64)
-                                        .background(color, in: Circle()).foregroundStyle(.black)
-                                    Text("Créer un projet").font(.headline)
-                                    Text("Aucun projet pour l’instant").font(.footnote).foregroundStyle(.secondary)
-                                }
-                                .frame(maxWidth: .infinity, minHeight: 230)
-                                .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("lam.app-studio.create-empty")
-                        } else {
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 10)], spacing: 10) {
-                                ForEach(workspace.projects) { project in
-                                    Button { selectedProject = project.id } label: {
-                                        VStack(alignment: .leading, spacing: 12) {
-                                            Image(systemName: "rectangle.on.rectangle").foregroundStyle(color)
-                                            Text(project.name).font(.headline).lineLimit(1)
-                                            Text("\(project.screens.count) écran(s)").font(.footnote).foregroundStyle(.secondary)
-                                            if let status = workspace.statuses[project.id] {
-                                                Text(status).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
-                                            }
-                                        }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
-                                            .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 15))
-                                    }.buttonStyle(.plain)
-                                }
-                            }
-                            Button(action: create) { Label("Nouveau projet", systemImage: "plus") }
-                        }
-                        Button("Importer un projet JSON") { importOpen = true }.font(.subheadline)
-                    }.padding(20)
-                }.navigationTitle("App")
+                projectList.navigationTitle("Create App")
             }
+        }
+        .background(StudioTheme.base.ignoresSafeArea())
+        .foregroundStyle(StudioTheme.ink)
+        .preferredColorScheme(.light)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if selectedProject != nil {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button { selectedProject = nil; agentScreenID = nil } label: {
+                        Label("Mes projets", systemImage: "chevron.left")
+                    }.font(.subheadline)
+                }
+            }
+        }
+        .navigationBarBackButtonHidden(selectedProject != nil)
+        .confirmationDialog(actionProject?.name ?? "Projet", isPresented: Binding(
+            get: { actionProject != nil }, set: { if !$0 { actionProject = nil } }
+        ), titleVisibility: .visible, presenting: actionProject) { project in
+            Button("Modifier") { open(project, route: .editor) }
+            Button("Modifier avec l’agent") { open(project, route: .agent) }
+            Button("Supprimer", role: .destructive) {
+                DispatchQueue.main.async { deletion = project }
+            }
+        } message: { project in Text("\(project.screens.count) écran(s)") }
+        .alert("Supprimer le projet entier ?", isPresented: Binding(
+            get: { deletion != nil }, set: { if !$0 { deletion = nil } }
+        ), presenting: deletion) { project in
+            Button("Supprimer le projet", role: .destructive) { workspace.remove(project.id); deletion = nil }
+            Button("Annuler", role: .cancel) { deletion = nil }
+        } message: { project in
+            Text("« \(project.name) », ses écrans et sa discussion liée seront supprimés définitivement.")
         }
         .fileImporter(isPresented: $importOpen, allowedContentTypes: [.json]) { result in
             do {
@@ -587,228 +705,595 @@ struct LAMAppStudioView: View {
                       Set(item.screens.map(\.id)).count == item.screens.count,
                       item.screens.allSatisfy({ (200...1920).contains($0.w) && (260...2400).contains($0.h) &&
                         $0.elements.count <= 160 && Set($0.elements.map(\.id)).count == $0.elements.count &&
-                        $0.elements.allSatisfy({ [ $0.x, $0.y, $0.w, $0.h, $0.font ].allSatisfy { $0.isFinite && (0...2400).contains($0) } && $0.w >= 8 && $0.h >= 8 && $0.font >= 8 }) }) else {
+                        $0.elements.allSatisfy({ [ $0.x, $0.y, $0.w, $0.h, $0.font ].allSatisfy { $0.isFinite && (0...2400).contains($0) } &&
+                            $0.w >= 8 && $0.h >= 8 && $0.font >= 8 && ($0.imageJPEG.map(StudioImage.validJPEG) ?? true) }) }) else {
                     throw CocoaError(.fileReadCorruptFile)
                 }
                 item.id = UUID().uuidString
                 workspace.projects.append(item)
-                selectedProject = item.id
+                open(item, route: .editor)
             } catch { errorText = "Ce fichier n’est pas un projet de maquette LAM valide." }
         }
-        .alert("Import impossible", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
+        .alert("Studio Maquettes", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
             Button("OK") { errorText = nil }
         } message: { Text(errorText ?? "") }
     }
 
+    private var projectList: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 15) {
+                Text("CREATE APP").font(.caption.bold()).tracking(1.7).foregroundStyle(StudioTheme.rose)
+                Text("Mes projets").font(.largeTitle.bold())
+                Text("Retrouve et modifie tes maquettes.").foregroundStyle(.secondary)
+                if let error = workspace.storageError {
+                    Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(Color.orange)
+                }
+                if workspace.projects.isEmpty {
+                    Button(action: create) {
+                        VStack(spacing: 12) {
+                            Image(systemName: "plus").font(.system(size: 28, weight: .semibold))
+                                .frame(width: 68, height: 68).background(StudioTheme.pink, in: RoundedRectangle(cornerRadius: 19))
+                            Text("Crée ton premier projet").font(.title3.bold())
+                        }.frame(maxWidth: .infinity, minHeight: 285)
+                    }.buttonStyle(.plain).accessibilityIdentifier("lam.app-studio.create-empty")
+                } else {
+                    HStack {
+                        Text("\(workspace.projects.count) projet(s)").font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Button(action: create) { Label("Nouveau", systemImage: "plus").font(.subheadline.bold()) }.buttonStyle(.bordered)
+                    }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 135), spacing: 10)], spacing: 10) {
+                        ForEach(workspace.projects) { project in
+                            Button { actionProject = project } label: {
+                                VStack(alignment: .leading, spacing: 0) {
+                                    ZStack {
+                                        StudioTheme.pink
+                                        if let cover = project.screens.first {
+                                            StudioCanvas(board: cover).frame(width: 54, height: 87)
+                                                .background(StudioTheme.paper)
+                                                .clipShape(RoundedRectangle(cornerRadius: 4))
+                                                .rotationEffect(.degrees(-8))
+                                                .shadow(color: .black.opacity(0.16), radius: 5, y: 3)
+                                                .allowsHitTesting(false)
+                                        }
+                                    }.frame(height: 106)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(project.name).font(.subheadline.bold()).lineLimit(1)
+                                        Text("\(project.screens.count) écran(s)").font(.caption).foregroundStyle(.secondary)
+                                    }.padding(10)
+                                }.frame(maxWidth: .infinity, alignment: .leading)
+                                 .background(StudioTheme.paper, in: RoundedRectangle(cornerRadius: 15))
+                                 .clipShape(RoundedRectangle(cornerRadius: 15))
+                            }.buttonStyle(.plain).accessibilityIdentifier("lam.app-studio.project")
+                        }
+                    }
+                }
+                Button("Importer un projet JSON") { importOpen = true }.font(.subheadline)
+            }.padding(20)
+        }
+    }
+
+    private func binding(_ project: StudioProject) -> Binding<StudioProject> {
+        Binding(get: { workspace.projects.first { $0.id == project.id } ?? project }, set: { value in
+            guard let i = workspace.projects.firstIndex(where: { $0.id == project.id }) else { return }
+            workspace.projects[i] = value
+        })
+    }
+
+    private func open(_ project: StudioProject, route: Route) {
+        agentScreenID = nil
+        self.route = route
+        selectedProject = project.id
+    }
+
     private func create() {
-        guard workspace.projects.count < 30 else { return }
+        guard workspace.projects.count < 30 else { errorText = "La limite est de 30 projets sur cet iPhone."; return }
         let p = StudioProject()
         workspace.projects.append(p)
-        selectedProject = p.id
+        open(p, route: .editor)
+    }
+}
+
+@available(iOS 15.0, *)
+@MainActor
+private struct StudioAgentThread: View {
+    let project: StudioProject
+    @ObservedObject var workspace: StudioWorkspace
+    let screenID: String?
+    var onEditor: () -> Void
+    @State private var draft = ""
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: "square.on.square")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(project.name).font(.subheadline.bold())
+                    Text("\(project.screens.count) écran(s) · Projet lié").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Éditeur", action: onEditor).buttonStyle(.bordered)
+            }.padding(14).foregroundStyle(StudioTheme.rose)
+             .background(StudioTheme.pink)
+            ScrollViewReader { reader in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        if (workspace.threads[project.id] ?? []).isEmpty {
+                            Text("Demande une amélioration à Raphaël. Chaque consigne repart de l’état actuel de ta maquette.")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        ForEach(workspace.threads[project.id] ?? []) { line in
+                            VStack(alignment: .leading, spacing: 4) {
+                                if !line.fromUser { Text("Raphaël").font(.caption.bold()) }
+                                Text(line.text).font(.subheadline).textSelection(.enabled)
+                            }.padding(11)
+                             .background(line.fromUser ? StudioTheme.pink : StudioTheme.paper, in: RoundedRectangle(cornerRadius: 13))
+                             .frame(maxWidth: .infinity, alignment: line.fromUser ? .trailing : .leading)
+                        }
+                        if workspace.isApplyingResult(to: project.id) {
+                            HStack {
+                                ProgressView()
+                                Text("Raphaël travaille…").font(.footnote)
+                                Spacer()
+                                Button("Arrêter") { workspace.cancel(projectID: project.id) }.font(.footnote)
+                            }
+                        }
+                        if workspace.canUndo(project) {
+                            Button("Annuler le dernier changement de Raphaël") { workspace.undoAgent(project) }
+                                .font(.footnote)
+                        }
+                        Color.clear.frame(height: 1).id("studio-thread-end")
+                    }.padding(14)
+                }
+                .onAppear { reader.scrollTo("studio-thread-end", anchor: .bottom) }
+                .onChange(of: workspace.threads[project.id]?.last?.id) { _ in
+                    withAnimation { reader.scrollTo("studio-thread-end", anchor: .bottom) }
+                }
+            }
+            HStack(spacing: 8) {
+                TextField("Demande une amélioration…", text: $draft)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit(send)
+                    .accessibilityIdentifier("lam.app-studio.agent.prompt")
+                Button(action: send) { Label("Envoyer", systemImage: "arrow.up").labelStyle(.iconOnly) }
+                    .buttonStyle(.borderedProminent).tint(StudioTheme.rose)
+                    .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || workspace.busyProject != nil)
+                    .accessibilityIdentifier("lam.app-studio.agent.run")
+            }.padding(12)
+        }
+    }
+
+    private func send() {
+        guard workspace.busyProject == nil, !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        workspace.run(draft, project: project, screenID: screenID ?? project.screens[0].id)
+        draft = ""
+    }
+}
+
+private enum StudioImage {
+    static let maxBytes = 180_000
+    static func source(_ data: Data) -> CGImageSource? {
+        CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary)
+    }
+    static func validJPEG(_ data: Data) -> Bool {
+        guard data.count <= maxBytes, data.starts(with: [0xff, 0xd8]), let source = source(data),
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let w = props[kCGImagePropertyPixelWidth] as? NSNumber, let h = props[kCGImagePropertyPixelHeight] as? NSNumber
+        else { return false }
+        return (1...1024).contains(w.intValue) && (1...1024).contains(h.intValue)
+    }
+
+    static func read(url: URL) throws -> Data {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let count = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+        guard count > 0, count <= 20_000_000,
+              let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else {
+            throw CocoaError(.fileReadTooLarge)
+        }
+        for pixels in [1024, 800, 640] {
+            let options = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                           kCGImageSourceCreateThumbnailWithTransform: true,
+                           kCGImageSourceThumbnailMaxPixelSize: pixels] as [CFString: Any]
+            guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { continue }
+            let target = NSMutableData()
+            guard let destination = CGImageDestinationCreateWithData(target as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil) else { continue }
+            CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.72] as CFDictionary)
+            if CGImageDestinationFinalize(destination), target.length <= maxBytes { return target as Data }
+        }
+        throw CocoaError(.fileReadCorruptFile)
     }
 }
 
 @available(iOS 15.0, *)
 @MainActor
 private struct StudioNativeEditor: View {
+    private enum Inspector: String, Identifiable {
+        case layer, layers, screen
+        var id: String { rawValue }
+    }
     @Binding var project: StudioProject
     @ObservedObject var workspace: StudioWorkspace
-    @State private var agentPrompt = ""
-    var onBack: () -> Void
-    @State private var screenID = ""
+    let initialScreen: String?
+    var onAgent: (String) -> Void
+    @State private var screenID: String?
     @State private var layerID: String?
     @State private var previewOpen = false
     @State private var previewScreenID = ""
     @State private var exportOpen = false
     @State private var exportDocument: StudioJSONDocument?
-    @State private var dragOrigin: CGPoint?
+    @State private var imageOpen = false
+    @State private var imageError = false
+    @State private var importerScreen: String?
+    @State private var inspector: Inspector?
+    @State private var confirmScreenDeletion = false
+    @State private var zoom: CGFloat = 1
 
     private var position: Int { project.screens.firstIndex { $0.id == screenID } ?? 0 }
     private var screen: StudioScreen { project.screens[position] }
-    private var layerIndex: Int? { screen.elements.firstIndex { $0.id == layerID } }
+    private var layer: StudioLayer? { screen.elements.first { $0.id == layerID } }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 15) {
-                Button(action: onBack) { Label("Mes projets", systemImage: "chevron.left") }
-                TextField("Nom du projet", text: $project.name).font(.title2.bold()).textFieldStyle(.roundedBorder)
-                agentPanel
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack {
-                        ForEach(project.screens) { item in
-                            Button(item.name) { screenID = item.id; layerID = nil }.buttonStyle(.bordered)
-                                .tint(item.id == screen.id ? .purple : .secondary)
+        VStack(spacing: 0) {
+            HStack {
+                Text(screen.name).lineLimit(1).font(.caption.bold())
+                Spacer()
+                Text("\(Int(screen.w)) × \(Int(screen.h))").font(.caption.monospacedDigit())
+                Button { previewScreenID = screen.id; previewOpen = true } label: {
+                    Label("Aperçu", systemImage: "play.fill").font(.caption.bold())
+                }.buttonStyle(.bordered).tint(StudioTheme.rose).accessibilityIdentifier("lam.app-studio.preview")
+            }.padding(.horizontal, 12).padding(.vertical, 6)
+             .background(StudioTheme.paper)
+            GeometryReader { geo in
+                let maxHeight = max(120, geo.size.height - 46) * zoom
+                let fittedWidth = min(geo.size.width - 35, maxHeight * CGFloat(screen.w / screen.h))
+                ZStack {
+                    Canvas { ctx, size in
+                        for x in stride(from: 6.0, to: size.width, by: 13) {
+                            for y in stride(from: 6.0, to: size.height, by: 13) {
+                                ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: 1.4, height: 1.4)),
+                                         with: .color(StudioTheme.rose.opacity(0.20)))
+                            }
                         }
-                        Button { addScreen() } label: { Image(systemName: "plus") }
-                            .buttonStyle(.bordered).accessibilityLabel("Ajouter un écran")
+                    }.background(StudioTheme.grid)
+                    StudioCanvas(board: screen, selectedID: layerID, onSelect: { layerID = $0 }, onDrag: move)
+                        .id(screen.id)
+                        .frame(width: max(45, fittedWidth), height: max(45, fittedWidth) * CGFloat(screen.h / screen.w))
+                        .background(StudioTheme.paper)
+                        .clipShape(RoundedRectangle(cornerRadius: 19))
+                        .padding(4).background(StudioTheme.ink, in: RoundedRectangle(cornerRadius: 23))
+                        .shadow(color: StudioTheme.ink.opacity(0.22), radius: 11, y: 7)
+                    VStack {
+                        HStack {
+                            Text("iPhone · portrait").font(.caption2.weight(.semibold))
+                                .padding(5).background(StudioTheme.paper, in: RoundedRectangle(cornerRadius: 5))
+                            Spacer()
+                        }
+                        Spacer()
+                        HStack {
+                            Spacer()
+                            Button { zoom = max(0.65, zoom - 0.1) } label: { Image(systemName: "minus") }.accessibilityLabel("Réduire le zoom")
+                            Text("\(Int(zoom * 100)) %").font(.caption2.monospacedDigit())
+                            Button { zoom = min(1.0, zoom + 0.1) } label: { Image(systemName: "plus") }.accessibilityLabel("Agrandir")
+                        }.font(.caption).padding(5).background(StudioTheme.paper, in: RoundedRectangle(cornerRadius: 5))
+                    }.padding(9)
+                }.clipped()
+            }.frame(minHeight: 155)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 7) {
+                    Text("Écrans").font(.caption.bold()).foregroundStyle(.secondary)
+                    ForEach(project.screens) { item in
+                        Button(item.name) { screenID = item.id; layerID = nil }.font(.caption)
+                            .padding(6).background(item.id == screen.id ? StudioTheme.pink : StudioTheme.grid,
+                                                    in: RoundedRectangle(cornerRadius: 7))
                     }
-                }
-                HStack {
-                    ForEach(StudioLayer.Kind.allCases, id: \.self) { kind in
-                        Button { add(kind) } label: { Label(kind.title, systemImage: kind.image) }
-                            .buttonStyle(.bordered).labelStyle(.iconOnly).accessibilityLabel(kind.title)
+                    Button(action: addScreen) { Image(systemName: "plus").padding(5) }
+                        .accessibilityLabel("Ajouter un écran")
+                }.padding(.horizontal, 10).padding(.vertical, 7)
+            }
+            Divider()
+            Button {
+                inspector = layer == nil ? .screen : .layer
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: layer?.imageJPEG == nil ? layer?.kind.image ?? "iphone" : "photo")
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(layer?.imageJPEG != nil ? "Image" : layer?.kind.title ?? "Réglages de l’écran").font(.subheadline.bold())
+                        if let layer, !layer.text.isEmpty { Text(layer.text).font(.caption).lineLimit(1).foregroundStyle(.secondary) }
                     }
                     Spacer()
-                    Button("Aperçu") { previewScreenID = screen.id; previewOpen = true }
-                }
-                artboard(screen, interactive: true)
-                    .frame(maxWidth: 350).frame(maxWidth: .infinity)
-                if let i = layerIndex {
-                    let layer = $project.screens[position].elements[i]
-                    if screen.elements[i].kind == .text || screen.elements[i].kind == .button {
-                        TextField("Texte du calque", text: layer.text).textFieldStyle(.roundedBorder)
-                        Stepper("Taille du texte : \(Int(screen.elements[i].font))", value: layer.font, in: 8...100, step: 1)
+                    if let layer, layer.kind == .button, let target = project.screens.first(where: { $0.id == layer.to }) {
+                        Text("Ouvre : \(target.name)").font(.caption).lineLimit(1)
                     }
-                    ColorPicker("Couleur du calque", selection: colorBinding(layer.color), supportsOpacity: false)
-                    Stepper("Largeur : \(Int(screen.elements[i].w))", value: layer.w, in: 8...screen.w, step: 4)
-                    Stepper("Hauteur : \(Int(screen.elements[i].h))", value: layer.h, in: 8...screen.h, step: 4)
-                    if screen.elements[i].kind == .button {
-                        Picker("Ouvrir", selection: layer.to) {
+                    Image(systemName: "chevron.right").font(.caption)
+                }.padding(.horizontal, 12).padding(.vertical, 9)
+            }.buttonStyle(.plain)
+             .background(StudioTheme.paper)
+            Divider()
+            HStack(spacing: 2) {
+                tool("Texte", "textformat") { add(.text) }
+                tool("Image", "photo") { importerScreen = screen.id; imageOpen = true }
+                tool("Bouton", "button.horizontal") { add(.button) }.accessibilityIdentifier("lam.app-studio.add-button")
+                Menu {
+                    Button("Rectangle") { add(.rect) }
+                    Button("Cercle") { add(.circle) }
+                } label: { toolLabel("Forme", "square.on.circle") }
+                tool("Calques", "square.3.layers.3d") { inspector = .layers }
+                tool("Agent", "sparkles") { onAgent(screen.id) }.accessibilityIdentifier("lam.app-studio.open-agent")
+            }.foregroundStyle(StudioTheme.rose).padding(.horizontal, 6).padding(.vertical, 6)
+        }
+        .background(StudioTheme.base)
+        .onAppear { if screenID == nil { screenID = initialScreen } }
+        .sheet(item: $inspector) { kind in
+            NavigationView { inspectorContents(kind)
+                .navigationTitle(kind == .layers ? "Calques" : "Propriétés").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("OK") { inspector = nil } } }
+            }.navigationViewStyle(.stack).preferredColorScheme(.light)
+        }
+        .sheet(isPresented: $previewOpen) {
+            let item = project.screens.first { $0.id == previewScreenID } ?? screen
+            VStack {
+                HStack { Text(item.name).font(.headline); Spacer(); Button("Fermer") { previewOpen = false } }.padding()
+                GeometryReader { g in
+                    let w = min(g.size.width - 24, (g.size.height - 15) * CGFloat(item.w / item.h))
+                    StudioCanvas(board: item, onLink: { previewScreenID = $0 })
+                        .frame(width: max(40, w), height: max(40, w) * CGFloat(item.h / item.w))
+                        .clipShape(RoundedRectangle(cornerRadius: 20))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }.background(StudioTheme.base).preferredColorScheme(.light)
+        }
+        .fileExporter(isPresented: $exportOpen, document: exportDocument, contentType: .json, defaultFilename: "maquette-lam") { _ in }
+        .fileImporter(isPresented: $imageOpen, allowedContentTypes: [.image]) { result in
+            guard case .success(let url) = result, let target = importerScreen else { return }
+            Task {
+                let read = await Task.detached(priority: .userInitiated) { try? StudioImage.read(url: url) }.value
+                guard let read,
+                      let i = project.screens.firstIndex(where: { $0.id == target }),
+                      project.screens[i].elements.count < 160,
+                      project.screens.reduce(0, { $0 + $1.elements.reduce(0, { $0 + ($1.imageJPEG?.count ?? 0) }) }) + read.count <= 4_000_000
+                else { imageError = true; return }
+                add(.rect, image: read, screenIndex: i)
+            }
+        }
+        .alert("Image non importée", isPresented: $imageError) {
+            Button("OK") {}
+        } message: { Text("Choisis un fichier image valide de 20 Mo maximum. Les images du projet ne peuvent pas dépasser 4 Mo une fois optimisées.") }
+    }
+
+    private func toolLabel(_ title: String, _ symbol: String) -> some View {
+        VStack(spacing: 3) {
+            Image(systemName: symbol).font(.system(size: 17))
+            Text(title).font(.system(size: 9, weight: .semibold)).lineLimit(1)
+        }.frame(maxWidth: .infinity, minHeight: 37)
+    }
+    private func tool(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { toolLabel(title, symbol) }.buttonStyle(.plain)
+    }
+
+    @ViewBuilder private func inspectorContents(_ kind: Inspector) -> some View {
+        Form {
+            if kind == .layers {
+                if screen.elements.isEmpty { Text("Aucun calque.").foregroundStyle(.secondary) }
+                ForEach(Array(screen.elements.reversed())) { layer in
+                    Button {
+                        layerID = layer.id
+                        inspector = nil
+                    } label: {
+                        Label(layer.text.isEmpty ? (layer.imageJPEG == nil ? layer.kind.title : "Image") : layer.text,
+                              systemImage: layer.imageJPEG == nil ? layer.kind.image : "photo")
+                    }
+                }
+            } else if kind == .layer, let current = layer {
+                Section("Calque") {
+                    if current.kind == .text || current.kind == .button {
+                        TextField("Texte du calque", text: binding(current, \.text))
+                        Stepper("Taille du texte : \(Int(current.font))", value: binding(current, \.font), in: 8...100, step: 1)
+                    }
+                    if current.imageJPEG == nil {
+                        ColorPicker("Couleur", selection: StudioTheme.color(binding(current, \.color)), supportsOpacity: false)
+                    }
+                    if current.kind == .button {
+                        ColorPicker("Couleur du texte", selection: StudioTheme.color(binding(current, \.ink)), supportsOpacity: false)
+                        Picker("Ouvrir", selection: binding(current, \.to)) {
                             Text("Aucun écran").tag("")
                             ForEach(project.screens.filter { $0.id != screen.id }) { Text($0.name).tag($0.id) }
                         }
                     }
-                    Button("Supprimer le calque", role: .destructive) {
-                        project.screens[position].elements.remove(at: i); layerID = nil
+                    Stepper("X : \(Int(current.x))", value: binding(current, \.x), in: 0...max(0, screen.w - current.w), step: 4)
+                    Stepper("Y : \(Int(current.y))", value: binding(current, \.y), in: 0...max(0, screen.h - current.h), step: 4)
+                    Stepper("Largeur : \(Int(current.w))", value: binding(current, \.w), in: 8...screen.w, step: 4)
+                    Stepper("Hauteur : \(Int(current.h))", value: binding(current, \.h), in: 8...screen.h, step: 4)
+                }
+                Section("Ordre") {
+                    Button("Monter d’un niveau") { reorder(current.id, by: 1) }
+                    Button("Descendre d’un niveau") { reorder(current.id, by: -1) }
+                    Button("Dupliquer") { duplicate(current) }
+                }
+                Button("Supprimer le calque", role: .destructive) {
+                    project.screens[position].elements.removeAll { $0.id == current.id }; layerID = nil; inspector = nil
+                }
+            } else {
+                Section("Projet") {
+                    TextField("Nom du projet", text: $project.name)
+                    Button("Exporter pour Figma") { export() }
+                    if project.screens.contains(where: { $0.elements.contains(where: { $0.imageJPEG != nil }) }) {
+                        Text("Les images restent dans le JSON du projet. Dans l’importeur Figma actuel, elles apparaissent comme des blocs.").font(.footnote)
                     }
-                } else {
-                    Text("Sélectionne un calque sur l’écran pour le modifier.").font(.footnote).foregroundStyle(.secondary)
-                    TextField("Nom de l’écran", text: $project.screens[position].name).textFieldStyle(.roundedBorder)
-                    ColorPicker("Fond de l’écran", selection: colorBinding($project.screens[position].bg), supportsOpacity: false)
                 }
-                Button("Exporter pour Figma") {
-                    let encoder = JSONEncoder()
-                    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-                    if let data = try? encoder.encode(project) {
-                        exportDocument = StudioJSONDocument(data)
-                        exportOpen = true
+                Section("Écran") {
+                    TextField("Nom de l’écran", text: $project.screens[position].name)
+                    ColorPicker("Fond de l’écran", selection: StudioTheme.color($project.screens[position].bg), supportsOpacity: false)
+                    Menu("Format de l’écran") {
+                        Button("iPhone compact · 375 × 667") { resize(375, 667) }
+                        Button("iPhone standard · 390 × 844") { resize(390, 844) }
+                        Button("iPhone grand · 430 × 932") { resize(430, 932) }
                     }
-                }.buttonStyle(.borderedProminent)
-            }.padding(16)
-        }
-        .navigationTitle("Studio Maquettes")
-        .sheet(isPresented: $previewOpen) {
-            let item = project.screens.first { $0.id == previewScreenID } ?? screen
-            ScrollView {
-                VStack(spacing: 12) {
-                    HStack { Text(item.name).font(.headline); Spacer(); Button("Fermer") { previewOpen = false } }
-                    artboard(item, interactive: false).frame(maxWidth: 350)
-                }.padding()
-            }
-        }
-        .fileExporter(isPresented: $exportOpen, document: exportDocument, contentType: .json, defaultFilename: "maquette-lam") { _ in }
-    }
-
-    private var agentPanel: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Label(AgentType.raphael.displayName, systemImage: "sparkles").font(.headline)
-            Text("Donne une consigne et continue à dessiner pendant que Raphaël travaille.")
-                .font(.footnote).foregroundStyle(.secondary)
-            TextField("Ex. Ajoute un bouton « Continuer »", text: $agentPrompt)
-                .textFieldStyle(.roundedBorder)
-                .accessibilityIdentifier("lam.app-studio.agent.prompt")
-            HStack {
-                Button("Demander à Raphaël") {
-                    workspace.run(agentPrompt, project: project, screenID: screen.id)
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(workspace.busyProject != nil || agentPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .accessibilityIdentifier("lam.app-studio.agent.run")
-                if workspace.isApplyingResult(to: project.id) {
-                    ProgressView()
-                    Button("Arrêter") { workspace.cancel(projectID: project.id) }
+                    Button("Dupliquer l’écran", action: duplicateScreen)
+                    Button("Supprimer l’écran", role: .destructive) { confirmScreenDeletion = true }.disabled(project.screens.count <= 1)
                 }
             }
-            if let status = workspace.statuses[project.id] {
-                Text(status).font(.footnote)
-                    .accessibilityIdentifier("lam.app-studio.agent.status")
-            }
-            if workspace.canUndo(project) {
-                Button("Annuler les changements de Raphaël") { workspace.undoAgent(project) }
-                    .font(.footnote)
-            }
-        }.padding(12)
-         .frame(maxWidth: .infinity, alignment: .leading)
-         .background(Color.purple.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
+        }
+        .alert("Supprimer cet écran ?", isPresented: $confirmScreenDeletion) {
+            Button("Supprimer", role: .destructive, action: deleteScreen)
+            Button("Annuler", role: .cancel) {}
+        } message: { Text("Les boutons qui ouvrent cet écran seront déconnectés.") }
     }
 
-    private func add(_ kind: StudioLayer.Kind) {
-        let i = position
-        guard project.screens[i].elements.count < 160 else { return }
-        var element = StudioLayer(kind: kind)
-        element.w = min(element.w, screen.w - 36)
-        element.y = min(90 + Double(screen.elements.count) * 22, screen.h - element.h)
-        project.screens[i].elements.append(element)
-        layerID = element.id
+    private func binding<T>(_ model: StudioLayer, _ key: WritableKeyPath<StudioLayer, T>) -> Binding<T> {
+        let board = screen.id
+        return Binding(get: {
+            project.screens.first(where: { $0.id == board })?.elements
+                .first(where: { $0.id == model.id }).map { $0[keyPath: key] } ?? model[keyPath: key]
+        }, set: { value in
+            guard let i = project.screens.firstIndex(where: { $0.id == board }),
+                  let j = project.screens[i].elements.firstIndex(where: { $0.id == model.id }) else { return }
+            var changed = project.screens[i].elements[j]
+            changed[keyPath: key] = value
+            changed.x = max(0, min(changed.x, project.screens[i].w - changed.w))
+            changed.y = max(0, min(changed.y, project.screens[i].h - changed.h))
+            project.screens[i].elements[j] = changed
+        })
     }
 
+    private func move(_ id: String, _ x: Double, _ y: Double) {
+        guard let j = screen.elements.firstIndex(where: { $0.id == id }) else { return }
+        var element = screen.elements[j]; element.x = x; element.y = y
+        project.screens[position].elements[j] = element
+        layerID = id
+    }
+    private func add(_ kind: StudioLayer.Kind, image: Data? = nil, screenIndex: Int? = nil) {
+        let i = screenIndex ?? position
+        let board = project.screens[i]
+        guard board.elements.count < 160 else { return }
+        var node = StudioLayer(kind: kind); node.imageJPEG = image
+        if image != nil { node.w = 210; node.h = 145 }
+        node.w = min(node.w, board.w - 36)
+        node.y = min(70 + Double(board.elements.count) * 22, board.h - node.h)
+        project.screens[i].elements.append(node)
+        screenID = board.id; layerID = node.id
+    }
+    private func reorder(_ id: String, by direction: Int) {
+        guard let j = screen.elements.firstIndex(where: { $0.id == id }),
+              screen.elements.indices.contains(j + direction) else { return }
+        project.screens[position].elements.swapAt(j, j + direction)
+    }
+    private func duplicate(_ layer: StudioLayer) {
+        guard screen.elements.count < 160, layer.imageJPEG == nil else { return }
+        var next = layer; next.id = UUID().uuidString
+        next.x = max(0, min(next.x + 12, screen.w - next.w))
+        next.y = max(0, min(next.y + 12, screen.h - next.h))
+        project.screens[position].elements.append(next); layerID = next.id; inspector = nil
+    }
     private func addScreen() {
         guard project.screens.count < 40 else { return }
         var next = StudioScreen(); next.name = "Écran \(project.screens.count + 1)"
         project.screens.append(next); screenID = next.id; layerID = nil
     }
+    private func resize(_ width: Double, _ height: Double) {
+        var next = screen
+        next.w = width; next.h = height
+        for i in next.elements.indices {
+            next.elements[i].w = min(next.elements[i].w, width)
+            next.elements[i].h = min(next.elements[i].h, height)
+            next.elements[i].x = max(0, min(next.elements[i].x, width - next.elements[i].w))
+            next.elements[i].y = max(0, min(next.elements[i].y, height - next.elements[i].h))
+        }
+        project.screens[position] = next
+    }
+    private func duplicateScreen() {
+        guard project.screens.count < 40, !screen.elements.contains(where: { $0.imageJPEG != nil }) else { return }
+        var next = screen; next.id = UUID().uuidString; next.name += " · Copie"
+        for i in next.elements.indices { next.elements[i].id = UUID().uuidString }
+        project.screens.append(next); screenID = next.id; layerID = nil; inspector = nil
+    }
+    private func deleteScreen() {
+        guard project.screens.count > 1 else { return }
+        let removed = screen.id
+        var draft = project
+        draft.screens.removeAll { $0.id == removed }
+        for i in draft.screens.indices {
+            for j in draft.screens[i].elements.indices where draft.screens[i].elements[j].to == removed {
+                draft.screens[i].elements[j].to = ""
+            }
+        }
+        project = draft; screenID = draft.screens[0].id; layerID = nil; inspector = nil
+    }
+    private func export() {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        guard let data = try? encoder.encode(project) else { return }
+        inspector = nil
+        exportDocument = StudioJSONDocument(data)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { exportOpen = true }
+    }
+}
 
-    private func artboard(_ board: StudioScreen, interactive: Bool) -> some View {
+@available(iOS 15.0, *)
+private struct StudioCanvas: View {
+    let board: StudioScreen
+    var selectedID: String?
+    var onSelect: ((String?) -> Void)?
+    var onDrag: ((String, Double, Double) -> Void)?
+    var onLink: ((String) -> Void)?
+    @GestureState private var drag: Drag?
+    private struct Drag { let id: String; let offset: CGSize }
+
+    var body: some View {
         GeometryReader { geo in
-            let scale = Double(geo.size.width) / board.w
+            let scale = min(geo.size.width / CGFloat(board.w), geo.size.height / CGFloat(board.h))
             ZStack(alignment: .topLeading) {
-                fill(board.bg)
-                    .onTapGesture { if interactive { layerID = nil } }
+                StudioTheme.fill(board.bg).onTapGesture { onSelect?(nil) }
                 ForEach(board.elements) { element in
-                    layerView(element, scale: scale)
+                    layer(element, scale: scale)
                         .overlay {
-                            if interactive && layerID == element.id {
-                                RoundedRectangle(cornerRadius: 5).stroke(.purple, lineWidth: 2)
+                            if selectedID == element.id {
+                                RoundedRectangle(cornerRadius: 4).stroke(Color.purple, lineWidth: 1.5)
                             }
                         }
                         .contentShape(Rectangle())
                         .onTapGesture {
-                            if interactive { layerID = element.id }
-                            else if element.kind == .button && !element.to.isEmpty { previewScreenID = element.to }
+                            onSelect?(element.id)
+                            if element.kind == .button, !element.to.isEmpty { onLink?(element.to) }
                         }
-                        .gesture(DragGesture(minimumDistance: 4).onChanged { v in
-                            guard interactive, let i = project.screens[position].elements.firstIndex(where: { $0.id == element.id }) else { return }
-                            if dragOrigin == nil { dragOrigin = CGPoint(x: element.x, y: element.y) }
-                            guard let origin = dragOrigin, scale > 0 else { return }
-                            layerID = element.id
-                            project.screens[position].elements[i].x = max(0, min(board.w - element.w, Double(origin.x) + Double(v.translation.width) / scale))
-                            project.screens[position].elements[i].y = max(0, min(board.h - element.h, Double(origin.y) + Double(v.translation.height) / scale))
-                        }.onEnded { _ in dragOrigin = nil }, including: interactive ? .all : .none)
-                        .offset(x: CGFloat(element.x * scale), y: CGFloat(element.y * scale))
+                        .gesture(DragGesture(minimumDistance: 4).updating($drag) { state, value, _ in
+                            value = Drag(id: element.id, offset: state.translation)
+                        }.onEnded { v in
+                            guard let onDrag, scale > 0 else { return }
+                            let final = origin(element, translation: v.translation, scale: scale)
+                            onDrag(element.id, final.x, final.y)
+                        }, including: onDrag == nil ? .none : .all)
+                        .offset(x: CGFloat(origin(element, translation: drag?.id == element.id ? drag?.offset : nil, scale: scale).x) * scale,
+                                y: CGFloat(origin(element, translation: drag?.id == element.id ? drag?.offset : nil, scale: scale).y) * scale)
                         .accessibilityLabel(element.text.isEmpty ? element.kind.title : element.text)
                 }
-            }.clipped()
+            }.frame(width: CGFloat(board.w) * scale, height: CGFloat(board.h) * scale)
+             .clipped().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .aspectRatio(CGFloat(board.w / board.h), contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
     }
 
-    private func layerView(_ e: StudioLayer, scale: Double) -> some View {
+    private func origin(_ layer: StudioLayer, translation: CGSize?, scale: CGFloat) -> (x: Double, y: Double) {
+        guard let translation, scale > 0 else { return (layer.x, layer.y) }
+        return (max(0, min(board.w - layer.w, layer.x + Double(translation.width / scale))),
+                max(0, min(board.h - layer.h, layer.y + Double(translation.height / scale))))
+    }
+
+    private func layer(_ e: StudioLayer, scale: CGFloat) -> some View {
         ZStack {
-            if e.kind == .circle {
-                Ellipse().fill(fill(e.color))
+            if let data = e.imageJPEG, let bitmap = UIImage(data: data) {
+                Image(uiImage: bitmap).resizable().scaledToFill()
+            } else if e.kind == .circle {
+                Ellipse().fill(StudioTheme.fill(e.color))
             } else if e.kind != .text {
-                RoundedRectangle(cornerRadius: e.kind == .button ? 12 : 9).fill(fill(e.color))
+                RoundedRectangle(cornerRadius: e.kind == .button ? 12 * scale : 9 * scale)
+                    .fill(StudioTheme.fill(e.color))
             }
             if e.kind == .text || e.kind == .button {
                 Text(e.text)
-                    .font(.system(size: CGFloat(e.font * scale), weight: .semibold))
-                    .foregroundStyle(fill(e.kind == .text ? e.color : e.ink))
+                    .font(.system(size: CGFloat(e.font) * scale, weight: .semibold))
+                    .foregroundStyle(StudioTheme.fill(e.kind == .text ? e.color : e.ink))
                     .frame(maxWidth: .infinity, alignment: e.kind == .text ? .leading : .center)
             }
-        }.frame(width: CGFloat(e.w * scale), height: CGFloat(e.h * scale)).clipped()
-    }
-
-    private func fill(_ hex: String) -> Color {
-        let n = UInt32(hex.dropFirst(), radix: 16) ?? 0x261f34
-        return Color(red: Double((n >> 16) & 255) / 255, green: Double((n >> 8) & 255) / 255, blue: Double(n & 255) / 255)
-    }
-
-    private func colorBinding(_ value: Binding<String>) -> Binding<Color> {
-        Binding(get: { fill(value.wrappedValue) }, set: { color in
-            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-            guard UIColor(color).getRed(&r, green: &g, blue: &b, alpha: &a) else { return }
-            value.wrappedValue = String(format: "#%02x%02x%02x", Int(r * 255), Int(g * 255), Int(b * 255))
-        })
+        }.frame(width: CGFloat(e.w) * scale, height: CGFloat(e.h) * scale).clipped()
     }
 }
