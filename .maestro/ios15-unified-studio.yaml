@@ -1,0 +1,39 @@
+appId: com.localagentllm.apple
+---
+- launchApp
+- tapOn:
+    text: "^Autoriser$|^Allow$"
+    optional: true
+- assertVisible:
+    id: legacy.mode.chat
+- assertVisible: "Sarah répond sur ton iPhone"
+- takeScreenshot: ios15-sim-artifacts/01-chat-local
+- tapOn:
+    id: legacy.mode.vision
+- assertVisible: "Touchez un bureau pour choisir un agent."
+- tapOn: "Yohan"
+- assertVisible: "Yohan · Traduction"
+- takeScreenshot: ios15-sim-artifacts/02-vision-a-native
+- tapOn:
+    id: legacy.menu.button
+- assertVisible:
+    id: legacy.menu.apps
+- assertVisible:
+    id: legacy.menu.translate
+- takeScreenshot: ios15-sim-artifacts/03-menu
+- tapOn:
+    id: legacy.menu.apps
+- tapOn:
+    id: lam.apps.create-app
+- assertVisible:
+    id: lam.app-studio.create-empty
+- tapOn:
+    id: lam.app-studio.create-empty
+- tapOn:
+    id: lam.app-studio.add-button
+- assertVisible:
+    id: lam.app-studio.preview
+- takeScreenshot: ios15-sim-artifacts/04-studio-editor
+- tapOn:
+    id: lam.app-studio.open-agent
+- takeScreenshot: ios15-sim-artifacts/05-agent-project
