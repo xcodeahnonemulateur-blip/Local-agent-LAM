@@ -53,8 +53,19 @@ class BackgroundModelDownload(unittest.TestCase):
         self.assertIn("taskIsWaitingForConnectivity", engine)
         self.assertIn("didResumeAtOffset fileOffset", engine)
         self.assertIn("waitingForWiFi.insert(task.taskIdentifier)", engine)
-        self.assertIn('Button("Continuer en arrière-plan") { dismiss() }', engine)
-        self.assertIn('Button("Annuler") { engine.cancel() }', engine)
+        self.assertIn('Button { dismiss() } label: { action("Continuer en arrière-plan"', engine)
+        self.assertIn('Button("Annuler l’installation", role: .destructive) { engine.cancel() }', engine)
+
+    def test_activity_and_shared_installer_report_verified_completion(self):
+        self.assertIn("isInstalled ? 100 : min(99", engine)
+        self.assertIn("defer { publishDownloadPresentation() }", engine)
+        self.assertIn("if !isInstalled && ((restoring && wanted)", engine)
+        self.assertIn("SarahPackLiveProgress.shared.start", engine)
+        self.assertIn("await activity.end(content", engine)
+        self.assertIn("pushType: nil", engine)
+        self.assertIn("SarahPackMark.image", engine)
+        self.assertIn(".animation(reduceMotion ? nil", engine)
+        self.assertIn("AppDelegate.consumeEngineProgressPresentation()", source)
 
     def test_completes_ios_callback_after_staging_not_after_hashing(self):
         completion = engine.split("private func finishBackgroundEventsIfPossible()", 1)[1].split("func urlSessionDidFinishEvents", 1)[0]
