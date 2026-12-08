@@ -18,7 +18,14 @@ class LegacyBootstrap(unittest.TestCase):
         self.assertNotIn("@main", legacy)
         proj = read(ROOT / "SarahIA/SarahIA.xcodeproj/project.pbxproj")
         self.assertIn("/* LAMLegacyHomeView.swift in Sources */", proj)
-        self.assertEqual(set(re.findall(r"IPHONEOS_DEPLOYMENT_TARGET = ([\d.]+);", proj)), {"15.5"})
+        levels = re.findall(r"IPHONEOS_DEPLOYMENT_TARGET = ([\d.]+);", proj)
+        activity = [line for line in proj.splitlines()
+                    if "SarahPackActivity */ = {isa = XCBuildConfiguration" in line]
+        self.assertEqual(len(activity), 2)
+        self.assertTrue(all("IPHONEOS_DEPLOYMENT_TARGET = 16.2;" in line
+                            for line in activity))
+        self.assertTrue(levels and levels.count("16.2") == 2)
+        self.assertEqual(set(levels) - {"16.2"}, {"15.5"})
 
     def test_plist_and_cocoapods_agree_with_device_floor(self):
         info = plistlib.loads((APP / "Info.plist").read_bytes())
@@ -53,7 +60,7 @@ class LegacyBootstrap(unittest.TestCase):
     def test_lite_translation_uses_the_real_session_without_automatic_mic(self):
         view = legacy.split("private struct LegacyTranslateLiveView", 1)[1].split("private enum LiteOfficeAgent", 1)[0]
         self.assertIn("LiveTranslationSession.shared", view)
-        self.assertIn("session.startPhone(voiceEnabled: false)", view)
+        self.assertIn("session.startPhone(voiceEnabled: readsTranslation)", view)
         self.assertIn("if session.isActive { session.stop() }", view)
         self.assertIn("item.attribution", view)
         self.assertIn("guard current.isActive, current.microphoneSource == .watch", legacy)
