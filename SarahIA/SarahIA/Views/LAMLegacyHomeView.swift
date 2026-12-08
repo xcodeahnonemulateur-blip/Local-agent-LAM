@@ -145,6 +145,7 @@ struct LAMLegacyHomeView: View {
             drawerContent
         }
         .background(LegacyAppearance.drawerBackground.ignoresSafeArea())
+        .environment(\.colorScheme, .light)
         .accessibilityIdentifier("legacy.drawer")
     }
 
@@ -255,8 +256,8 @@ struct LAMLegacyHomeView: View {
                 .font(.subheadline.weight(.semibold))
                 .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
                 .padding(.horizontal, 10)
-                .foregroundColor(selected ? LegacyAppearance.powderRose : .primary)
-                .background(selected ? LegacyAppearance.powderRose.opacity(0.13) : Color.clear,
+                .foregroundColor(selected ? LegacyAppearance.deepPlum : LegacyAppearance.drawerInk)
+                .background(selected ? LegacyAppearance.drawerSelection : Color.clear,
                             in: RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
@@ -305,7 +306,9 @@ private enum LegacyAppearance {
     static let powderRose = Color(red: 0.83, green: 0.59, blue: 0.65)
     static let roseMuted = Color(red: 0.75, green: 0.58, blue: 0.63)
     static let deepPlum = Color(red: 0.22, green: 0.12, blue: 0.19)
-    static let drawerBackground = Color(red: 0.08, green: 0.05, blue: 0.09)
+    static let drawerBackground = Color(red: 0.965, green: 0.953, blue: 0.965)
+    static let drawerInk = Color(red: 0.145, green: 0.137, blue: 0.161)
+    static let drawerSelection = Color(red: 0.937, green: 0.871, blue: 0.914)
     static let officeBackground = UIColor(red: 0.09, green: 0.06, blue: 0.11, alpha: 1)
     static let background = RadialGradient(
         colors: [Color(red: 0.15, green: 0.09, blue: 0.15), .black],
