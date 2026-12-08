@@ -39,6 +39,7 @@
 		A1B2C3D40001000100000028 /* WakeWordDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000028 /* WakeWordDetector.swift */; };
 		A1B2C3D40001000100000029 /* BackTapGestureDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000029 /* BackTapGestureDetector.swift */; };
 		A1B2C3D40001000100000030 /* SidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000030 /* SidebarView.swift */; };
+		B173D663293D10285765CC91 /* LAMAppStudioView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2D163DF49CA519CBA5AD920 /* LAMAppStudioView.swift */; };
 		5A4D43000000000000000001 /* MotionDesignStudioView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A4D43000000000000000002 /* MotionDesignStudioView.swift */; };
 		5A564C000000000000000001 /* VideoLinkSaverView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A564C000000000000000002 /* VideoLinkSaverView.swift */; };
 		5A4143000000000000000001 /* AssistedActionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A4143000000000000000002 /* AssistedActionsView.swift */; };
@@ -155,6 +156,7 @@ D1000000000000000000000D /* PBXContainerItemProxy */ = {isa = PBXContainerItemPr
 		A1B2C3D40002000100000028 /* WakeWordDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WakeWordDetector.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000029 /* BackTapGestureDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackTapGestureDetector.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000030 /* SidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarView.swift; sourceTree = "<group>"; };
+		E2D163DF49CA519CBA5AD920 /* LAMAppStudioView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LAMAppStudioView.swift; sourceTree = "<group>"; };
 		5A4D43000000000000000002 /* MotionDesignStudioView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionDesignStudioView.swift; sourceTree = "<group>"; };
 		5A564C000000000000000002 /* VideoLinkSaverView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoLinkSaverView.swift; sourceTree = "<group>"; };
 		5A4143000000000000000002 /* AssistedActionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistedActionsView.swift; sourceTree = "<group>"; };
@@ -362,6 +364,7 @@ D10000000000000000000006 /* SarahWatchBridge.swift */,
 				A1B2C3D40002000100000018 /* MemoryVaultView.swift */,
 				A1B2C3D40002000100000019 /* SettingsView.swift */,
 				A1B2C3D40002000100000030 /* SidebarView.swift */,
+				E2D163DF49CA519CBA5AD920 /* LAMAppStudioView.swift */,
 				5A4D43000000000000000002 /* MotionDesignStudioView.swift */,
 				5A564C000000000000000002 /* VideoLinkSaverView.swift */,
 				5A4143000000000000000002 /* AssistedActionsView.swift */,
@@ -519,6 +522,7 @@ D1000000000000000000000A /* Sources Watch */ = {isa = PBXSourcesBuildPhase; buil
 				A1B2C3D40001000100000028 /* WakeWordDetector.swift in Sources */,
 				A1B2C3D40001000100000029 /* BackTapGestureDetector.swift in Sources */,
 				A1B2C3D40001000100000030 /* SidebarView.swift in Sources */,
+				B173D663293D10285765CC91 /* LAMAppStudioView.swift in Sources */,
 				5A4D43000000000000000001 /* MotionDesignStudioView.swift in Sources */,
 				5A564C000000000000000001 /* VideoLinkSaverView.swift in Sources */,
 				5A4143000000000000000001 /* AssistedActionsView.swift in Sources */,

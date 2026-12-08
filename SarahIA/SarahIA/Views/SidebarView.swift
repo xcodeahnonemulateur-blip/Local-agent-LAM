@@ -11,7 +11,7 @@ public struct SidebarView: View {
     @Binding var isShowingSettings: Bool
 
     private enum Catalog: String, Identifiable {
-        case connections, skills
+        case connections, skills, apps
         var id: String { rawValue }
     }
 
@@ -94,6 +94,8 @@ public struct SidebarView: View {
             NavigationView {
                 Group {
                     switch selected {
+                    case .apps:
+                        LAMAppStudioView()
                     case .connections:
                         ConnectionsSettingsView()
                     case .skills:
@@ -153,6 +155,7 @@ public struct SidebarView: View {
         VStack(spacing: 0) {
             catalogLink(title: "Connexions", icon: "at", tint: .cyan, catalog: .connections)
             catalogLink(title: "Skills", icon: "sparkles.rectangle.stack", tint: .purple, catalog: .skills)
+            catalogLink(title: "App", icon: "rectangle.on.rectangle", tint: .pink, catalog: .apps)
         }
         .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
         .padding(.horizontal, horizontal)
