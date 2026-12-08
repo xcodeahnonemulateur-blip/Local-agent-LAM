@@ -21,6 +21,11 @@ struct LAMLegacyHomeView: View {
     @State private var presentedSheet: MenuSheet?
     @State private var chatIdentity = UUID()
     @State private var drawerOpen = false
+    @StateObject private var history = LegacyConversationHistory()
+    @State private var historyQuery = ""
+    @State private var showingArchives = false
+    @State private var pendingDeletion: UUID?
+    @State private var confirmDeletion = false
 
     var body: some View {
         GeometryReader { geometry in
@@ -36,7 +41,7 @@ struct LAMLegacyHomeView: View {
                             .accessibilityHidden(tab != .studio)
                     }
                     // Preserve in-memory chat and real live translation state across navigation.
-                    LegacyBundledChatView()
+                    LegacyBundledChatView(history: history, conversationID: chatIdentity)
                         .id(chatIdentity)
                         .opacity(tab == .chat ? 1 : 0)
                         .allowsHitTesting(tab == .chat)
@@ -66,6 +71,15 @@ struct LAMLegacyHomeView: View {
         }
         .preferredColorScheme(.dark)
         .sheet(item: $presentedSheet, content: menuSheet)
+        .confirmationDialog("Supprimer cette discussion ?", isPresented: $confirmDeletion, titleVisibility: .visible) {
+            Button("Supprimer", role: .destructive) {
+                guard let id = pendingDeletion else { return }
+                history.delete(id)
+                if chatIdentity == id { chatIdentity = UUID() }
+                pendingDeletion = nil
+            }
+            Button("Annuler", role: .cancel) { pendingDeletion = nil }
+        }
         .onAppear(perform: presentPendingEngineProgress)
         .onReceive(NotificationCenter.default.publisher(for: AppDelegate.engineProgressNotification)) { _ in
             presentPendingEngineProgress()
@@ -168,6 +182,8 @@ struct LAMLegacyHomeView: View {
             }
             .padding(.bottom, 12)
 
+            discussionSearch
+
             drawerRow("Nouveau chat", icon: "square.and.pencil", selected: false) {
                 chatIdentity = UUID()
                 open(.chat)
@@ -189,9 +205,72 @@ struct LAMLegacyHomeView: View {
                 .accessibilityIdentifier("legacy.sarah-engine.open")
             drawerRow("Réglages", icon: "gearshape", selected: false) { present(.settings) }
                 .accessibilityIdentifier("legacy.menu.settings")
+            Divider().padding(.vertical, 6)
+            discussionHistory
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
+    }
+
+    private var discussionSearch: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundColor(.secondary)
+            TextField("Rechercher", text: $historyQuery)
+                .accessibilityIdentifier("legacy.history.search")
+        }
+        .padding(10)
+        .background(.white.opacity(0.75), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private var discussionHistory: some View {
+        let query = historyQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let visible = history.conversations.filter { item in
+            item.isArchived == showingArchives && (query.isEmpty || item.title.localizedCaseInsensitiveContains(query)
+                || item.turns.contains { $0.question.localizedCaseInsensitiveContains(query)
+                    || ($0.answer?.localizedCaseInsensitiveContains(query) ?? false) })
+        }
+        let ordered = visible.filter(\.isPinned) + visible.filter { !$0.isPinned }
+        return VStack(alignment: .leading, spacing: 7) {
+            drawerRow(showingArchives ? "Retour aux discussions" : "Archives",
+                      icon: showingArchives ? "chevron.left" : "archivebox", selected: false) {
+                showingArchives.toggle()
+            }
+            Text(showingArchives ? "Archives" : (query.isEmpty ? "Récents" : "Résultats"))
+                .font(.footnote.weight(.semibold))
+                .foregroundColor(.secondary)
+                .accessibilityAddTraits(.isHeader)
+            if visible.isEmpty {
+                Text(showingArchives && query.isEmpty ? "Aucune discussion archivée." :
+                     (query.isEmpty ? "Aucune discussion pour le moment." : "Aucune discussion trouvée."))
+                    .font(.footnote)
+                    .foregroundColor(.secondary)
+            }
+            ForEach(ordered) { item in
+                drawerRow(item.title, icon: item.isPinned ? "pin.fill" : "bubble.left", selected: item.id == chatIdentity) {
+                    chatIdentity = item.id
+                    open(.chat)
+                }
+                .contextMenu {
+                    Button {
+                        history.togglePinned(item.id)
+                    } label: {
+                        Label(item.isPinned ? "Désépingler" : "Épingler", systemImage: item.isPinned ? "pin.slash" : "pin")
+                    }
+                    Button {
+                        history.setArchived(!item.isArchived, for: item.id)
+                    } label: {
+                        Label(item.isArchived ? "Désarchiver" : "Archiver", systemImage: "archivebox")
+                    }
+                    Button(role: .destructive) {
+                        pendingDeletion = item.id
+                        confirmDeletion = true
+                    } label: {
+                        Label("Supprimer", systemImage: "trash")
+                    }
+                }
+            }
+        }
+        .accessibilityIdentifier("legacy.history")
     }
 
     private func present(_ sheet: MenuSheet) {
@@ -203,11 +282,11 @@ struct LAMLegacyHomeView: View {
     private func menuSheet(_ sheet: MenuSheet) -> some View {
         switch sheet {
         case .apps:
-            NavigationView { LAMAppsHubView() }
+            NavigationView { LAMAppsHubView().toolbar { closeCatalogToolbar } }
                 .navigationViewStyle(.stack)
                 .preferredColorScheme(.light)
         case .connections:
-            NavigationView { ConnectionsSettingsView() }
+            NavigationView { ConnectionsSettingsView().toolbar { closeCatalogToolbar } }
                 .navigationViewStyle(.stack)
         case .skills:
             NavigationView {
@@ -224,6 +303,7 @@ struct LAMLegacyHomeView: View {
                     }
                 }
                 .navigationTitle("Skills")
+                .toolbar { closeCatalogToolbar }
             }
             .navigationViewStyle(.stack)
         case .settings:
@@ -243,6 +323,7 @@ struct LAMLegacyHomeView: View {
                     }
                 }
                 .navigationTitle("Réglages")
+                .toolbar { closeCatalogToolbar }
             }
             .navigationViewStyle(.stack)
         case .engine:
@@ -250,10 +331,17 @@ struct LAMLegacyHomeView: View {
         }
     }
 
+    private var closeCatalogToolbar: some ToolbarContent {
+        ToolbarItem(placement: .navigationBarTrailing) {
+            Button("Terminé") { presentedSheet = nil }
+        }
+    }
+
     private func drawerRow(_ title: String, icon: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: icon)
                 .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
                 .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
                 .padding(.horizontal, 10)
                 .foregroundColor(selected ? LegacyAppearance.deepPlum : LegacyAppearance.drawerInk)
@@ -728,21 +816,92 @@ enum LegacyBundledModel {
     }
 }
 
-@available(iOS 15.0, *)
-private struct LegacyBundledChatView: View {
-    private struct Turn: Identifiable {
-        let id = UUID()
-        let question: String
-        var answer: String?
+private struct LegacyChatTurn: Identifiable, Codable {
+    var id = UUID()
+    let question: String
+    var answer: String?
+}
+
+private struct LegacyConversation: Identifiable, Codable {
+    let id: UUID
+    let title: String
+    var turns: [LegacyChatTurn]
+    var isArchived = false
+    var isPinned = false
+}
+
+private final class LegacyConversationHistory: ObservableObject {
+    private static let key = "lam.legacy.conversationHistory.v1"
+    @Published private(set) var conversations: [LegacyConversation]
+
+    init() {
+        let data = UserDefaults.standard.data(forKey: Self.key)
+        conversations = data.flatMap { try? JSONDecoder().decode([LegacyConversation].self, from: $0) } ?? []
     }
 
-    @State private var turns: [Turn] = []
+    func turns(for id: UUID) -> [LegacyChatTurn] {
+        conversations.first(where: { $0.id == id })?.turns ?? []
+    }
+
+    func append(_ turn: LegacyChatTurn, to id: UUID) {
+        if let index = conversations.firstIndex(where: { $0.id == id }) {
+            var item = conversations.remove(at: index)
+            if item.turns.count >= 12 { item.turns.removeFirst() }
+            item.turns.append(turn)
+            conversations.insert(item, at: 0)
+        } else {
+            conversations.insert(LegacyConversation(id: id, title: String(turn.question.prefix(64)), turns: [turn]), at: 0)
+        }
+        persist()
+    }
+
+    func answer(_ text: String, to turnID: UUID, in conversationID: UUID) {
+        guard let index = conversations.firstIndex(where: { $0.id == conversationID }),
+              let turnIndex = conversations[index].turns.firstIndex(where: { $0.id == turnID }) else { return }
+        conversations[index].turns[turnIndex].answer = text
+        persist()
+    }
+
+    func togglePinned(_ id: UUID) {
+        guard let index = conversations.firstIndex(where: { $0.id == id }) else { return }
+        conversations[index].isPinned.toggle()
+        persist()
+    }
+
+    func setArchived(_ archived: Bool, for id: UUID) {
+        guard let index = conversations.firstIndex(where: { $0.id == id }) else { return }
+        conversations[index].isArchived = archived
+        persist()
+    }
+
+    func delete(_ id: UUID) {
+        conversations.removeAll { $0.id == id }
+        persist()
+    }
+
+    private func persist() {
+        if let data = try? JSONEncoder().encode(conversations) {
+            UserDefaults.standard.set(data, forKey: Self.key)
+        }
+    }
+}
+
+@available(iOS 15.0, *)
+private struct LegacyBundledChatView: View {
+    @ObservedObject var history: LegacyConversationHistory
+    let conversationID: UUID
+    private var turns: [LegacyChatTurn] { history.turns(for: conversationID) }
     @State private var input = ""
     @State private var didCheck = false
     @State private var model: URL?
     @State private var busy = false
     @State private var status = ""
     @FocusState private var composing: Bool
+
+    init(history: LegacyConversationHistory, conversationID: UUID) {
+        self.history = history
+        self.conversationID = conversationID
+    }
 
     var body: some View {
         VStack(spacing: 10) {
@@ -844,9 +1003,8 @@ private struct LegacyBundledChatView: View {
         }
         let safe = clean.replacingOccurrences(of: "<|", with: "")
             .replacingOccurrences(of: "|>", with: "")
-        let turn = Turn(question: clean, answer: nil)
-        if turns.count >= 12 { turns.removeFirst() }
-        turns.append(turn)
+        let turn = LegacyChatTurn(question: clean, answer: nil)
+        history.append(turn, to: conversationID)
         busy = true
         status = "Sarah prépare une réponse…"
         input = ""
@@ -860,18 +1018,17 @@ private struct LegacyBundledChatView: View {
         ) { result in
             // The runtime's public completion is delivered on the main queue.
             busy = false
-            guard let index = turns.firstIndex(where: { $0.id == turn.id }) else { return }
             switch result {
             case .success(let response) where !response.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty:
-                turns[index].answer = response
+                history.answer(response, to: turn.id, in: conversationID)
                 status = ""
             case .success:
-                turns[index].answer = "Le moteur local n’a produit aucun texte."
+                history.answer("Le moteur local n’a produit aucun texte.", to: turn.id, in: conversationID)
                 if input.isEmpty { input = clean }
                 status = "Tu peux renvoyer la question."
             case .failure(let error):
                 // Keep the attempted turn and its real failure instead of leaving a blank chat.
-                turns[index].answer = error.localizedDescription
+                history.answer(error.localizedDescription, to: turn.id, in: conversationID)
                 if input.isEmpty { input = clean }
                 status = "Tu peux renvoyer la question."
             }
