@@ -232,6 +232,134 @@ private enum StudioAgentEdits {
     }
 }
 
+/// Three-way merge by stable IDs. Base is the snapshot Raphaël saw.
+private final class StudioProjectMerge {
+    private(set) var hasConflicts = false
+    private var retainedScreenIDs = Set<String>()
+
+    func apply(base: StudioProject, agent: StudioProject, user: StudioProject) -> StudioProject {
+        hasConflicts = false
+        retainedScreenIDs = []
+        guard base != agent else { return user }
+        var result = user
+        result.name = field(base.name, agent.name, user.name)
+
+        // A newly changed manual link also counts as editing its destination.
+        let protected = Set(user.screens.flatMap { screen -> [String] in
+            let previous = base.screens.first { $0.id == screen.id }
+            return screen.elements.compactMap { layer in
+                guard !layer.to.isEmpty,
+                      previous?.elements.first(where: { $0.id == layer.id })?.to != layer.to
+                else { return nil }
+                return layer.to
+            }
+        })
+        let agentScreenIDs = Set(agent.screens.map(\.id))
+        retainedScreenIDs = Set(user.screens.compactMap { current -> String? in
+            guard !agentScreenIDs.contains(current.id),
+                  let before = base.screens.first(where: { $0.id == current.id }),
+                  before != current || protected.contains(current.id) else { return nil }
+            return current.id
+        })
+        result.screens = mergeList(base: base.screens, agent: agent.screens, user: user.screens,
+                                   limit: 40, mayDelete: { !protected.contains($0.id) }, merge: mergeScreen)
+        if result.screens.isEmpty {
+            hasConflicts = true
+            result.screens = user.screens
+        }
+
+        let screenIDs = Set(result.screens.map(\.id))
+        for i in result.screens.indices {
+            for j in result.screens[i].elements.indices {
+                let layer = result.screens[i].elements[j]
+                guard layer.kind != .button || (!layer.to.isEmpty && !screenIDs.contains(layer.to)) else { continue }
+                if !layer.to.isEmpty {
+                    let before = user.screens.first { $0.id == result.screens[i].id }?
+                        .elements.first { $0.id == layer.id }
+                    let alternative = before?.to ?? ""
+                    result.screens[i].elements[j].to = layer.kind == .button && screenIDs.contains(alternative)
+                        ? alternative : ""
+                    if layer.kind == .button { hasConflicts = true }
+                }
+            }
+        }
+        return result
+    }
+
+    private func field<T: Equatable>(_ base: T, _ agent: T, _ user: T) -> T {
+        if agent == base || agent == user { return user }
+        if user == base { return agent }
+        hasConflicts = true
+        return user
+    }
+
+    private func mergeScreen(_ base: StudioScreen, _ agent: StudioScreen, _ user: StudioScreen) -> StudioScreen {
+        var screen = user
+        screen.name = field(base.name, agent.name, user.name)
+        screen.w = field(base.w, agent.w, user.w)
+        screen.h = field(base.h, agent.h, user.h)
+        screen.bg = field(base.bg, agent.bg, user.bg)
+        screen.elements = mergeList(base: base.elements, agent: agent.elements, user: user.elements,
+                                    limit: 160, mayDelete: { _ in true }, merge: mergeLayer)
+        return screen
+    }
+
+    private func mergeLayer(_ base: StudioLayer, _ agent: StudioLayer, _ user: StudioLayer) -> StudioLayer {
+        var layer = user
+        layer.kind = field(base.kind, agent.kind, user.kind)
+        layer.x = field(base.x, agent.x, user.x)
+        layer.y = field(base.y, agent.y, user.y)
+        layer.w = field(base.w, agent.w, user.w)
+        layer.h = field(base.h, agent.h, user.h)
+        layer.text = field(base.text, agent.text, user.text)
+        layer.color = field(base.color, agent.color, user.color)
+        layer.ink = field(base.ink, agent.ink, user.ink)
+        layer.font = field(base.font, agent.font, user.font)
+        // Preserve the links that this rejected screen deletion would have cleared.
+        let destination = agent.to.isEmpty && retainedScreenIDs.contains(base.to) ? base.to : agent.to
+        layer.to = field(base.to, destination, user.to)
+        return layer
+    }
+
+    private func mergeList<Item: Identifiable & Equatable>(
+        base: [Item], agent: [Item], user: [Item], limit: Int,
+        mayDelete: (Item) -> Bool, merge: (Item, Item, Item) -> Item
+    ) -> [Item] {
+        let baseline = Dictionary(base.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let proposed = Dictionary(agent.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let currentIDs = Set(user.map(\.id))
+        var result = user.compactMap { current -> Item? in
+            guard let before = baseline[current.id] else { return current }
+            guard let after = proposed[current.id] else {
+                if current == before && mayDelete(current) { return nil }
+                hasConflicts = true
+                return current
+            }
+            return merge(before, after, current)
+        }
+        for (i, after) in agent.enumerated() {
+            if let before = baseline[after.id] {
+                if !currentIDs.contains(after.id) && before != after { hasConflicts = true }
+                continue // Never restore something the user removed while the agent was working.
+            }
+            if currentIDs.contains(after.id) { continue }
+            guard result.count < limit else {
+                hasConflicts = true
+                continue
+            }
+            // Insert near the next surviving anchor. Undo can restore a removed layer
+            // to its previous stacking order without reordering newer manual edits.
+            let following = Set(agent.dropFirst(i + 1).map(\.id))
+            if let anchor = result.firstIndex(where: { following.contains($0.id) }) {
+                result.insert(after, at: anchor)
+            } else {
+                result.append(after)
+            }
+        }
+        return result
+    }
+}
+
 @MainActor
 private final class StudioWorkspace: ObservableObject {
     static let shared = StudioWorkspace()
@@ -318,18 +446,21 @@ private final class StudioWorkspace: ObservableObject {
         guard !discardResult, let i = projects.firstIndex(where: { $0.id == original.id }) else { return }
         do {
             let edits = try StudioAgentEdits.plan(result.get())
-            let changed = try StudioAgentEdits.applying(edits, to: original, screenID: screenID)
-            guard changed != original else {
-                statuses[original.id] = "La maquette est déjà dans cet état."
+            let proposed = try StudioAgentEdits.applying(edits, to: original, screenID: screenID)
+            let current = projects[i]
+            let merge = StudioProjectMerge()
+            let changed = merge.apply(base: original, agent: proposed, user: current)
+            guard changed != current else {
+                statuses[original.id] = merge.hasConflicts
+                    ? "Tes retouches ont la priorité. Aucun changement de Raphaël n’a été appliqué."
+                    : "La maquette est déjà dans cet état."
                 return
             }
-            guard projects[i] == original else {
-                statuses[original.id] = "Tu as modifié cette maquette entre-temps. Tes changements sont conservés. Relance la demande pour partir de ta version."
-                return
-            }
-            undo[original.id] = (original, changed)
+            undo[original.id] = (current, changed)
             projects[i] = changed
-            statuses[original.id] = "Modifications de Raphaël appliquées."
+            statuses[original.id] = merge.hasConflicts
+                ? "Raphaël a appliqué ses autres changements. Tes retouches ont la priorité."
+                : "Modifications de Raphaël appliquées."
         } catch {
             statuses[original.id] = "Aucun changement : " + error.localizedDescription
         }
@@ -357,15 +488,19 @@ private final class StudioWorkspace: ObservableObject {
         busyProject == projectID && !discardResult
     }
 
-    func canUndo(_ project: StudioProject) -> Bool { undo[project.id]?.after == project }
+    func canUndo(_ project: StudioProject) -> Bool { undo[project.id] != nil }
 
     func undoAgent(_ project: StudioProject) {
         guard let change = undo[project.id],
-              let i = projects.firstIndex(where: { $0.id == project.id }),
-              projects[i] == change.after else { return }
-        projects[i] = change.before
+              let i = projects.firstIndex(where: { $0.id == project.id }) else { return }
+        let current = projects[i]
+        let merge = StudioProjectMerge()
+        let reverted = merge.apply(base: change.after, agent: change.before, user: current)
+        if reverted != current { projects[i] = reverted }
         undo[project.id] = nil
-        statuses[project.id] = "Modifications de Raphaël annulées."
+        statuses[project.id] = merge.hasConflicts
+            ? "Annulation terminée. Tes retouches ont été conservées."
+            : "Modifications de Raphaël annulées." 
     }
 }
 
