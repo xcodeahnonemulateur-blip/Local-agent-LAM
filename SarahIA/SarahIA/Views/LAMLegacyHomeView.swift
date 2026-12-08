@@ -9,45 +9,56 @@ import UIKit
 struct LAMLegacyHomeView: View {
     private enum Tab { case studio, chat, translate }
     @Environment(\.scenePhase) private var scenePhase
-    @State private var tab: Tab = .studio
-    @State private var chatOpened = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var tab: Tab = .chat
+    @State private var visionOpened = false
     @State private var translationOpened = false
     @State private var agent: LiteOfficeAgent = .sarah
     @State private var showEngineInstaller = false
+    @State private var drawerOpen = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            ZStack {
-                studio
-                    .opacity(tab == .studio ? 1 : 0)
-                    .allowsHitTesting(tab == .studio)
-                    .accessibilityHidden(tab != .studio)
-                // Create the chat the first time it is opened, then preserve its state.
-                if chatOpened {
+        GeometryReader { geometry in
+            let drawerWidth = min(320, geometry.size.width * 0.84)
+            ZStack(alignment: .leading) {
+                LegacyAppearance.background.ignoresSafeArea()
+
+                ZStack(alignment: .top) {
+                    if visionOpened {
+                        studio
+                            .opacity(tab == .studio ? 1 : 0)
+                            .allowsHitTesting(tab == .studio)
+                            .accessibilityHidden(tab != .studio)
+                    }
+                    // Preserve in-memory chat and real live translation state across navigation.
                     LegacyBundledChatView()
                         .opacity(tab == .chat ? 1 : 0)
                         .allowsHitTesting(tab == .chat)
                         .accessibilityHidden(tab != .chat)
+                        .padding(.top, 56)
+                    if translationOpened {
+                        LegacyTranslateLiveView()
+                            .opacity(tab == .translate ? 1 : 0)
+                            .allowsHitTesting(tab == .translate)
+                            .accessibilityHidden(tab != .translate)
+                            .padding(.top, 56)
+                    }
+                    topBar
                 }
-                if translationOpened {
-                    LegacyTranslateLiveView()
-                        .opacity(tab == .translate ? 1 : 0)
-                        .allowsHitTesting(tab == .translate)
-                        .accessibilityHidden(tab != .translate)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityHidden(drawerOpen)
+
+                if drawerOpen {
+                    Color.black.opacity(0.55).ignoresSafeArea()
+                        .onTapGesture { setDrawer(false) }
+                        .accessibilityHidden(true)
+                        .transition(.opacity)
+                    drawer.frame(width: drawerWidth)
+                        .transition(.move(edge: .leading))
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Divider()
-            HStack(spacing: 12) {
-                tabButton("Studio", icon: "cube", tab: .studio)
-                tabButton("Chat", icon: "bubble.left.fill", tab: .chat)
-                tabButton("Traduire", icon: "waveform", tab: .translate)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 6)
-            .background(Color(UIColor.systemBackground))
         }
-        .background(Color(UIColor.systemBackground).ignoresSafeArea())
+        .preferredColorScheme(.dark)
         .sheet(isPresented: $showEngineInstaller) {
             SarahEngineInstallerView(engine: SarahEnginePackInstaller.shared)
         }
@@ -58,88 +69,172 @@ struct LAMLegacyHomeView: View {
         .onReceive(NotificationCenter.default.publisher(for: .sarahPresentLiveTranslation)) { _ in
             let current = LiveTranslationSession.shared
             guard current.isActive, current.microphoneSource == .watch else { return }
-            translationOpened = true
-            tab = .translate
+            open(.translate)
         }
+    }
+
+    private func open(_ target: Tab) {
+        if target == .studio { visionOpened = true }
+        if target == .translate { translationOpened = true }
+        if target != tab { dismissKeyboard() }
+        tab = target
+        setDrawer(false)
+    }
+
+    private func dismissKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
+    private func setDrawer(_ open: Bool) {
+        if open { dismissKeyboard() }
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.21)) { drawerOpen = open }
     }
 
     private func presentPendingEngineProgress() {
         guard AppDelegate.consumeEngineProgressPresentation() else { return }
+        setDrawer(false)
         showEngineInstaller = true
     }
 
-    private var studio: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Studio").font(.title2.bold())
-                    Text(SarahEnginePackInstaller.detectedDeviceName + " · mode léger")
-                        .font(.subheadline).foregroundColor(.secondary)
+    private var topBar: some View {
+        ZStack {
+            HStack {
+                Button { setDrawer(true) } label: {
+                    Image(systemName: "line.3.horizontal")
+                        .font(.system(size: 17, weight: .semibold))
+                        .frame(width: 44, height: 44)
+                        .background(Circle().fill(.ultraThinMaterial))
+                        .overlay(Circle().strokeBorder(.white.opacity(0.14)))
                 }
-                Spacer(minLength: 4)
-                Button {
-                    showEngineInstaller = true
-                } label: {
-                    Label("Sarah Engine", systemImage: "cpu")
-                        .font(.footnote.weight(.semibold))
-                        .frame(minHeight: 44)
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("legacy.sarah-engine.open")
+                .buttonStyle(.plain)
+                .accessibilityLabel("Ouvrir le menu")
+                .accessibilityIdentifier("legacy.menu.button")
+                Spacer()
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 8)
-
-            LiteOfficeScene(selection: $agent, active: tab == .studio && scenePhase == .active)
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-                .accessibilityHidden(true)
-                .padding(.horizontal, 14)
-                .frame(maxHeight: .infinity)
-
-            HStack(spacing: 5) {
-                ForEach(LiteOfficeAgent.allCases) { item in
-                    Button { agent = item } label: {
-                        Text(item.label)
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .background(
-                                item == agent ? Color.accentColor.opacity(0.18) : Color(UIColor.secondarySystemBackground),
-                                in: RoundedRectangle(cornerRadius: 10)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(item == agent ? .isSelected : [])
-                }
+            HStack(spacing: 8) {
+                modeButton("Vision A", icon: "eye.fill", target: .studio)
+                    .accessibilityIdentifier("legacy.mode.vision")
+                modeButton("Chat", icon: "bubble.left.and.bubble.right.fill", target: .chat)
+                    .accessibilityIdentifier("legacy.mode.chat")
             }
-            .padding(.horizontal, 14)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(agent.role).font(.footnote.weight(.semibold))
-                Text("Touchez un bureau pour choisir un agent.")
-                    .font(.caption).foregroundColor(.secondary)
-            }
-            .padding(.horizontal, 14)
-            .padding(.bottom, 8)
         }
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
     }
 
-    private func tabButton(_ title: String, icon: String, tab target: Tab) -> some View {
-        Button {
-            if target == .chat { chatOpened = true }
-            if target == .translate { translationOpened = true }
-            tab = target
-        } label: {
+    private func modeButton(_ title: String, icon: String, target: Tab) -> some View {
+        Button { open(target) } label: {
             Label(title, systemImage: icon)
-                .font(.subheadline.weight(.semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .foregroundColor(target == tab ? .accentColor : .secondary)
+                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .foregroundColor(LegacyAppearance.deepPlum)
+                .padding(.horizontal, 13)
+                .frame(minHeight: 44)
+                .background(Capsule().fill(target == tab ? LegacyAppearance.powderRose : LegacyAppearance.roseMuted))
+                .overlay(Capsule().strokeBorder(.white.opacity(target == tab ? 0.24 : 0.12)))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(target == tab ? .isSelected : [])
     }
+
+    private var drawer: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Local Agent").font(.title2.bold())
+                    Text(SarahEnginePackInstaller.detectedDeviceName)
+                        .font(.footnote).foregroundColor(.secondary)
+                }
+                Spacer()
+                Button { setDrawer(false) } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Fermer le menu")
+            }
+            .padding(.bottom, 12)
+
+            drawerRow("Chat", icon: "bubble.left.and.bubble.right", selected: tab == .chat) { open(.chat) }
+            drawerRow("Vision A", icon: "eye", selected: tab == .studio) { open(.studio) }
+            drawerRow("Traduire", icon: "waveform", selected: tab == .translate) { open(.translate) }
+                .accessibilityIdentifier("legacy.menu.translate")
+            Divider().padding(.vertical, 6)
+            drawerRow("Sarah Engine", icon: "cpu", selected: false) {
+                setDrawer(false)
+                showEngineInstaller = true
+            }
+            .accessibilityIdentifier("legacy.sarah-engine.open")
+            Spacer()
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .background(LegacyAppearance.drawerBackground.ignoresSafeArea())
+        .accessibilityIdentifier("legacy.drawer")
+    }
+
+    private func drawerRow(_ title: String, icon: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                .padding(.horizontal, 10)
+                .foregroundColor(selected ? LegacyAppearance.powderRose : .primary)
+                .background(selected ? LegacyAppearance.powderRose.opacity(0.13) : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var studio: some View {
+        ZStack(alignment: .bottomLeading) {
+            LiteOfficeScene(selection: $agent, active: tab == .studio && !drawerOpen && scenePhase == .active)
+                .ignoresSafeArea()
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 4) {
+                    ForEach(LiteOfficeAgent.allCases) { item in
+                        Button { agent = item } label: {
+                            Text(item.label)
+                                .font(.caption.weight(.semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.72)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .foregroundColor(item == agent ? LegacyAppearance.deepPlum : .primary)
+                                .background(item == agent ? LegacyAppearance.powderRose : .white.opacity(0.08),
+                                            in: RoundedRectangle(cornerRadius: 10))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(item == agent ? .isSelected : [])
+                    }
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(agent.role).font(.footnote.weight(.semibold))
+                    Text("Touchez un bureau pour choisir un agent.")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+            }
+            .padding(10)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
+        }
+        .accessibilityIdentifier("legacy.vision.bureau")
+    }
+}
+
+private enum LegacyAppearance {
+    static let powderRose = Color(red: 0.83, green: 0.59, blue: 0.65)
+    static let roseMuted = Color(red: 0.75, green: 0.58, blue: 0.63)
+    static let deepPlum = Color(red: 0.22, green: 0.12, blue: 0.19)
+    static let drawerBackground = Color(red: 0.08, green: 0.05, blue: 0.09)
+    static let officeBackground = UIColor(red: 0.09, green: 0.06, blue: 0.11, alpha: 1)
+    static let background = RadialGradient(
+        colors: [Color(red: 0.15, green: 0.09, blue: 0.15), .black],
+        center: .top, startRadius: 8, endRadius: 480
+    )
 }
 
 /// Reuses the real capture and translation session; opening the tab never opens the mic.
@@ -268,7 +363,7 @@ private struct LiteOfficeScene: UIViewRepresentable {
 
     func makeUIView(context: Context) -> SCNView {
         let view = LiteOfficeViewport(frame: .zero)
-        view.backgroundColor = UIColor(red: 0.87, green: 0.92, blue: 0.94, alpha: 1)
+        view.backgroundColor = LegacyAppearance.officeBackground
         view.antialiasingMode = .none
         view.preferredFramesPerSecond = 24
         view.rendersContinuously = false
@@ -303,8 +398,8 @@ private struct LiteOfficeScene: UIViewRepresentable {
         func configure(_ view: SCNView) {
             self.view = view
             let root = scene.rootNode
-            let walls = matte(UIColor(red: 0.81, green: 0.87, blue: 0.91, alpha: 1))
-            let floor = matte(UIColor(red: 0.72, green: 0.78, blue: 0.77, alpha: 1))
+            let walls = matte(UIColor(red: 0.40, green: 0.34, blue: 0.47, alpha: 1))
+            let floor = matte(UIColor(red: 0.39, green: 0.30, blue: 0.43, alpha: 1))
             let table = matte(UIColor(red: 0.84, green: 0.67, blue: 0.53, alpha: 1))
             let casing = matte(UIColor(red: 0.12, green: 0.16, blue: 0.20, alpha: 1))
             let teal = matte(UIColor(red: 0.54, green: 0.73, blue: 0.78, alpha: 1))
@@ -392,7 +487,7 @@ private struct LiteOfficeScene: UIViewRepresentable {
             let optics = SCNCamera()
             optics.usesOrthographicProjection = true
             optics.projectionDirection = .horizontal
-            optics.orthographicScale = 9.3
+            optics.orthographicScale = 7.55
             optics.wantsHDR = false
             optics.zFar = 45
             camera.camera = optics
@@ -449,7 +544,7 @@ private final class LiteOfficeViewport: SCNView {
         super.layoutSubviews()
         guard bounds.width > 0, bounds.height > 0, let camera = pointOfView?.camera else { return }
         let aspect = Double(bounds.width / bounds.height)
-        let scale = max(9.3, aspect * 5.7)
+        let scale = max(7.55, aspect * 5.7)
         if abs(camera.orthographicScale - scale) > 0.01 { camera.orthographicScale = scale }
     }
 }
@@ -490,43 +585,80 @@ private struct LegacyBundledChatView: View {
     @FocusState private var composing: Bool
 
     var body: some View {
-        VStack(spacing: 12) {
-            HStack {
-                Text("Chat local").font(.headline)
-                Spacer()
-                Text(model != nil ? "Modèle intégré" : "Modèle indisponible")
-                    .font(.caption)
-            }
-            if !status.isEmpty {
-                HStack {
-                    if busy { ProgressView() }
-                    Text(status).font(.footnote)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityLabel(status)
-            }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
-                    ForEach(turns) { turn in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(turn.question).font(.subheadline.bold())
-                            if let answer = turn.answer {
-                                Text(answer).font(.body).textSelection(.enabled)
+        VStack(spacing: 10) {
+            ScrollViewReader { reader in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 14) {
+                        if turns.isEmpty {
+                            VStack(spacing: 9) {
+                                Image(systemName: "sparkle")
+                                    .font(.system(size: 28, weight: .semibold))
+                                    .foregroundColor(LegacyAppearance.powderRose)
+                                    .frame(width: 58, height: 58)
+                                    .background(LegacyAppearance.powderRose.opacity(0.13), in: Circle())
+                                Text("Comment puis-je t’aider ?").font(.title3.bold())
+                                Text(model == nil ? "Modèle indisponible" : "Sarah répond sur ton iPhone")
+                                    .font(.subheadline).foregroundColor(.secondary)
                             }
-                        }.frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 56)
+                            .padding(.bottom, 24)
+                        }
+
+                        ForEach(turns) { turn in
+                            VStack(alignment: .leading, spacing: 10) {
+                                HStack {
+                                    Spacer(minLength: 30)
+                                    Text(turn.question)
+                                        .foregroundColor(LegacyAppearance.deepPlum)
+                                        .padding(11)
+                                        .background(LegacyAppearance.powderRose, in: RoundedRectangle(cornerRadius: 16))
+                                }
+                                if let answer = turn.answer {
+                                    Text(answer).textSelection(.enabled)
+                                        .padding(11)
+                                        .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 16))
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                        }
+
+                        if !status.isEmpty {
+                            HStack {
+                                if busy { ProgressView() }
+                                Text(status).font(.footnote).foregroundColor(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        Color.clear.frame(height: 1).id("legacy.chat.latest").accessibilityHidden(true)
                     }
+                    .padding(.horizontal, 12)
                 }
+                .onChange(of: turns.last?.id) { _ in reader.scrollTo("legacy.chat.latest", anchor: .bottom) }
+                .onChange(of: turns.last?.answer) { _ in reader.scrollTo("legacy.chat.latest", anchor: .bottom) }
             }
-            HStack {
+            HStack(spacing: 8) {
                 TextField("Ta question…", text: $input)
-                    .focused($composing).textFieldStyle(.roundedBorder)
+                    .focused($composing)
                     .submitLabel(.send).onSubmit(ask)
                     .disabled(model == nil || busy)
-                Button("Envoyer", action: ask)
-                    .disabled(model == nil || busy || input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .padding(.leading, 14)
+                Button(action: ask) {
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(LegacyAppearance.deepPlum)
+                        .frame(width: 44, height: 44)
+                        .background(LegacyAppearance.powderRose, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Envoyer")
+                .disabled(model == nil || busy || input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
+            .padding(4)
+            .background(.ultraThinMaterial, in: Capsule())
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
         }
-        .padding()
         .onAppear(perform: checkBundle)
     }
 
