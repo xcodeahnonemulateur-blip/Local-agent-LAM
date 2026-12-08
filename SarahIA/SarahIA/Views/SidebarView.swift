@@ -11,7 +11,7 @@ public struct SidebarView: View {
     @Binding var isShowingSettings: Bool
 
     private enum Catalog: String, Identifiable {
-        case connections, skills
+        case connections, skills, apps
         var id: String { rawValue }
     }
 
@@ -94,6 +94,8 @@ public struct SidebarView: View {
             NavigationView {
                 Group {
                     switch selected {
+                    case .apps:
+                        LAMAppsHubView()
                     case .connections:
                         ConnectionsSettingsView()
                     case .skills:
@@ -110,7 +112,7 @@ public struct SidebarView: View {
                 }
             }
             .navigationViewStyle(.stack)
-            .preferredColorScheme(.dark)
+            .preferredColorScheme(selected == .apps ? .light : .dark)
         }
         .confirmationDialog(
             "Supprimer cette discussion ?",
@@ -151,6 +153,7 @@ public struct SidebarView: View {
 
     private func catalogLinks(horizontal: CGFloat) -> some View {
         VStack(spacing: 0) {
+            catalogLink(title: "Apps", icon: "square.grid.2x2", tint: Color(red: 0.93, green: 0.77, blue: 0.86), catalog: .apps)
             catalogLink(title: "Connexions", icon: "at", tint: .cyan, catalog: .connections)
             catalogLink(title: "Skills", icon: "sparkles.rectangle.stack", tint: .purple, catalog: .skills)
         }
@@ -179,6 +182,8 @@ public struct SidebarView: View {
             }
             .padding(.horizontal, 12)
             .frame(minHeight: 44)
+            .background(catalog == .apps ? Color.pink.opacity(0.11) : .clear,
+                        in: RoundedRectangle(cornerRadius: 11))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -618,5 +623,119 @@ private extension View {
         self
             .font(.system(size: 15, weight: .bold))
             .foregroundColor(Color.white.opacity(0.88))
+    }
+}
+
+/// Same Apps entry screen on iPhone 7 and newer devices, with no newer navigation APIs.
+@available(iOS 15.0, *)
+@MainActor
+struct LAMAppsHubView: View {
+    private let paper = Color(red: 0.966, green: 0.953, blue: 0.968)
+    private let ink = Color(red: 0.16, green: 0.14, blue: 0.18)
+    private let accent = Color(red: 0.40, green: 0.28, blue: 0.36)
+    private let rose = Color(red: 0.94, green: 0.88, blue: 0.92)
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 7) {
+                    Text("Outils de création").textCase(.uppercase).tracking(1.4)
+                        .font(.caption2.weight(.bold)).foregroundStyle(accent)
+                    Text("Apps").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                    Text("Tes outils pour passer d’une idée à une maquette.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+
+                NavigationLink(destination: LAMAppStudioView()) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        cover
+                        HStack(alignment: .center, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(verbatim: "Create App").font(.title2.weight(.bold))
+                                Text("Dessine et relie les écrans de ta prochaine application.")
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: "arrow.right")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(accent)
+                                .frame(width: 38, height: 38)
+                                .background(rose, in: Circle())
+                                .accessibilityHidden(true)
+                        }
+                        .padding(16)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.white.opacity(0.82), in: RoundedRectangle(cornerRadius: 22))
+                    .clipShape(RoundedRectangle(cornerRadius: 22))
+                    .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(ink.opacity(0.07), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("lam.apps.create-app")
+                .accessibilityHint("Ouvre la liste de tes projets de maquette")
+
+                HStack(spacing: 10) {
+                    Image(systemName: "chevron.left.forwardslash.chevron.right")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(width: 36, height: 36)
+                        .foregroundStyle(accent)
+                        .background(rose, in: RoundedRectangle(cornerRadius: 11))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Avec Raphaël").font(.subheadline.weight(.semibold))
+                        Text("Il peut modifier la maquette pendant que tu travailles.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(12)
+                .background(Color.white.opacity(0.47), in: RoundedRectangle(cornerRadius: 15))
+            }
+            .padding(.horizontal, 22).padding(.vertical, 16)
+            .frame(maxWidth: 480).frame(maxWidth: .infinity)
+        }
+        .background(paper.ignoresSafeArea())
+        .foregroundStyle(ink)
+        .navigationTitle("Apps")
+        .navigationBarTitleDisplayMode(.inline)
+        .accessibilityIdentifier("lam.apps.hub")
+    }
+
+    private var cover: some View {
+        ZStack(alignment: .bottomTrailing) {
+            LinearGradient(colors: [Color(red: 0.90, green: 0.86, blue: 0.94), rose],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            ZStack {
+                sketch("Accueil").rotationEffect(.degrees(-11)).offset(x: -31, y: -3)
+                sketch("Activité").rotationEffect(.degrees(11)).offset(x: 34, y: 8)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            Text("Aperçu du studio").textCase(.uppercase).tracking(0.5)
+                .font(.system(size: 9, weight: .semibold)).foregroundStyle(accent)
+                .padding(.vertical, 5).padding(.horizontal, 7)
+                .background(Color.white.opacity(0.72), in: Capsule())
+                .padding(12)
+        }
+        .frame(height: 164)
+        .clipped()
+        .accessibilityHidden(true)
+    }
+
+    private func sketch(_ title: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Capsule().fill(rose).frame(width: 30, height: 8)
+            Text(title).font(.system(size: 10, weight: .bold)).foregroundStyle(ink)
+            RoundedRectangle(cornerRadius: 7).fill(rose).frame(height: 32)
+                .overlay(alignment: .trailing) {
+                    Circle().fill(accent.opacity(0.24)).frame(width: 29, height: 29).offset(x: 2, y: 11)
+                }.clipped()
+            Capsule().fill(accent.opacity(0.23)).frame(width: 43, height: 4)
+            Capsule().fill(accent.opacity(0.16)).frame(width: 32, height: 4)
+            RoundedRectangle(cornerRadius: 4).fill(accent).frame(width: 49, height: 12)
+        }
+        .padding(9)
+        .frame(width: 94)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 13))
+        .shadow(color: accent.opacity(0.20), radius: 8, y: 4)
     }
 }
