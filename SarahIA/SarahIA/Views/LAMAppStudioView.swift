@@ -3,14 +3,14 @@ import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
 
-private struct StudioProject: Codable, Identifiable {
+private struct StudioProject: Codable, Identifiable, Equatable {
     var schema = "lam-studio-1"
     var id = UUID().uuidString
     var name = "Nouvelle app"
     var screens = [StudioScreen()]
 }
 
-private struct StudioScreen: Codable, Identifiable {
+private struct StudioScreen: Codable, Identifiable, Equatable {
     var id = UUID().uuidString
     var name = "Accueil"
     var w = 390.0
@@ -19,7 +19,7 @@ private struct StudioScreen: Codable, Identifiable {
     var elements: [StudioLayer] = []
 }
 
-private struct StudioLayer: Codable, Identifiable {
+private struct StudioLayer: Codable, Identifiable, Equatable {
     enum Kind: String, Codable, CaseIterable {
         case text, button, rect, circle
         var title: String {
@@ -78,11 +78,302 @@ private struct StudioJSONDocument: FileDocument {
     }
 }
 
+/// Les sorties du modèle sont des données de maquette, jamais du code exécutable.
+private enum StudioAgentEdits {
+    struct Edit: Decodable {
+        let op: String
+        var s: Int?
+        var i: Int?
+        var dest: Int?
+        var text: String?
+        var kind: StudioLayer.Kind?
+        var x, y, w, h, font: Double?
+        var color, ink: String?
+    }
+
+    enum Invalid: LocalizedError {
+        case response, target
+        var errorDescription: String? {
+            switch self {
+            case .response: return "Raphaël n’a pas rendu de modifications utilisables. Essaie une consigne plus précise."
+            case .target: return "La modification ne correspond pas à cette maquette. Rien n’a été changé."
+            }
+        }
+    }
+
+    static func plan(_ output: String) throws -> [Edit] {
+        var value = output.trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.hasPrefix("```"), value.hasSuffix("```"), let line = value.firstIndex(of: "\n") {
+            value = String(value[value.index(after: line)...].dropLast(3))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard value.utf8.count <= 16_000,
+              let edits = try? JSONDecoder().decode([Edit].self, from: Data(value.utf8)),
+              (1...8).contains(edits.count) else { throw Invalid.response }
+        return edits
+    }
+
+    static func applying(_ edits: [Edit], to original: StudioProject, screenID: String) throws -> StudioProject {
+        var project = original
+        let currentID = screenID
+        func index(_ n: Int, count: Int) throws -> Int {
+            guard n > 0, n <= count else { throw Invalid.target }
+            return n - 1
+        }
+        func title(_ text: String?) throws -> String {
+            guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !text.isEmpty, text.count <= 100 else { throw Invalid.target }
+            return text
+        }
+        func hex(_ color: String?) throws -> String? {
+            guard let color else { return nil }
+            guard color.utf8.count == 7, color.first == "#",
+                  color.utf8.dropFirst().allSatisfy({ (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0) })
+            else { throw Invalid.target }
+            return color
+        }
+        func bounded(_ value: Double?, _ range: ClosedRange<Double>, _ fallback: Double) throws -> Double {
+            guard let value else { return fallback }
+            guard value.isFinite, range.contains(value) else { throw Invalid.target }
+            return value
+        }
+
+        for e in edits {
+            if e.op == "project" {
+                project.name = try title(e.text)
+                continue
+            }
+            if e.op == "screen+" {
+                guard project.screens.count < 40 else { throw Invalid.target }
+                var board = StudioScreen()
+                board.name = try title(e.text)
+                board.w = try bounded(e.w, 200...1920, board.w)
+                board.h = try bounded(e.h, 260...2400, board.h)
+                board.bg = try hex(e.color) ?? board.bg
+                project.screens.append(board)
+                continue
+            }
+            let j: Int
+            if let s = e.s { j = try index(s, count: project.screens.count) }
+            else if let s = project.screens.firstIndex(where: { $0.id == currentID }) { j = s }
+            else { throw Invalid.target }
+            var board = project.screens[j]
+            switch e.op {
+            case "screen-":
+                guard project.screens.count > 1 else { throw Invalid.target }
+                project.screens.remove(at: j)
+                for k in project.screens.indices {
+                    for l in project.screens[k].elements.indices where project.screens[k].elements[l].to == board.id {
+                        project.screens[k].elements[l].to = ""
+                    }
+                }
+                continue
+            case "screen":
+                if e.text != nil { board.name = try title(e.text) }
+                board.bg = try hex(e.color) ?? board.bg
+                board.w = try bounded(e.w, 200...1920, board.w)
+                board.h = try bounded(e.h, 260...2400, board.h)
+                if e.w != nil || e.h != nil {
+                    for k in board.elements.indices {
+                        var layer = board.elements[k]
+                        layer.w = min(layer.w, board.w)
+                        layer.h = min(layer.h, board.h)
+                        layer.x = min(layer.x, board.w - layer.w)
+                        layer.y = min(layer.y, board.h - layer.h)
+                        board.elements[k] = layer
+                    }
+                }
+            case "layer-":
+                board.elements.remove(at: try index(e.i ?? 0, count: board.elements.count))
+            case "layer+", "layer":
+                let isNew = e.op == "layer+"
+                let k: Int
+                var layer: StudioLayer
+                if isNew {
+                    guard let kind = e.kind, board.elements.count < 160 else { throw Invalid.target }
+                    k = board.elements.count
+                    layer = StudioLayer(kind: kind)
+                    layer.y += Double(k) * 24
+                } else {
+                    k = try index(e.i ?? 0, count: board.elements.count)
+                    layer = board.elements[k]
+                    if let kind = e.kind {
+                        layer.kind = kind
+                        if kind != .button { layer.to = "" }
+                    }
+                }
+                if let text = e.text {
+                    guard text.count <= 240 else { throw Invalid.target }
+                    layer.text = text
+                }
+                layer.color = try hex(e.color) ?? layer.color
+                layer.ink = try hex(e.ink) ?? layer.ink
+                layer.w = try bounded(e.w, 8...board.w, min(layer.w, board.w))
+                layer.h = try bounded(e.h, 8...board.h, min(layer.h, board.h))
+                layer.x = min(try bounded(e.x, 0...board.w, layer.x), board.w - layer.w)
+                layer.y = min(try bounded(e.y, 0...board.h, layer.y), board.h - layer.h)
+                layer.font = try bounded(e.font, 8...100, layer.font)
+                if let dest = e.dest {
+                    guard layer.kind == .button else { throw Invalid.target }
+                    if dest == 0 { layer.to = "" }
+                    else {
+                        let target = try index(dest, count: project.screens.count)
+                        guard target != j else { throw Invalid.target }
+                        layer.to = project.screens[target].id
+                    }
+                }
+                if isNew { board.elements.append(layer) }
+                else { board.elements[k] = layer }
+            default: throw Invalid.response
+            }
+            project.screens[j] = board
+        }
+        return project
+    }
+}
+
+@MainActor
+private final class StudioWorkspace: ObservableObject {
+    static let shared = StudioWorkspace()
+    private static let key = "lam.app-studio.projects.v1"
+    private static let pendingKey = "lam.app-studio.pending-agent.v1"
+
+    @Published var projects: [StudioProject] {
+        didSet {
+            if let data = try? JSONEncoder().encode(projects) {
+                UserDefaults.standard.set(data, forKey: Self.key)
+            }
+        }
+    }
+    @Published private(set) var busyProject: String?
+    @Published private(set) var statuses: [String: String] = [:]
+    @Published private(set) var undo: [String: (before: StudioProject, after: StudioProject)] = [:]
+    private var activeTicket: UUID?
+    private var discardResult = false
+    private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
+
+    private init() {
+        let data = UserDefaults.standard.data(forKey: Self.key) ?? Data()
+        projects = (try? JSONDecoder().decode([StudioProject].self, from: data)) ?? []
+        if let interrupted = UserDefaults.standard.string(forKey: Self.pendingKey) {
+            statuses[interrupted] = "La dernière demande a été interrompue. Tu peux la relancer."
+            UserDefaults.standard.removeObject(forKey: Self.pendingKey)
+        }
+    }
+
+    func run(_ value: String, project original: StudioProject, screenID: String) {
+        let instruction = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !instruction.isEmpty, activeTicket == nil else { return }
+        guard QwenLocalCodeRuntime.shared.isRuntimeLinked,
+              let url = BackgroundModelDownloader.readyConversationModelURL else {
+            statuses[original.id] = "Le moteur local n’est pas prêt. Vérifie Sarah Engine."
+            return
+        }
+        let compact = url.lastPathComponent == LegacyBundledModel.basename + ".gguf"
+        guard instruction.count <= (compact ? 220 : 1600) else {
+            statuses[original.id] = compact
+                ? "Avec le moteur léger, donne une consigne courte (220 caractères maximum)."
+                : "Donne une consigne de 1 600 caractères maximum."
+            return
+        }
+        let current = original.screens.firstIndex { $0.id == screenID } ?? 0
+        let board = original.screens[current]
+        let system = """
+        Tu es Raphaël. Modifie la maquette. Réponds uniquement par un tableau JSON.         op: project,screen+,screen,screen-,layer+,layer,layer-.         s=écran (défaut actif), i=calque; indices dès 1.         Champs text,kind(text/button/rect/circle),x,y,w,h,color(#RRGGBB),ink,font,dest(écran,0=aucun).         Ex: [{"op":"layer+","kind":"button","text":"Continuer"}]
+        """
+        let screenList = original.screens.enumerated().map { "\($0.offset + 1):\($0.element.name)" }.joined(separator: ", ")
+        let layerList = board.elements.enumerated().map { "\($0.offset + 1):\($0.element.kind.rawValue) \(String($0.element.text.prefix(26)))" }.joined(separator: ", ")
+        let prompt = """
+        Écrans: \(String(screenList.prefix(compact ? 100 : 640)))
+        Actif: \(current + 1), \(Int(board.w))x\(Int(board.h)), \(board.bg). Calques: \(String(layerList.prefix(compact ? 85 : 700)))
+        Demande: \(instruction)
+        """
+        let ticket = UUID()
+        activeTicket = ticket
+        discardResult = false
+        busyProject = original.id
+        UserDefaults.standard.set(original.id, forKey: Self.pendingKey)
+        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Studio Raphaël") { [weak self] in
+            guard let self, self.activeTicket == ticket, !self.discardResult else { return }
+            self.cancelResult(projectID: original.id,
+                              message: "iOS a mis Sarah en pause. Aucun changement de Raphaël n’a été appliqué.")
+        }
+        statuses[original.id] = "Raphaël travaille sur la maquette…"
+        QwenLocalCodeRuntime.shared.generate(modelURL: url, system: system, user: prompt,
+                                             maxTokens: compact ? 112 : 500) { [weak self] result in
+            Task { @MainActor in
+                self?.finish(result, ticket: ticket, original: original, screenID: board.id)
+            }
+        }
+    }
+
+    private func finish(_ result: Result<String, Error>, ticket: UUID, original: StudioProject, screenID: String) {
+        guard activeTicket == ticket else { return }
+        activeTicket = nil
+        busyProject = nil
+        defer {
+            UserDefaults.standard.removeObject(forKey: Self.pendingKey)
+            endBackgroundTask()
+        }
+        guard !discardResult, let i = projects.firstIndex(where: { $0.id == original.id }) else { return }
+        do {
+            let edits = try StudioAgentEdits.plan(result.get())
+            let changed = try StudioAgentEdits.applying(edits, to: original, screenID: screenID)
+            guard changed != original else {
+                statuses[original.id] = "La maquette est déjà dans cet état."
+                return
+            }
+            guard projects[i] == original else {
+                statuses[original.id] = "Tu as modifié cette maquette entre-temps. Tes changements sont conservés. Relance la demande pour partir de ta version."
+                return
+            }
+            undo[original.id] = (original, changed)
+            projects[i] = changed
+            statuses[original.id] = "Modifications de Raphaël appliquées."
+        } catch {
+            statuses[original.id] = "Aucun changement : " + error.localizedDescription
+        }
+    }
+
+    func cancel(projectID: String) {
+        cancelResult(projectID: projectID, message: "Demande annulée. Raphaël n’appliquera pas le résultat.")
+    }
+
+    private func cancelResult(projectID: String, message: String) {
+        guard busyProject == projectID, !discardResult else { return }
+        discardResult = true
+        statuses[projectID] = message
+        UserDefaults.standard.removeObject(forKey: Self.pendingKey)
+        endBackgroundTask()
+    }
+
+    private func endBackgroundTask() {
+        let task = backgroundTask
+        backgroundTask = .invalid
+        if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
+    }
+
+    func isApplyingResult(to projectID: String) -> Bool {
+        busyProject == projectID && !discardResult
+    }
+
+    func canUndo(_ project: StudioProject) -> Bool { undo[project.id]?.after == project }
+
+    func undoAgent(_ project: StudioProject) {
+        guard let change = undo[project.id],
+              let i = projects.firstIndex(where: { $0.id == project.id }),
+              projects[i] == change.after else { return }
+        projects[i] = change.before
+        undo[project.id] = nil
+        statuses[project.id] = "Modifications de Raphaël annulées."
+    }
+}
+
 /// Éditeur natif : aucune WebView, requête réseau ou connexion requise.
 @available(iOS 15.0, *)
+@MainActor
 struct LAMAppStudioView: View {
-    @AppStorage("lam.app-studio.projects.v1") private var projectsData = Data()
-    @State private var projects: [StudioProject] = []
+    @ObservedObject private var workspace = StudioWorkspace.shared
     @State private var selectedProject: String?
     @State private var importOpen = false
     @State private var errorText: String?
@@ -91,14 +382,14 @@ struct LAMAppStudioView: View {
 
     var body: some View {
         Group {
-            if let id = selectedProject, projects.contains(where: { $0.id == id }) {
+            if let id = selectedProject, workspace.projects.contains(where: { $0.id == id }) {
                 StudioNativeEditor(project: Binding(
-                    get: { projects.first { $0.id == id } ?? StudioProject() },
+                    get: { workspace.projects.first { $0.id == id } ?? StudioProject() },
                     set: { value in
-                        guard let i = projects.firstIndex(where: { $0.id == id }) else { return }
-                        projects[i] = value
+                        guard let i = workspace.projects.firstIndex(where: { $0.id == id }) else { return }
+                        workspace.projects[i] = value
                     }
-                ), onBack: { selectedProject = nil })
+                ), workspace: workspace, onBack: { selectedProject = nil })
                 .id(id)
             } else {
                 ScrollView {
@@ -108,7 +399,11 @@ struct LAMAppStudioView: View {
                         Text("Mes projets").font(.largeTitle.bold())
                         Text("Dessine les écrans de ta prochaine application.")
                             .foregroundStyle(.secondary)
-                        if projects.isEmpty {
+                        if workspace.busyProject != nil {
+                            Label("Moteur de Raphaël occupé", systemImage: "sparkles")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                        if workspace.projects.isEmpty {
                             Button(action: create) {
                                 VStack(spacing: 12) {
                                     Image(systemName: "plus").font(.system(size: 30, weight: .semibold))
@@ -124,12 +419,15 @@ struct LAMAppStudioView: View {
                             .accessibilityIdentifier("lam.app-studio.create-empty")
                         } else {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 10)], spacing: 10) {
-                                ForEach(projects) { project in
+                                ForEach(workspace.projects) { project in
                                     Button { selectedProject = project.id } label: {
                                         VStack(alignment: .leading, spacing: 12) {
                                             Image(systemName: "rectangle.on.rectangle").foregroundStyle(color)
                                             Text(project.name).font(.headline).lineLimit(1)
                                             Text("\(project.screens.count) écran(s)").font(.footnote).foregroundStyle(.secondary)
+                                            if let status = workspace.statuses[project.id] {
+                                                Text(status).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                                            }
                                         }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
                                             .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 15))
                                     }.buttonStyle(.plain)
@@ -142,19 +440,13 @@ struct LAMAppStudioView: View {
                 }.navigationTitle("App")
             }
         }
-        .onAppear {
-            if projects.isEmpty, let saved = try? JSONDecoder().decode([StudioProject].self, from: projectsData) {
-                projects = saved
-            }
-        }
-        .onChange(of: projectsSnapshot) { value in projectsData = value }
         .fileImporter(isPresented: $importOpen, allowedContentTypes: [.json]) { result in
             do {
                 let url = try result.get()
                 let scoped = url.startAccessingSecurityScopedResource()
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                 let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-                guard size <= 8_000_000, projects.count < 30 else { throw CocoaError(.fileReadTooLarge) }
+                guard size <= 8_000_000, workspace.projects.count < 30 else { throw CocoaError(.fileReadTooLarge) }
                 var item = try JSONDecoder().decode(StudioProject.self, from: Data(contentsOf: url))
                 guard item.schema == "lam-studio-1", !item.screens.isEmpty, item.screens.count <= 40,
                       Set(item.screens.map(\.id)).count == item.screens.count,
@@ -164,7 +456,7 @@ struct LAMAppStudioView: View {
                     throw CocoaError(.fileReadCorruptFile)
                 }
                 item.id = UUID().uuidString
-                projects.append(item)
+                workspace.projects.append(item)
                 selectedProject = item.id
             } catch { errorText = "Ce fichier n’est pas un projet de maquette LAM valide." }
         }
@@ -173,23 +465,20 @@ struct LAMAppStudioView: View {
         } message: { Text(errorText ?? "") }
     }
 
-    private var projectsSnapshot: Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        return (try? encoder.encode(projects)) ?? projectsData
-    }
-
     private func create() {
-        guard projects.count < 30 else { return }
+        guard workspace.projects.count < 30 else { return }
         let p = StudioProject()
-        projects.append(p)
+        workspace.projects.append(p)
         selectedProject = p.id
     }
 }
 
 @available(iOS 15.0, *)
+@MainActor
 private struct StudioNativeEditor: View {
     @Binding var project: StudioProject
+    @ObservedObject var workspace: StudioWorkspace
+    @State private var agentPrompt = ""
     var onBack: () -> Void
     @State private var screenID = ""
     @State private var layerID: String?
@@ -208,6 +497,7 @@ private struct StudioNativeEditor: View {
             VStack(alignment: .leading, spacing: 15) {
                 Button(action: onBack) { Label("Mes projets", systemImage: "chevron.left") }
                 TextField("Nom du projet", text: $project.name).font(.title2.bold()).textFieldStyle(.roundedBorder)
+                agentPanel
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
                         ForEach(project.screens) { item in
@@ -272,6 +562,39 @@ private struct StudioNativeEditor: View {
             }
         }
         .fileExporter(isPresented: $exportOpen, document: exportDocument, contentType: .json, defaultFilename: "maquette-lam") { _ in }
+    }
+
+    private var agentPanel: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Label(AgentType.raphael.displayName, systemImage: "sparkles").font(.headline)
+            Text("Donne une consigne et continue à dessiner pendant que Raphaël travaille.")
+                .font(.footnote).foregroundStyle(.secondary)
+            TextField("Ex. Ajoute un bouton « Continuer »", text: $agentPrompt)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityIdentifier("lam.app-studio.agent.prompt")
+            HStack {
+                Button("Demander à Raphaël") {
+                    workspace.run(agentPrompt, project: project, screenID: screen.id)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(workspace.busyProject != nil || agentPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityIdentifier("lam.app-studio.agent.run")
+                if workspace.isApplyingResult(to: project.id) {
+                    ProgressView()
+                    Button("Arrêter") { workspace.cancel(projectID: project.id) }
+                }
+            }
+            if let status = workspace.statuses[project.id] {
+                Text(status).font(.footnote)
+                    .accessibilityIdentifier("lam.app-studio.agent.status")
+            }
+            if workspace.canUndo(project) {
+                Button("Annuler les changements de Raphaël") { workspace.undoAgent(project) }
+                    .font(.footnote)
+            }
+        }.padding(12)
+         .frame(maxWidth: .infinity, alignment: .leading)
+         .background(Color.purple.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
     }
 
     private func add(_ kind: StudioLayer.Kind) {
