@@ -45,9 +45,11 @@ class PartialTranslationContract(unittest.TestCase):
         final = self.section("private func translateAndSpeak", "private func speak")
         self.assertIn("let matchingPartial = partial.flatMap { $0.matches(text) ? $0 : nil }", final)
         self.assertIn('translated: matchingPartial?.translatedText ?? "…"', final)
-        self.assertIn("let finalText = result?.text ?? matchingPartial?.translatedText", final)
-        self.assertIn("if willSpeak && (result != nil || matchingPartial != nil)", final)
-        self.assertIn("self.speak(finalText", final)
+        self.assertIn("matchingPartial: matchingPartial, willSpeak: willSpeak", final)
+        self.assertIn("guard let translated = actual?.text ?? matchingPartial?.translatedText else", final)
+        self.assertIn("self.finishWithoutTranslation(phrase)", final)
+        self.assertIn("if willSpeak { self.speak(translated", final)
+        self.assertIn("epoch == self.pipelineEpoch", final)
 
     def test_both_recognition_engines_share_the_final_gate(self):
         apple = self.section("private func finalizeAppleSegment", "private func startWhisperSession")
