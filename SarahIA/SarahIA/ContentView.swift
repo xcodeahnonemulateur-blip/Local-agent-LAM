@@ -2,6 +2,7 @@ import SwiftUI
 import StoreKit
 import CryptoKit
 import Foundation
+import Network
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
 import Darwin
@@ -646,6 +647,20 @@ private enum SarahPackRetry {
         }
     }
 
+    static func shouldTryBackup(status: Int?, errorCode: URLError.Code?) -> Bool {
+        if let status { return [403, 404, 408, 410, 429].contains(status) || (500...599).contains(status) }
+        switch errorCode {
+        case .timedOut, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed, .networkConnectionLost:
+            return true
+        default:
+            return false
+        }
+    }
+
+    static func shouldCheckFirstByte(wifiAvailable: Bool, bytes: Int64, running: Bool) -> Bool {
+        wifiAvailable && bytes == 0 && running
+    }
+
     static func hasHTTPFailure(_ status: Int?) -> Bool {
         guard let status else { return false }
         return !(200...299).contains(status)
@@ -777,6 +792,20 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
         }
         return URL(string: release + asset.name)
     }
+    // Official Qwen mirrors, pinned to files with the same byte count and SHA-256.
+    private static func backupURL(for asset: Asset) -> URL? {
+        let path: String
+        switch asset.name {
+        case liteChat.name:
+            path = "Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/"
+        case standardChat.name:
+            path = "Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/"
+        default:
+            return nil
+        }
+        return URL(string: "https://huggingface.co/Qwen/" + path + asset.name)
+    }
+
     private static var directory: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("SarahEngine/ios-v0.1.1", isDirectory: true)
@@ -805,6 +834,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
     @Published private(set) var isInstalled = SarahEnginePackInstaller.ready
     @Published private(set) var isInstalling = false
     @Published private(set) var progress: Double = 0
+    @Published private(set) var transferredBytes: Int64 = 0
     var presentationPercent: Int { isInstalled ? 100 : min(99, Int(progress * 100)) }
     @Published private(set) var status = ""
     @Published private(set) var error: String?
@@ -818,6 +848,10 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
     private var restoring = true
     private var reconciliationInFlight = false
     private var waitingForWiFi = Set<Int>()
+    private let wifiMonitor = NWPathMonitor(requiredInterfaceType: .wifi)
+    private var wifiAvailable: Bool?
+    private var firstByteChecks = Set<Int>()
+    private var replaceAfterCancellation = Set<Int>()
     private var retriedFresh = Set<String>()
     private var responseErrors: [Int: Int] = [:]
     private var handoffLease: UIBackgroundTaskIdentifier = .invalid
@@ -832,14 +866,63 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
         config.allowsCellularAccess = false
         config.isDiscretionary = false
         config.sessionSendsLaunchEvents = true
+        config.timeoutIntervalForRequest = 60
         config.timeoutIntervalForResource = 7 * 24 * 3600
         return URLSession(configuration: config, delegate: self, delegateQueue: .main)
     }()
 
     private override init() {
         super.init()
+        wifiMonitor.pathUpdateHandler = { [weak self] path in
+            let connected = path.status == .satisfied
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.wifiAvailable = connected
+                if connected {
+                    for task in self.active.values { self.armFirstByteCheck(for: task) }
+                }
+                self.refresh()
+            }
+        }
+        wifiMonitor.start(queue: DispatchQueue(label: "com.sarahia.engine.wifi", qos: .utility))
         // Reattach to system-owned downloads after a process relaunch.
         DispatchQueue.main.async { [weak self] in self?.restore() }
+    }
+
+    private static func backupKey(_ asset: Asset) -> String { "SarahEngine.backup." + asset.name }
+
+    private func switchToBackup(_ asset: Asset) -> Bool {
+        let flag = Self.backupKey(asset)
+        guard Self.backupURL(for: asset) != nil, !UserDefaults.standard.bool(forKey: flag) else { return false }
+        UserDefaults.standard.set(true, forKey: flag)
+        // A checkpoint is tied to its source URL. Never replay it against the other host.
+        UserDefaults.standard.removeObject(forKey: "SarahEngine.resume." + asset.name)
+        return true
+    }
+
+    private func armFirstByteCheck(for task: URLSessionDownloadTask) {
+        let id = task.taskIdentifier
+        guard wifiAvailable == true, task.countOfBytesReceived == 0, !cancelled,
+              let asset = Self.asset(for: task), Self.backupURL(for: asset) != nil,
+              !UserDefaults.standard.bool(forKey: Self.backupKey(asset)),
+              firstByteChecks.insert(id).inserted else { return }
+        // While suspended the OS still owns the URLSession transfer; this is only
+        // a recovery check for an unstarted transfer when our process can run.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 35) { [weak self] in
+            guard let self else { return }
+            self.firstByteChecks.remove(id)
+            guard !self.cancelled, !Self.ready,
+                  let current = self.active[id],
+                  UserDefaults.standard.bool(forKey: self.intentKey),
+                  SarahPackRetry.shouldCheckFirstByte(wifiAvailable: self.wifiAvailable == true,
+                      bytes: max(current.countOfBytesReceived, self.received[asset.name] ?? 0),
+                      running: current.state == .running),
+                  self.switchToBackup(asset) else { return }
+            // Wait for didComplete before starting the replacement; never two copies.
+            self.replaceAfterCancellation.insert(id)
+            current.cancel()
+            self.refresh()
+        }
     }
 
     private static let resumedTag = "|resume"
@@ -887,6 +970,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
                     if task.state == .suspended, UserDefaults.standard.bool(forKey: self.intentKey) {
                         task.resume()
                     }
+                    self.armFirstByteCheck(for: task)
                 }
                 self.recoverCompletedDownloads()
                 self.reconciliationInFlight = false
@@ -923,6 +1007,9 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
 
     @MainActor func install() {
         guard (!isInstalling || restoring), !Self.ready else { return }
+        if error != nil && active.isEmpty && verifying.isEmpty {
+            for asset in Self.recommended { UserDefaults.standard.removeObject(forKey: Self.backupKey(asset)) }
+        }
         cancelled = false
         error = nil
         retryOnReturn = false
@@ -972,7 +1059,9 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
                 }
             }
             for asset in missing {
-                guard let url = Self.downloadURL(for: asset) else { throw URLError(.badURL) }
+                let backup = UserDefaults.standard.bool(forKey: Self.backupKey(asset))
+                guard let url = (backup ? Self.backupURL(for: asset) : nil) ?? Self.downloadURL(for: asset)
+                else { throw URLError(.badURL) }
                 let key = "SarahEngine.resume." + asset.name
                 let resumeData = UserDefaults.standard.data(forKey: key)
                 let task: URLSessionDownloadTask
@@ -987,6 +1076,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
                 task.countOfBytesClientExpectsToReceive = asset.size
                 active[task.taskIdentifier] = task
                 task.resume()
+                armFirstByteCheck(for: task)
             }
         } catch { self.error = error.localizedDescription }
     }
@@ -997,6 +1087,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
         endHandoffLease()
         for asset in Self.recommended {
             UserDefaults.standard.removeObject(forKey: "SarahEngine.resume." + asset.name)
+            UserDefaults.standard.removeObject(forKey: Self.backupKey(asset))
         }
         UserDefaults.standard.set(false, forKey: intentKey)
         for task in active.values { task.cancel() }
@@ -1020,6 +1111,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
             sum + (Self.installed(asset) != nil || verifying.contains(asset.name)
                 ? asset.size : min(asset.size, received[asset.name] ?? 0))
         }
+        transferredBytes = done
         let wasInstalled = isInstalled
         isInstalled = Self.ready
         progress = isInstalled ? 1 : min(0.99, Double(done) / Double(max(1, total)))
@@ -1031,8 +1123,12 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
                     status = "Vérification du modèle…"
                 } else if active.isEmpty {
                     status = "Préparation du téléchargement…"
-                } else if Set(active.keys).isSubset(of: waitingForWiFi) {
+                } else if wifiAvailable == false || Set(active.keys).isSubset(of: waitingForWiFi) {
                     status = "En attente de Wi-Fi · reprise automatique"
+                } else if done == 0 && Self.recommended.contains(where: {
+                    UserDefaults.standard.bool(forKey: Self.backupKey($0))
+                }) {
+                    status = "Connexion au serveur de secours…"
                 } else if done == 0 {
                     status = "Connexion au serveur de téléchargement…"
                 } else {
@@ -1046,6 +1142,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
             UserDefaults.standard.set(false, forKey: intentKey)
         }
         if isInstalled {
+            for asset in Self.recommended { UserDefaults.standard.removeObject(forKey: Self.backupKey(asset)) }
             retryOnReturn = false
             status = "Sarah Engine installé"
             error = nil
@@ -1097,7 +1194,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
                     phase = "Chargement en pause"; terminal = false
                 } else if self.active.isEmpty {
                     phase = "Préparation…"; terminal = false
-                } else if Set(self.active.keys).isSubset(of: self.waitingForWiFi) {
+                } else if self.wifiAvailable == false || Set(self.active.keys).isSubset(of: self.waitingForWiFi) {
                     phase = "En attente du Wi-Fi"; terminal = false
                 } else {
                     phase = "Chargement"; terminal = false
@@ -1151,6 +1248,8 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
                     totalBytesExpectedToWrite: Int64) {
         guard let asset = Self.asset(for: downloadTask), !cancelled,
               !Self.ready, Self.recommended.contains(where: { $0.name == asset.name }) else { return }
+        if let status = (downloadTask.response as? HTTPURLResponse)?.statusCode,
+           SarahPackRetry.hasHTTPFailure(status) { return }
         active[downloadTask.taskIdentifier] = downloadTask
         waitingForWiFi.remove(downloadTask.taskIdentifier)
         received[asset.name] = max(received[asset.name] ?? 0, totalBytesWritten)
@@ -1183,13 +1282,28 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
         completedIDs.insert(id)
         active.removeValue(forKey: id)
         waitingForWiFi.remove(id)
+        firstByteChecks.remove(id)
         let statusCode = responseErrors.removeValue(forKey: id)
+        if replaceAfterCancellation.remove(id) != nil {
+            if !cancelled { startMissing() }
+            refresh()
+            return
+        }
         if let asset = Self.asset(for: task),
            !cancelled, !Self.ready, Self.recommended.contains(where: { $0.name == asset.name }),
            failure != nil || statusCode != nil {
             let key = "SarahEngine.resume." + asset.name
             let code = (failure as? URLError)?.code
             let resumed = task.taskDescription?.hasSuffix(Self.resumedTag) == true
+            if !resumed, statusCode != nil || max(task.countOfBytesReceived, received[asset.name] ?? 0) == 0,
+               wifiAvailable != false, SarahPackRetry.shouldTryBackup(status: statusCode, errorCode: code),
+               switchToBackup(asset) {
+                error = nil
+                retryOnReturn = false
+                startMissing()
+                refresh()
+                return
+            }
             let next = SarahPackRetry.next(resumed: resumed, alreadyRetried: retriedFresh.contains(asset.name),
                                            status: statusCode, errorCode: code)
             switch next {
@@ -1372,6 +1486,9 @@ struct SarahEngineInstallerView: View {
     @State private var more = false
 
     private var percent: Int { engine.presentationPercent }
+    private var percentLabel: String {
+        percent == 0 && engine.transferredBytes > 0 ? "< 1 %" : "\(percent) %"
+    }
     private var ink: Color { Color(red: 0.17, green: 0.12, blue: 0.17) }
     private var pink: Color { Color(red: 0.93, green: 0.85, blue: 0.90) }
     private var text: String {
@@ -1409,7 +1526,7 @@ struct SarahEngineInstallerView: View {
                         Text(engine.isInstalled ? "Modèle prêt" : "Modèle de conversation")
                             .font(.subheadline.weight(.semibold))
                         Spacer()
-                        Text("\(percent) %").monospacedDigit().font(.subheadline.weight(.semibold))
+                        Text(percentLabel).monospacedDigit().font(.subheadline.weight(.semibold))
                     }
                     ProgressView(value: Double(percent), total: 100).tint(ink)
                         .accessibilityLabel("Progression du modèle")
@@ -1462,6 +1579,10 @@ struct SarahEngineInstallerView: View {
             return SarahEnginePackInstaller.bundledLiteChatURL != nil
                 ? "Intégré à cette version. Aucun téléchargement nécessaire."
                 : "Le fichier est vérifié et installé sur ton iPhone."
+        }
+        if engine.transferredBytes > 0 && engine.isInstalling && percent < 99 {
+            let bytes = ByteCountFormatter.string(fromByteCount: engine.transferredBytes, countStyle: .file)
+            return "\(engine.status) · \(bytes) reçus"
         }
         if !engine.status.isEmpty { return engine.status }
         let size = ByteCountFormatter.string(fromByteCount: SarahEnginePackInstaller.downloadBytes, countStyle: .file)
