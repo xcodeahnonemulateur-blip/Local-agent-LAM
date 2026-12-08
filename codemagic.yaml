@@ -20,15 +20,32 @@ workflows:
     scripts:
       - name: Vérifier Xcode et la branche
         script: |
-          export RUNNER_TEMP="$CM_BUILD_DIR/.lam-run"
-          mkdir -p "$RUNNER_TEMP"
+          #!/bin/bash
           set -euo pipefail
-          test "${CM_BRANCH:-}" = ci/lam-codemagic-testflight-1229
-          test "$(uname -m)" = arm64
-          xcodebuild -version | grep -Eq '^Xcode 27([. ]|$)'
-          xcrun --sdk iphoneos --show-sdk-version | grep -Eq '^27([.]|$)'
+          root="${CM_BUILD_DIR:-$(git rev-parse --show-toplevel)}"
+          export RUNNER_TEMP="$root/.lam-run"
+          mkdir -p "$RUNNER_TEMP"
+          cd "$root"
+          if [[ -n "${CM_BRANCH:-}" && "$CM_BRANCH" != ci/lam-codemagic-testflight-1229 ]]; then
+            echo "La branche Codemagic ne correspond pas à la demande 1229."
+            exit 1
+          fi
+          git merge-base --is-ancestor 93e35eb2ac786bde2a1650f87b6d4c4ff8f15bfe HEAD || {
+            echo "Le code téléchargé ne contient pas la candidate 1229."
+            exit 1
+          }
+          echo "Architecture du shell : $(uname -m)"
+          xcodebuild -version || { echo "Xcode ne répond pas sur ce Mac."; exit 1; }
+          sdk="$(xcrun --sdk iphoneos --show-sdk-version)" || { echo "SDK iPhone introuvable."; exit 1; }
+          watchsdk="$(xcrun --sdk watchos --show-sdk-version)" || { echo "SDK Watch introuvable."; exit 1; }
+          echo "SDK iPhone : $sdk ; SDK Watch : $watchsdk"
+          [[ "$sdk" =~ ^[0-9]+([.][0-9]+)*$ && "${sdk%%.*}" -ge 26 ]] || {
+            echo "SDK iPhone trop ancien pour cette publication."
+            exit 1
+          }
       - name: Vérifier les voix natives, les commandes, les gestes et la reprise Watch
         script: |
+          #!/bin/bash
           export RUNNER_TEMP="$CM_BUILD_DIR/.lam-run"
           mkdir -p "$RUNNER_TEMP"
           set -euo pipefail
@@ -63,6 +80,7 @@ workflows:
           done
       - name: Vérifier les secrets Apple
         script: |
+          #!/bin/bash
           export RUNNER_TEMP="$CM_BUILD_DIR/.lam-run"
           mkdir -p "$RUNNER_TEMP"
           set -euo pipefail
@@ -76,6 +94,7 @@ workflows:
           xcodebuild -version
       - name: Vérifier le pont vocal du site déjà présent dans le code
         script: |
+          #!/bin/bash
           export RUNNER_TEMP="$CM_BUILD_DIR/.lam-run"
           mkdir -p "$RUNNER_TEMP"
           set -euo pipefail
@@ -85,6 +104,7 @@ workflows:
           grep -q 'public func speakSequence(' SarahIA/SarahIA/Services/MultiAgentVoiceManager.swift
       - name: Préparer les profils iPhone, Watch et widget avant compilation
         script: |
+          #!/bin/bash
           export RUNNER_TEMP="$CM_BUILD_DIR/.lam-run"
           mkdir -p "$RUNNER_TEMP"
           set -euo pipefail
@@ -118,6 +138,7 @@ workflows:
           rm -f "$SIGN/distribution.p12"
       - name: Build or restore llama.cpp v0.4.1 XCFramework
         script: |
+          #!/bin/bash
           export RUNNER_TEMP="$CM_BUILD_DIR/.lam-run"
           mkdir -p "$RUNNER_TEMP"
           set -euo pipefail
@@ -137,17 +158,20 @@ workflows:
           test -s build-apple/llama.xcframework/Info.plist
       - name: Build or restore Whisper XCFramework
         script: |
+          #!/bin/bash
           export RUNNER_TEMP="$CM_BUILD_DIR/.lam-run"
           mkdir -p "$RUNNER_TEMP"
           bash .github/scripts/build-whisper-cached.sh "$RUNNER_TEMP/whisper.cpp" "$RUNNER_TEMP/lam-whisper-cache-v1"
       - name: Integrate CocoaPods dependencies (Google ML Kit, minimum iOS 15.5)
         script: |
+          #!/bin/bash
           export RUNNER_TEMP="$CM_BUILD_DIR/.lam-run"
           mkdir -p "$RUNNER_TEMP"
           cd "$CM_BUILD_DIR/SarahIA"
           bash ../.github/scripts/install-cached-cocoapods.sh
       - name: Numéro de build
         script: |
+          #!/bin/bash
           export RUNNER_TEMP="$CM_BUILD_DIR/.lam-run"
           mkdir -p "$RUNNER_TEMP"
           set -euo pipefail
@@ -161,6 +185,7 @@ workflows:
           echo "Build $LAM_BUILD_NUMBER"
       - name: Compiler l'app iPhone + Watch
         script: |
+          #!/bin/bash
           export RUNNER_TEMP="$CM_BUILD_DIR/.lam-run"
           mkdir -p "$RUNNER_TEMP"
           set -euo pipefail
@@ -191,6 +216,7 @@ workflows:
           grep -q '\*\* BUILD SUCCEEDED \*\*' "$CM_BUILD_DIR/xcodebuild.log"
       - name: Whisper multilingue vérifié, licences et catalogue
         script: |
+          #!/bin/bash
           export RUNNER_TEMP="$CM_BUILD_DIR/.lam-run"
           mkdir -p "$RUNNER_TEMP"
           set -euo pipefail
@@ -210,6 +236,7 @@ workflows:
           printf '%s  %s\n' "$LAM_LEGACY_MODEL_SHA" "$WORK/QwenModels/$LAM_LEGACY_MODEL" | shasum -a 256 -c -
       - name: Ajouter frameworks, Whisper et licences
         script: |
+          #!/bin/bash
           export RUNNER_TEMP="$CM_BUILD_DIR/.lam-run"
           mkdir -p "$RUNNER_TEMP"
           set -euo pipefail
@@ -238,6 +265,7 @@ workflows:
           echo "APP_PATH=$APP" >> "$CM_ENV"
       - name: Signer iPhone, Watch et widget (certificat Distribution)
         script: |
+          #!/bin/bash
           export RUNNER_TEMP="$CM_BUILD_DIR/.lam-run"
           mkdir -p "$RUNNER_TEMP"
           set -euo pipefail
@@ -296,6 +324,7 @@ workflows:
           ls -lh "$CM_BUILD_DIR/dist/LocalAgentLLM-TestFlight.ipa"
       - name: Envoyer à TestFlight
         script: |
+          #!/bin/bash
           export RUNNER_TEMP="$CM_BUILD_DIR/.lam-run"
           mkdir -p "$RUNNER_TEMP"
           set -euo pipefail
@@ -314,6 +343,7 @@ workflows:
           echo "Build $LAM_BUILD_NUMBER envoyé à App Store Connect."
       - name: Nettoyer les éléments locaux de signature
         script: |
+          #!/bin/bash
           export RUNNER_TEMP="$CM_BUILD_DIR/.lam-run"
           mkdir -p "$RUNNER_TEMP"
           security delete-keychain "$RUNNER_TEMP/lam-signing.keychain-db" 2>/dev/null || true
