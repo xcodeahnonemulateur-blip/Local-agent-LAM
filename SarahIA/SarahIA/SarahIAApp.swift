@@ -106,6 +106,13 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     ) {
         NotificationService.shared.clearBadge()
         let info = response.notification.request.content.userInfo
+        if info["sarahPackInstalled"] as? Bool == true {
+            if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+                DispatchQueue.main.async { Self.requestEngineProgressPresentation() }
+            }
+            completionHandler()
+            return
+        }
         if info["watchTranslation"] as? Bool == true,
            response.actionIdentifier != UNNotificationDefaultActionIdentifier {
             completionHandler()
@@ -123,6 +130,12 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
 
     static let engineProgressNotification = Notification.Name("SarahEngineShowProgress")
     private static var pendingEngineProgressPresentation = false
+
+    static func requestEngineProgressPresentation() {
+        // Keep the intent until the hosting view is mounted on a cold launch.
+        pendingEngineProgressPresentation = true
+        NotificationCenter.default.post(name: engineProgressNotification, object: nil)
+    }
 
     static func consumeEngineProgressPresentation() -> Bool {
         guard pendingEngineProgressPresentation else { return false }
@@ -143,9 +156,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
         guard let host = url.host?.lowercased() else { return }
 
         if url.scheme?.lowercased() == "localagentllm", host == "engine" {
-            // Keep the intent until the hosting view is mounted on a cold launch.
-            pendingEngineProgressPresentation = true
-            NotificationCenter.default.post(name: engineProgressNotification, object: nil)
+            requestEngineProgressPresentation()
             return
         }
 
@@ -208,7 +219,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
         if let response = connectionOptions.notificationResponse {
             let info = response.notification.request.content.userInfo
-            if info["watchTranslation"] as? Bool == true {
+            if info["sarahPackInstalled"] as? Bool == true {
+                if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+                    AppDelegate.requestEngineProgressPresentation()
+                }
+            } else if info["watchTranslation"] as? Bool == true {
                 if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
                     SarahWatchBridge.shared.resumeTranslationFromNotification(info)
                 }
