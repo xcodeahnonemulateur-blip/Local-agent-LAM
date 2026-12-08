@@ -9,17 +9,32 @@ import unittest
 APP = Path(__file__).resolve().parents[2] / "SarahIA/SarahIA"
 source = (APP / "ContentView.swift").read_text()
 app = (APP / "SarahIAApp.swift").read_text()
+mark = (APP / "SarahPackActivityAttributes.swift").read_text()
 engine = source.split("final class SarahEnginePackInstaller", 1)[1]
 
 class BackgroundModelDownload(unittest.TestCase):
     def test_ios_owns_the_transfer(self):
         for text in ("URLSessionConfiguration.background(withIdentifier: Self.backgroundIdentifier)",
-                     "config.allowsCellularAccess = false", "config.isDiscretionary = false",
+                     "config.allowsCellularAccess = true", "config.isDiscretionary = false",
                      "config.sessionSendsLaunchEvents = true",
                      "task.countOfBytesClientExpectsToReceive = asset.size"):
             self.assertIn(text, engine)
         self.assertIn("handleEventsForBackgroundURLSession identifier: String", app)
         self.assertIn("SarahEnginePackInstaller.shared.handleBackgroundEvents", app)
+
+    def test_cellular_is_eligible_for_user_requested_background_downloads(self):
+        self.assertIn("config.allowsCellularAccess = true", engine)
+        self.assertIn("config.allowsExpensiveNetworkAccess = true", engine)
+        self.assertIn("request.allowsCellularAccess = true", engine)
+        self.assertIn("NWPathMonitor()", engine)
+        self.assertNotIn("requiredInterfaceType: .wifi", engine)
+        self.assertIn("bool(forKey: intentKey)", engine)
+
+    def test_notification_only_for_a_requested_verified_install(self):
+        self.assertIn('content.title = "Fin de l’installation du moteur"', engine)
+        self.assertIn('UNNotificationRequest(identifier: "SarahEngine.verified"', engine)
+        verified = engine.split('status = "Sarah Engine installé"', 1)[1]
+        self.assertIn("if !wasInstalled {\n                if wanted { notifyVerifiedModel() }", verified)
 
     def test_return_recovers_status_and_avoids_duplicate_downloads(self):
         self.assertIn("SarahEnginePackInstaller.shared.resumeAfterForegrounding()", app)
@@ -52,7 +67,7 @@ class BackgroundModelDownload(unittest.TestCase):
     def test_zero_bytes_show_a_waiting_state_and_close_does_not_cancel(self):
         self.assertIn("taskIsWaitingForConnectivity", engine)
         self.assertIn("didResumeAtOffset fileOffset", engine)
-        self.assertIn("waitingForWiFi.insert(task.taskIdentifier)", engine)
+        self.assertIn("waitingForNetwork.insert(task.taskIdentifier)", engine)
         self.assertIn('Button { dismiss() } label: { action("Continuer en arrière-plan"', engine)
         self.assertIn('Button("Annuler l’installation", role: .destructive) { engine.cancel() }', engine)
 
@@ -63,8 +78,8 @@ class BackgroundModelDownload(unittest.TestCase):
         self.assertIn("SarahPackLiveProgress.shared.start", engine)
         self.assertIn("await activity.end(content", engine)
         self.assertIn("pushType: nil", engine)
-        self.assertIn("SarahPackMark.image", engine)
-        self.assertIn(".animation(reduceMotion ? nil", engine)
+        self.assertIn("SarahPackProgressMark(percent: percent, side: 88)", engine)
+        self.assertIn(".animation(reduceMotion ? nil", mark)
         self.assertIn("AppDelegate.consumeEngineProgressPresentation()", source)
 
     def test_completes_ios_callback_after_staging_not_after_hashing(self):
