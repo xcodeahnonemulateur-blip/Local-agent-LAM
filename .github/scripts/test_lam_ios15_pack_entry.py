@@ -12,9 +12,10 @@ class LegacyPackEntry(unittest.TestCase):
     def test_ios15_root_presents_same_engine_installer(self):
         self.assertIn("@available(iOS 15.0, *)\nstruct LAMLegacyHomeView", legacy)
         self.assertIn("UIHostingController(rootView: LAMLegacyHomeView())", app)
-        self.assertRegex(legacy, r'drawerRow\("Sarah Engine", [^\n]*\{\s*setDrawer\(false\)\s*showEngineInstaller = true')
+        self.assertIn('drawerRow("Sarah Engine", icon: "cpu", selected: false) { present(.engine) }', legacy)
         self.assertIn('.accessibilityIdentifier("legacy.sarah-engine.open")', legacy)
-        self.assertRegex(legacy, r'\.sheet\(isPresented: \$showEngineInstaller\)\s*\{\s*SarahEngineInstallerView\(engine: SarahEnginePackInstaller.shared\)')
+        self.assertIn(".sheet(item: $presentedSheet, content: menuSheet)", legacy)
+        self.assertIn("case .engine:\n            SarahEngineInstallerView(engine: SarahEnginePackInstaller.shared)", legacy)
         self.assertIn("SarahEngineInstallerView(engine: engine)", content)
         self.assertIn("@StateObject private var engine = SarahEnginePackInstaller.shared", content)
 
@@ -75,6 +76,27 @@ class LegacyPackEntry(unittest.TestCase):
         self.assertIn("view.rendersContinuously = false", legacy)
         self.assertIn("view.preferredFramesPerSecond = 24", legacy)
         self.assertNotIn("NavigationStack", legacy)
+
+    def test_shared_apps_hub_and_other_supported_catalogs(self):
+        self.assertIn('drawerRow("Apps", icon: "square.grid.2x2", selected: false) { present(.apps) }', legacy)
+        apps = legacy.split("        case .apps:", 1)[1].split("        case .connections:", 1)[0]
+        self.assertIn("NavigationView { LAMAppsHubView() }", apps)
+        self.assertIn(".navigationViewStyle(.stack)", apps)
+        self.assertIn(".preferredColorScheme(.light)", apps)
+        self.assertIn("NavigationView { ConnectionsSettingsView() }", legacy)
+        self.assertIn('drawerRow("Skills",', legacy)
+        self.assertIn('drawerRow("Réglages",', legacy)
+        self.assertIn("LegacyAppearance.drawerSelection", legacy)
+
+    def test_native_vision_orbit_selection_and_lightweight_animation(self):
+        self.assertIn("UIPanGestureRecognizer(target: self, action: #selector(orbitDragged(_:)))", legacy)
+        self.assertIn("UIPinchGestureRecognizer(target: self, action: #selector(officePinched(_:)))", legacy)
+        self.assertIn('forKey: "aquarium.swim"', legacy)
+        self.assertIn('forKey: "figure.greeting"', legacy)
+        self.assertIn("view.antialiasingMode = .none", legacy)
+        self.assertIn("view.isPlaying = active", legacy)
+        self.assertIn("compact: true", legacy)
+        self.assertNotIn("WKWebView", legacy)
 
     def test_signed_legacy_model_no_redownload(self):
         self.assertIn('identifier.hasPrefix("iPhone9,")', content)
