@@ -8,13 +8,18 @@ import UIKit
 @available(iOS 15.0, *)
 struct LAMLegacyHomeView: View {
     private enum Tab { case studio, chat, translate }
+    private enum MenuSheet: String, Identifiable {
+        case apps, connections, skills, settings, engine
+        var id: String { rawValue }
+    }
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tab: Tab = .chat
     @State private var visionOpened = false
     @State private var translationOpened = false
     @State private var agent: LiteOfficeAgent = .sarah
-    @State private var showEngineInstaller = false
+    @State private var presentedSheet: MenuSheet?
+    @State private var chatIdentity = UUID()
     @State private var drawerOpen = false
 
     var body: some View {
@@ -32,6 +37,7 @@ struct LAMLegacyHomeView: View {
                     }
                     // Preserve in-memory chat and real live translation state across navigation.
                     LegacyBundledChatView()
+                        .id(chatIdentity)
                         .opacity(tab == .chat ? 1 : 0)
                         .allowsHitTesting(tab == .chat)
                         .accessibilityHidden(tab != .chat)
@@ -59,9 +65,7 @@ struct LAMLegacyHomeView: View {
             }
         }
         .preferredColorScheme(.dark)
-        .sheet(isPresented: $showEngineInstaller) {
-            SarahEngineInstallerView(engine: SarahEnginePackInstaller.shared)
-        }
+        .sheet(item: $presentedSheet, content: menuSheet)
         .onAppear(perform: presentPendingEngineProgress)
         .onReceive(NotificationCenter.default.publisher(for: AppDelegate.engineProgressNotification)) { _ in
             presentPendingEngineProgress()
@@ -93,7 +97,7 @@ struct LAMLegacyHomeView: View {
     private func presentPendingEngineProgress() {
         guard AppDelegate.consumeEngineProgressPresentation() else { return }
         setDrawer(false)
-        showEngineInstaller = true
+        presentedSheet = .engine
     }
 
     private var topBar: some View {
@@ -137,7 +141,15 @@ struct LAMLegacyHomeView: View {
     }
 
     private var drawer: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        ScrollView {
+            drawerContent
+        }
+        .background(LegacyAppearance.drawerBackground.ignoresSafeArea())
+        .accessibilityIdentifier("legacy.drawer")
+    }
+
+    private var drawerContent: some View {
+        VStack(alignment: .leading, spacing: 7) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Local Agent").font(.title2.bold())
@@ -155,22 +167,86 @@ struct LAMLegacyHomeView: View {
             }
             .padding(.bottom, 12)
 
+            drawerRow("Nouveau chat", icon: "square.and.pencil", selected: false) {
+                chatIdentity = UUID()
+                open(.chat)
+            }
+            .accessibilityIdentifier("legacy.menu.new-chat")
+            drawerRow("Apps", icon: "square.grid.2x2", selected: false) { present(.apps) }
+                .accessibilityIdentifier("legacy.menu.apps")
+            drawerRow("Connexions", icon: "at", selected: false) { present(.connections) }
+                .accessibilityIdentifier("legacy.menu.connections")
+            drawerRow("Skills", icon: "sparkles.rectangle.stack", selected: false) { present(.skills) }
+                .accessibilityIdentifier("legacy.menu.skills")
+            Divider().padding(.vertical, 6)
             drawerRow("Chat", icon: "bubble.left.and.bubble.right", selected: tab == .chat) { open(.chat) }
             drawerRow("Vision A", icon: "eye", selected: tab == .studio) { open(.studio) }
             drawerRow("Traduire", icon: "waveform", selected: tab == .translate) { open(.translate) }
                 .accessibilityIdentifier("legacy.menu.translate")
             Divider().padding(.vertical, 6)
-            drawerRow("Sarah Engine", icon: "cpu", selected: false) {
-                setDrawer(false)
-                showEngineInstaller = true
-            }
-            .accessibilityIdentifier("legacy.sarah-engine.open")
-            Spacer()
+            drawerRow("Sarah Engine", icon: "cpu", selected: false) { present(.engine) }
+                .accessibilityIdentifier("legacy.sarah-engine.open")
+            drawerRow("Réglages", icon: "gearshape", selected: false) { present(.settings) }
+                .accessibilityIdentifier("legacy.menu.settings")
         }
         .padding(.horizontal, 16)
-        .padding(.top, 12)
-        .background(LegacyAppearance.drawerBackground.ignoresSafeArea())
-        .accessibilityIdentifier("legacy.drawer")
+        .padding(.vertical, 12)
+    }
+
+    private func present(_ sheet: MenuSheet) {
+        setDrawer(false)
+        presentedSheet = sheet
+    }
+
+    @ViewBuilder
+    private func menuSheet(_ sheet: MenuSheet) -> some View {
+        switch sheet {
+        case .apps:
+            NavigationView { LAMAppsHubView() }
+                .navigationViewStyle(.stack)
+                .preferredColorScheme(.light)
+        case .connections:
+            NavigationView { ConnectionsSettingsView() }
+                .navigationViewStyle(.stack)
+        case .skills:
+            NavigationView {
+                List {
+                    Button {
+                        presentedSheet = nil
+                        open(.translate)
+                    } label: { Label("Translate Live", systemImage: "waveform") }
+                    NavigationLink(destination: LAMAppsHubView().preferredColorScheme(.light)) {
+                        Label("Create App", systemImage: "square.grid.2x2")
+                    }
+                    NavigationLink(destination: SarahEngineInstallerView(engine: SarahEnginePackInstaller.shared)) {
+                        Label("Sarah Engine", systemImage: "cpu")
+                    }
+                }
+                .navigationTitle("Skills")
+            }
+            .navigationViewStyle(.stack)
+        case .settings:
+            NavigationView {
+                List {
+                    Section("Cet iPhone") {
+                        Label(SarahEnginePackInstaller.detectedDeviceName, systemImage: "iphone")
+                        Label("Moteur léger intégré", systemImage: "cpu")
+                    }
+                    Section("Local Agent") {
+                        NavigationLink(destination: SarahEngineInstallerView(engine: SarahEnginePackInstaller.shared)) {
+                            Label("Sarah Engine", systemImage: "cpu")
+                        }
+                        NavigationLink(destination: ConnectionsSettingsView()) {
+                            Label("Connexions", systemImage: "at")
+                        }
+                    }
+                }
+                .navigationTitle("Réglages")
+            }
+            .navigationViewStyle(.stack)
+        case .engine:
+            SarahEngineInstallerView(engine: SarahEnginePackInstaller.shared)
+        }
     }
 
     private func drawerRow(_ title: String, icon: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -391,7 +467,12 @@ private struct LiteOfficeScene: UIViewRepresentable {
         private let scene = SCNScene()
         private let camera = SCNNode()
         private var markers: [LiteOfficeAgent: SCNNode] = [:]
+        private var agentModels: [LiteOfficeAgent: SCNNode] = [:]
         private var visibleSelection: LiteOfficeAgent?
+        private var cameraYaw: Float = 0.48
+        private var cameraHeight: Float = 8.2
+        private var panOrigin: (yaw: Float, height: Float)?
+        private var zoomOrigin = 1.0
         private static let selectableMask = 1 << 8
         var onSelection: ((LiteOfficeAgent) -> Void)?
 
@@ -404,6 +485,8 @@ private struct LiteOfficeScene: UIViewRepresentable {
             let casing = matte(UIColor(red: 0.12, green: 0.16, blue: 0.20, alpha: 1))
             let teal = matte(UIColor(red: 0.54, green: 0.73, blue: 0.78, alpha: 1))
             let face = matte(UIColor(red: 0.95, green: 0.78, blue: 0.64, alpha: 1))
+            let eye = matte(UIColor(red: 0.67, green: 0.91, blue: 0.95, alpha: 1))
+            let aquariumBlue = matte(UIColor(red: 0.19, green: 0.40, blue: 0.49, alpha: 1))
 
             let base = SCNCylinder(radius: 4.12, height: 0.12)
             base.radialSegmentCount = 28
@@ -412,10 +495,18 @@ private struct LiteOfficeScene: UIViewRepresentable {
             floorNode.position.y = -0.07
             root.addChildNode(floorNode)
             addBox((2.7, 1.50, 0.12), at: SCNVector3(0, 0.72, -3.64), material: walls, on: root)
-            addBox((2.30, 0.65, 0.06), at: SCNVector3(0, 1.03, -3.54), material: teal, on: root)
+            // A sculpted aquarium instead of an image panel. Low-cost native geometry.
+            addBox((2.34, 0.74, 0.27), at: SCNVector3(0, 1.01, -3.51), material: casing, on: root)
+            addBox((2.18, 0.55, 0.12), at: SCNVector3(0, 1.03, -3.34), material: aquariumBlue, on: root)
+            addBox((2.18, 0.035, 0.045), at: SCNVector3(0, 1.28, -3.265), material: teal, on: root)
             for x: Float in [-0.67, 0.15, 0.78] {
-                addBox((0.16, 0.085, 0.032), at: SCNVector3(x, x < 0 ? 0.98 : 1.18, -3.49),
-                       material: face, on: root)
+                let fish = addBox((0.14, 0.062, 0.025), at: SCNVector3(x, x < 0 ? 0.98 : 1.18, -3.258),
+                                  material: face, on: root)
+                let tail = addBox((0.053, 0.053, 0.025), at: SCNVector3(-0.085, 0, 0), material: face, on: fish)
+                tail.eulerAngles.z = .pi / 4
+                let move = SCNAction.moveBy(x: x > 0.5 ? -0.27 : 0.25, y: 0.016, z: 0, duration: 2.8)
+                move.timingMode = .easeInEaseOut
+                fish.runAction(.repeatForever(.sequence([move, move.reversed()])), forKey: "aquarium.swim")
             }
             let seat = matte(UIColor(red: 0.80, green: 0.60, blue: 0.70, alpha: 1))
             for index in 0..<5 {
@@ -458,12 +549,21 @@ private struct LiteOfficeScene: UIViewRepresentable {
                 addBox((0.38, 0.23, 0.02), at: SCNVector3(0.12, 0.86, 0.18), material: teal, on: desk)
 
                 let seatZ: Float = agent == .sarah ? -1.24 : -0.44
-                let body = addBox((0.36, 0.47, 0.28), at: SCNVector3(0, 0.58, seatZ), material: accent, on: desk)
+                let figure = SCNNode()
+                figure.name = agent.rawValue
+                figure.position.z = seatZ
+                desk.addChildNode(figure)
+                agentModels[agent] = figure
+                let body = addBox((0.36, 0.36, 0.28), at: SCNVector3(0, 0.62, 0), material: accent, on: figure)
                 body.categoryBitMask |= Self.selectableMask
-                let avatar = addBox((0.36, 0.30, 0.31), at: SCNVector3(0, 0.97, seatZ),
-                                    material: accent, on: desk)
+                let avatar = addBox((0.36, 0.30, 0.31), at: SCNVector3(0, 0.97, 0), material: accent, on: figure)
                 avatar.categoryBitMask |= Self.selectableMask
-                addBox((0.26, 0.13, 0.026), at: SCNVector3(0, 0.97, seatZ + 0.17), material: casing, on: desk)
+                addBox((0.26, 0.13, 0.026), at: SCNVector3(0, 0.97, 0.17), material: casing, on: figure)
+                for side: Float in [-1, 1] {
+                    addBox((0.055, 0.044, 0.025), at: SCNVector3(side * 0.071, 0.975, 0.19), material: eye, on: figure)
+                    addBox((0.083, 0.23, 0.09), at: SCNVector3(side * 0.22, 0.61, 0.016), material: accent, on: figure)
+                    addBox((0.087, 0.10, 0.18), at: SCNVector3(side * 0.10, 0.36, 0.085), material: casing, on: figure)
+                }
 
                 let marker = addBox((1.72, 0.035, 1.24), at: SCNVector3(0, 0.025, -0.02), material: accent, on: desk)
                 marker.isHidden = true
@@ -491,20 +591,61 @@ private struct LiteOfficeScene: UIViewRepresentable {
             optics.wantsHDR = false
             optics.zFar = 45
             camera.camera = optics
-            camera.position = SCNVector3(5, 8.2, 9.5)
             root.addChildNode(camera)
-            camera.look(at: SCNVector3(0, 0.35, 0))
+            updateCamera()
             view.scene = scene
             view.pointOfView = camera
             view.setNeedsLayout()
-            view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(deskTapped(_:))))
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(orbitDragged(_:)))
+            pan.maximumNumberOfTouches = 1
+            let pinch = UIPinchGestureRecognizer(target: self, action: #selector(officePinched(_:)))
+            let tap = UITapGestureRecognizer(target: self, action: #selector(deskTapped(_:)))
+            tap.require(toFail: pan)
+            view.addGestureRecognizer(pan)
+            view.addGestureRecognizer(pinch)
+            view.addGestureRecognizer(tap)
         }
 
         func highlight(_ agent: LiteOfficeAgent) {
             guard visibleSelection != agent else { return }
             if let visibleSelection = visibleSelection { markers[visibleSelection]?.isHidden = true }
             markers[agent]?.isHidden = false
+            if visibleSelection != nil, let figure = agentModels[agent] {
+                figure.removeAction(forKey: "figure.greeting")
+                figure.position.y = 0
+                let rise = SCNAction.moveBy(x: 0, y: 0.12, z: 0, duration: 0.16)
+                rise.timingMode = .easeInEaseOut
+                figure.runAction(.sequence([rise, rise.reversed()]), forKey: "figure.greeting")
+            }
             visibleSelection = agent
+        }
+
+        private func updateCamera() {
+            camera.position = SCNVector3(sin(cameraYaw) * 10.7, cameraHeight, cos(cameraYaw) * 10.7)
+            camera.look(at: SCNVector3(0, 0.35, 0))
+        }
+
+        @objc private func orbitDragged(_ gesture: UIPanGestureRecognizer) {
+            switch gesture.state {
+            case .began:
+                panOrigin = (cameraYaw, cameraHeight)
+            case .changed:
+                guard let start = panOrigin else { return }
+                let delta = gesture.translation(in: gesture.view)
+                cameraYaw = start.yaw - Float(delta.x) * 0.009
+                cameraHeight = min(11.8, max(5.2, start.height + Float(delta.y) * 0.025))
+                updateCamera()
+            default:
+                panOrigin = nil
+            }
+        }
+
+        @objc private func officePinched(_ gesture: UIPinchGestureRecognizer) {
+            guard let viewport = view as? LiteOfficeViewport else { return }
+            if gesture.state == .began { zoomOrigin = viewport.zoomFactor }
+            if gesture.state == .changed {
+                viewport.zoomFactor = min(1.0, max(0.65, zoomOrigin / Double(max(0.01, gesture.scale))))
+            }
         }
 
         @objc private func deskTapped(_ gesture: UITapGestureRecognizer) {
@@ -540,11 +681,13 @@ private struct LiteOfficeScene: UIViewRepresentable {
 }
 
 private final class LiteOfficeViewport: SCNView {
+    var zoomFactor = 1.0 { didSet { setNeedsLayout() } }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.width > 0, bounds.height > 0, let camera = pointOfView?.camera else { return }
         let aspect = Double(bounds.width / bounds.height)
-        let scale = max(7.55, aspect * 5.7)
+        let scale = max(7.55, aspect * 5.7) * zoomFactor
         if abs(camera.orthographicScale - scale) > 0.01 { camera.orthographicScale = scale }
     }
 }
