@@ -271,13 +271,21 @@ public final class TranslationEngine {
         guard quality == .best else { return nil }
 
         // 5. Lexique de phrases embarqué
-        let phrase = OfflineTranslationAssetLoader.shared.translateOffline(text: clean, from: source, to: target)
-        if phrase.lowercased() != clean.lowercased() {
+        if let phrase = OfflineTranslationAssetLoader.shared.exactPhrase(clean, from: source, to: target),
+           phrase.caseInsensitiveCompare(clean) != .orderedSame {
             return record(TranslationResult(text: phrase, engine: .phrasebook))
         }
 
         lastEngineUsed = .none
         return nil
+    }
+
+    static let offlinePairFinished = Notification.Name("SarahTranslationOfflinePairFinished")
+
+    enum LivePackState { case unavailable, downloading, ready }
+
+    func livePackState(from source: String, to target: String) -> LivePackState {
+        GoogleOfflineTranslator.shared.livePackState(from: source, to: target)
     }
 
     // MARK: - Packs hors ligne
@@ -486,6 +494,16 @@ private final class GoogleOfflineTranslator {
         return true
     }
 
+    func livePackState(from source: String, to target: String) -> TranslationEngine.LivePackState {
+        let key = "\(source)|\(target)"
+        lock.lock()
+        let ready = readyPairs.contains(key)
+        let downloading = downloadingPairs.contains(key)
+        lock.unlock()
+        if ready || packsAreDownloaded(from: source, to: target) { return .ready }
+        return downloading ? .downloading : .unavailable
+    }
+
     func prepare(languages: [String]) {
         let codes = Array(Set(languages)).filter { Self.mlLanguage($0) != nil }
         for source in codes {
@@ -518,6 +536,8 @@ private final class GoogleOfflineTranslator {
             self.downloadingPairs.remove(key)
             if error == nil { self.readyPairs.insert(key) }
             self.lock.unlock()
+            NotificationCenter.default.post(name: TranslationEngine.offlinePairFinished, object: nil,
+                                            userInfo: ["pair": key, "ready": error == nil])
             if let error = error {
                 print("⚠️ [Traduction] Pack Google \(source) → \(target) non téléchargé : \(error.localizedDescription)")
             } else {
@@ -553,6 +573,7 @@ private final class GoogleOfflineTranslator {
         }
     }
     #else
+    func livePackState(from source: String, to target: String) -> TranslationEngine.LivePackState { .unavailable }
     func prepare(languages: [String]) {}
 
     @available(iOS 13.0, *)

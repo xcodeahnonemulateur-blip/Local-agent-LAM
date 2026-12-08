@@ -14,6 +14,7 @@ public final class LiveTranslationSession: ObservableObject {
     public static let shared = LiveTranslationSession()
 
     @Published public private(set) var isActive = false
+    @Published private(set) var recognitionNotice: String?
     @Published public private(set) var languagePair = LiveLanguagePair()
     @Published private(set) var englishAccent = LiveEnglishAccent.saved
     @Published var prioritizesContinuousWatchListening =
@@ -68,6 +69,9 @@ public final class LiveTranslationSession: ObservableObject {
         }
         pipeline.onAudioEnergyLevel = { [weak self] level in
             self?.micEnergy = level
+        }
+        pipeline.onRecognitionNotice = { [weak self] notice in
+            self?.recognitionNotice = notice
         }
         observeScreenAndAudioEvents()
     }
@@ -131,7 +135,8 @@ public final class LiveTranslationSession: ObservableObject {
     /// Affiche la dernière phrase traduite sur l'écran verrouillé (une seule notification, mise à jour).
     private func showOnLockScreen(_ item: LiveTranscriptItem) {
         let translated = item.translatedText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard isInBackground, item.isSpeech, item.isFinal, !translated.isEmpty, translated != "…" else { return }
+        guard isInBackground, item.isSpeech, item.isFinal, !translated.isEmpty,
+              translated != "…", !translated.hasPrefix("Traduction indisponible") else { return }
         let content = UNMutableNotificationContent()
         content.title = "\(languagePair.sourceFlag) → \(languagePair.targetFlag)  Traduction en direct"
         content.body = translated
@@ -402,7 +407,9 @@ public final class LiveTranslationSession: ObservableObject {
             if item.isSpeech {
                 // Les segments partiels sont envoyés aussi : la montre montre la parole
                 // reconnue puis la traduction dès qu'elle est disponible.
-                let french = item.translatedText == "…" ? "" : item.translatedText
+                let notTranslated = item.translatedText == "…" || item.translatedText.hasPrefix("Téléchargement des langues")
+                    || item.translatedText.hasPrefix("Traduction indisponible")
+                let french = notTranslated ? "" : item.translatedText
                 SarahWatchBridge.shared.sendTranscript(hebrew: item.originalText, french: french)
             } else {
                 SarahWatchBridge.shared.sendStatus(item.originalText)

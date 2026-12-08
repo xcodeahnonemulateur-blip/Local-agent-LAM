@@ -8,16 +8,11 @@ struct SarahPackLiveActivityWidget: Widget {
 
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: SarahPackActivityAttributes.self) { context in
-            HStack(spacing: 13) {
-                PackMark(percent: context.state.percent, side: 49)
-                PackProgress(state: context.state)
-            }
-            .padding(.horizontal, 15)
-            .padding(.vertical, 11)
-            .accessibilityElement(children: .combine)
-            .activityBackgroundTint(Color(red: 0.13, green: 0.11, blue: 0.22))
-            .activitySystemActionForegroundColor(.white)
-            .widgetURL(detailsURL)
+            LockScreenPackCard(state: context.state)
+                .accessibilityElement(children: .combine)
+                .activityBackgroundTint(Color(red: 0.13, green: 0.17, blue: 0.25))
+                .activitySystemActionForegroundColor(.white)
+                .widgetURL(detailsURL)
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
@@ -39,6 +34,47 @@ struct SarahPackLiveActivityWidget: Widget {
             }
             .widgetURL(detailsURL)
         }
+    }
+}
+
+/// A system Live Activity, separate from iOS's own allow/deny prompt.
+private struct LockScreenPackCard: View {
+    let state: SarahPackActivityAttributes.ContentState
+    private var percent: Int { max(0, min(100, state.percent)) }
+    private let blush = Color(red: 0.94, green: 0.73, blue: 0.86)
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                PackMark(percent: percent, side: 46)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Local Agent").font(.headline)
+                    Text("Sarah Engine").font(.caption).foregroundStyle(Color.white.opacity(0.78))
+                }
+                Spacer(minLength: 8)
+                if percent == 100 {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(blush).accessibilityHidden(true)
+                }
+            }
+            .padding(.horizontal, 15).padding(.vertical, 11)
+            .background(LinearGradient(colors: [Color(red: 0.12, green: 0.26, blue: 0.42), .clear],
+                                       startPoint: .top, endPoint: .bottom))
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 8) {
+                    Text(state.phase).lineLimit(1)
+                    Spacer(minLength: 4)
+                    Text("\(percent) %").monospacedDigit().fontWeight(.semibold)
+                }.font(.subheadline)
+                ProgressView(value: Double(percent), total: 100)
+                    .tint(blush)
+                    .accessibilityLabel("Progression du pack Sarah Engine")
+                    .accessibilityValue("\(percent) pour cent")
+            }
+            .padding(.horizontal, 15).padding(.vertical, 10)
+            .background(Color(red: 0.27, green: 0.28, blue: 0.34))
+        }
+        .foregroundStyle(.white)
     }
 }
 

@@ -319,6 +319,7 @@ private enum LegacyAppearance {
 /// Reuses the real capture and translation session; opening the tab never opens the mic.
 private struct LegacyTranslateLiveView: View {
     @ObservedObject private var session = LiveTranslationSession.shared
+    @State private var readsTranslation = false
     private var pair: LiveLanguagePair { session.languagePair }
     private var phrases: [LiveTranscriptItem] {
         Array(session.items.lazy.filter {
@@ -343,7 +344,7 @@ private struct LegacyTranslateLiveView: View {
                     .accessibilityLabel("Inverser les langues")
             }
             .padding(.horizontal)
-            if let error = session.lastError {
+            if let error = session.lastError ?? session.recognitionNotice {
                 Text(error).font(.footnote).foregroundColor(.secondary)
                     .padding(.horizontal)
             }
@@ -369,14 +370,27 @@ private struct LegacyTranslateLiveView: View {
             .listStyle(.plain)
             Button {
                 if session.isActive { session.stop() }
-                else { session.startPhone(voiceEnabled: false) }
+                else { session.startPhone(voiceEnabled: readsTranslation) }
             } label: {
                 Label(session.isActive ? "Stop" : "Démarrer sur l’iPhone",
                       systemImage: session.isActive ? "stop.fill" : "mic.fill")
                     .frame(maxWidth: .infinity, minHeight: 32)
             }
             .buttonStyle(.borderedProminent)
-            .padding([.horizontal, .bottom])
+            .padding(.horizontal)
+            Button {
+                if session.isActive {
+                    session.toggleVoice()
+                    readsTranslation = session.languagePair.isVoiceEnabled
+                } else {
+                    readsTranslation.toggle()
+                }
+            } label: {
+                Label(readsTranslation ? "Lecture vocale activée" : "Lecture vocale désactivée",
+                      systemImage: readsTranslation ? "speaker.wave.2" : "speaker.slash")
+                    .font(.footnote.weight(.semibold))
+            }
+            .padding(.bottom, 8)
         }
         .padding(.top, 8)
     }

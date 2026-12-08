@@ -57,7 +57,6 @@ public struct LiveTranslationView: View {
         .preferredColorScheme(.dark)
         .onAppear {
             SarahTranslationOrientation.setLive(true)
-            if !session.isActive { session.start() }
         }
         .onDisappear {
             if session.microphoneSource != .watch { session.stop() }
@@ -91,8 +90,9 @@ public struct LiveTranslationView: View {
             Text("Sarahia").font(.headline).lineLimit(1)
             Spacer(minLength: 4)
             HStack(spacing: 5) {
-                Circle().fill(.red).frame(width: 8, height: 8)
-                Text("LIVE").font(.system(size: 14, weight: .bold))
+                Circle().fill(session.isActive && session.recognitionNotice == nil ? .red : .gray).frame(width: 8, height: 8)
+                Text(session.isActive ? (session.microphoneSource == .watch ? "WATCH" : "IPHONE") : "PRÊT")
+                    .font(.system(size: 14, weight: .bold))
             }
             .padding(.horizontal, 10).padding(.vertical, 5)
             .background(Capsule().fill(Color.red.opacity(0.13)))
@@ -147,7 +147,10 @@ public struct LiveTranslationView: View {
             // L'espace est conservé pour garder la mise en page validée.
             Color.clear.frame(width: 38, height: 38)
             Spacer()
-            Button { session.toggleMute() } label: {
+            Button {
+                if session.isActive { session.toggleMute() }
+                else { session.startPhone(voiceEnabled: pair.isVoiceEnabled) }
+            } label: {
                 Image(systemName: session.isMuted ? "mic.slash.fill" : "mic.fill")
                     .font(.system(size: 24))
                     .frame(width: 50, height: 50)
@@ -157,6 +160,7 @@ public struct LiveTranslationView: View {
                                        startPoint: .leading, endPoint: .trailing), lineWidth: 3))
                     .shadow(color: .blue.opacity(0.7), radius: 8)
             }
+            .accessibilityLabel(!session.isActive ? "Démarrer sur l’iPhone" : (session.isMuted ? "Réactiver le micro" : "Couper le micro"))
             Spacer()
             Button { session.toggleVoice() } label: {
                 Image(systemName: session.languagePair.isVoiceEnabled
@@ -168,7 +172,7 @@ public struct LiveTranslationView: View {
         .foregroundStyle(.white)
         .padding(.horizontal, 10)
         .overlay(alignment: .top) {
-            if let error = session.lastError {
+            if let error = session.lastError ?? session.recognitionNotice {
                 Text(error).font(.system(size: 10))
                     .foregroundStyle(.orange)
                     .lineLimit(2).offset(y: -22)

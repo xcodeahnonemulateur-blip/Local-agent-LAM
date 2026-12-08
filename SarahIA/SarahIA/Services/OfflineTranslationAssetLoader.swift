@@ -60,6 +60,23 @@ public final class OfflineTranslationAssetLoader {
         isLoaded = true
     }
     
+    /// Exact entry only: never present a mixture of source words and dictionary
+    /// guesses as a translated sentence in a conversation.
+    func exactPhrase(_ text: String, from source: String, to target: String) -> String? {
+        let cleaned = text.lowercased()
+            .trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        switch (source, target) {
+        case ("fr", "en"): return frToEnDict[cleaned]
+        case ("en", "fr"): return enToFrDict[cleaned]
+        case ("fr", "he"): return frToHeDict[cleaned]
+        case ("he", "fr"): return heToFrDict[cleaned]
+        case ("en", "he"): return enToHeDict[cleaned]
+        case ("he", "en"): return heToEnDict[cleaned]
+        default: return nil
+        }
+    }
+
     /// Traduction instantanée hors-ligne sans latence
     public func translateOffline(text: String, from sourceLang: String, to targetLang: String) -> String {
         let clean = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))

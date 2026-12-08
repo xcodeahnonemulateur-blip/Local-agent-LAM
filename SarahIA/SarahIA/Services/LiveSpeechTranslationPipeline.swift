@@ -27,6 +27,7 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
     // Callbacks pour l'interface (toujours appelés sur le thread principal)
     public var onTranscriptItemUpdated: ((LiveTranscriptItem) -> Void)?
     public var onAudioEnergyLevel: ((Float) -> Void)?
+    var onRecognitionNotice: ((String?) -> Void)?
 
     /// Moteur de reconnaissance actuellement utilisé (affichable dans l'interface).
     public enum RecognitionMode: String {
@@ -117,10 +118,24 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
     private var whisperPartialTimer: Timer?
     private var whisperPartialRequestID: UUID?
     private var hasShownUnavailableNotice = false
+    private struct WaitingPhrase {
+        let text: String
+        let segmentId: String
+        let pair: LiveLanguagePair
+    }
+    private var waitingForLanguagePack: [WaitingPhrase] = []
+    private var packObserver: NSObjectProtocol?
+
 
     private override init() {
         super.init()
         speechSynthesizer.delegate = self
+        packObserver = NotificationCenter.default.addObserver(
+            forName: TranslationEngine.offlinePairFinished, object: nil, queue: .main
+        ) { [weak self] notification in
+            guard let key = notification.userInfo?["pair"] as? String else { return }
+            self?.retryWaitingPhrases(for: key)
+        }
     }
 
     // MARK: - Démarrage / Arrêt
@@ -152,10 +167,15 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
             }
             self.localSpeechRecognizer?.delegate = self
 
+            // The on-device model can listen immediately, including while Apple’s
+            // optional Speech permission is not determined. No cloud speech is required.
+            self.startRecognitionSession()
+            guard !self.isRecognitionReady else { return }
             self.requestSpeechAuthorizationIfNeeded { [weak self] authorized in
                 guard let self = self,
                       self.isPipelineRunning,
-                      self.pipelineEpoch == recognitionEpoch else { return }
+                      self.pipelineEpoch == recognitionEpoch,
+                      !self.isRecognitionReady else { return }
                 if !authorized {
                     print("⚠️ [Traduction] Reconnaissance Apple non autorisée : Whisper uniquement")
                 }
@@ -168,6 +188,7 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         runOnMain { [weak self] in
             guard let self = self else { return }
             let needsRestart = newPair.sourceLanguage != self.currentLanguagePair.sourceLanguage
+                || newPair.targetLanguage != self.currentLanguagePair.targetLanguage
             self.currentLanguagePair = newPair
             if needsRestart && self.isPipelineRunning {
                 self.startPipeline(with: newPair)
@@ -194,6 +215,8 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         silenceTimer?.invalidate()
         silenceTimer = nil
         pendingPartialText = nil
+        waitingForLanguagePack.removeAll()
+        onRecognitionNotice?(nil)
         isPartialTranslationInFlight = false
         lastPartialTranslationDate = .distantPast
 
@@ -273,11 +296,12 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
     private func chooseRecognitionMode() -> RecognitionMode {
         if LiveWhisperTranscriber.isAvailable && LiveWhisperTranscriber.hasEligibleEnhancedModel { return .whisper }
         if LiveWhisperTranscriber.isAvailable &&
-           ProcessInfo.processInfo.systemUptime < preferWhisperUntil { return .whisper }
+           (currentLanguagePair.sourceLanguage == "he" ||
+            ProcessInfo.processInfo.systemUptime < preferWhisperUntil) { return .whisper }
         let appleAuthorized = SFSpeechRecognizer.authorizationStatus() == .authorized
         let appleWorks: Bool = {
             guard appleAuthorized, let recognizer = localSpeechRecognizer, recognizer.isAvailable else { return false }
-            return NetworkMonitor.shared.isOnline || recognizer.supportsOnDeviceRecognition
+            return recognizer.supportsOnDeviceRecognition
         }()
         if appleWorks { return .apple }
         if LiveWhisperTranscriber.isAvailable { return .whisper }
@@ -302,14 +326,17 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
 
         switch mode {
         case .apple:
+            onRecognitionNotice?(nil)
             startAppleSession()
         case .whisper:
+            onRecognitionNotice?(nil)
             startWhisperSession()
         case .unavailable:
             showUnavailableNoticeOnce()
             let epoch = pipelineEpoch
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-                guard let self = self, self.isPipelineRunning, self.pipelineEpoch == epoch else { return }
+                guard let self = self, self.isPipelineRunning, self.pipelineEpoch == epoch,
+                      !self.isRecognitionReady else { return }
                 self.startRecognitionSession()
             }
         }
@@ -339,7 +366,8 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
     private func showUnavailableNoticeOnce() {
         guard !hasShownUnavailableNotice else { return }
         hasShownUnavailableNotice = true
-        let message = "Reconnaissance vocale momentanément indisponible, nouvel essai…"
+        let message = "Reconnaissance vocale indisponible pour cette langue."
+        onRecognitionNotice?(message)
         publishItem(
             id: "sarah-notice-\(UUID().uuidString)",
             isSpeech: false,
@@ -691,50 +719,77 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
     // MARK: - Phrase terminée : traduction finale + voix
 
     private func translateAndSpeak(text: String, segmentId: String, pair: LiveLanguagePair, partial: PartialTranslation?, willSpeak: Bool) {
-        // Whisper's final source can be longer than its last partial. Only a
-        // translation of this exact final source is eligible for display or speech.
         let matchingPartial = partial.flatMap { $0.matches(text) ? $0 : nil }
-        // Le texte reconnu s'affiche figé tout de suite, la traduction finale suit
-        publishItem(
-            id: segmentId,
-            isSpeech: true,
-            original: text,
-            originalLanguage: pair.sourceLanguage,
-            translated: matchingPartial?.translatedText ?? "…",
-            targetLanguage: pair.targetLanguage,
-            isFinal: false,
-            attribution: matchingPartial?.attribution
-        )
+        publishItem(id: segmentId, isSpeech: true, original: text,
+                    originalLanguage: pair.sourceLanguage, translated: matchingPartial?.translatedText ?? "…",
+                    targetLanguage: pair.targetLanguage, isFinal: false, attribution: matchingPartial?.attribution)
+        completePhrase(WaitingPhrase(text: text, segmentId: segmentId, pair: pair),
+                       matchingPartial: matchingPartial, willSpeak: willSpeak, mayWaitForPack: true)
+    }
 
+    private func completePhrase(_ phrase: WaitingPhrase, matchingPartial: PartialTranslation? = nil,
+                                willSpeak: Bool, mayWaitForPack: Bool) {
         let epoch = pipelineEpoch
+        let pair = phrase.pair
         Task { [weak self] in
             let result = await TranslationEngine.shared.translateDetailed(
-                text: text,
-                sourceLang: pair.sourceLanguage,
-                targetLang: Self.targetEnum(pair.targetLanguage),
-                quality: .best
+                text: phrase.text, sourceLang: pair.sourceLanguage,
+                targetLang: Self.targetEnum(pair.targetLanguage), quality: .best,
+                allowModelDownload: mayWaitForPack
             )
             await MainActor.run {
-                guard let self = self, self.isPipelineRunning, epoch == self.pipelineEpoch else { return }
-                // Ne pas présenter l'hébreu inchangé comme une traduction française.
-                let finalText = result?.text ?? matchingPartial?.translatedText
-                    ?? "Traduction indisponible : préparez les langues hors ligne."
-                let attribution = result != nil ? result?.engine.attribution : matchingPartial?.attribution
-                self.publishItem(
-                    id: segmentId,
-                    isSpeech: true,
-                    original: text,
-                    originalLanguage: pair.sourceLanguage,
-                    translated: finalText,
-                    targetLanguage: pair.targetLanguage,
-                    isFinal: true,
-                    attribution: attribution
-                )
-                if willSpeak && (result != nil || matchingPartial != nil) {
-                    self.speak(finalText, language: pair.targetLanguage)
+                guard let self, self.isPipelineRunning, epoch == self.pipelineEpoch else { return }
+                let actual = result.flatMap { $0.engine == .none ? nil : $0 }
+                if actual == nil && matchingPartial == nil && mayWaitForPack {
+                    switch TranslationEngine.shared.livePackState(from: pair.sourceLanguage, to: pair.targetLanguage) {
+                    case .downloading:
+                        if self.waitingForLanguagePack.count >= 16 {
+                            let old = self.waitingForLanguagePack.removeFirst()
+                            self.finishWithoutTranslation(old)
+                        }
+                        self.waitingForLanguagePack.append(phrase)
+                        self.publishItem(id: phrase.segmentId, isSpeech: true, original: phrase.text,
+                                         originalLanguage: pair.sourceLanguage,
+                                         translated: "Téléchargement des langues…",
+                                         targetLanguage: pair.targetLanguage, isFinal: false)
+                        return
+                    case .ready:
+                        // Download completion can race the first result.
+                        self.completePhrase(phrase, willSpeak: willSpeak, mayWaitForPack: false)
+                        return
+                    case .unavailable: break
+                    }
                 }
+                guard let translated = actual?.text ?? matchingPartial?.translatedText else {
+                    self.finishWithoutTranslation(phrase)
+                    return
+                }
+                self.publishItem(id: phrase.segmentId, isSpeech: true, original: phrase.text,
+                                 originalLanguage: pair.sourceLanguage, translated: translated,
+                                 targetLanguage: pair.targetLanguage, isFinal: true,
+                                 attribution: actual?.engine.attribution ?? matchingPartial?.attribution)
+                if willSpeak { self.speak(translated, language: pair.targetLanguage) }
             }
         }
+    }
+
+    private func retryWaitingPhrases(for key: String) {
+        guard isPipelineRunning else { return }
+        let matches: (WaitingPhrase) -> Bool = { "\($0.pair.sourceLanguage)|\($0.pair.targetLanguage)" == key }
+        let ready = waitingForLanguagePack.filter(matches)
+        waitingForLanguagePack.removeAll(where: matches)
+        for phrase in ready {
+            // Recover subtitles only; don't read old phrases over the current speaker.
+            completePhrase(phrase, willSpeak: false, mayWaitForPack: false)
+        }
+    }
+
+    private func finishWithoutTranslation(_ phrase: WaitingPhrase) {
+        // Keep the source visible; an error or token subset isn't a translation.
+        publishItem(id: phrase.segmentId, isSpeech: true, original: phrase.text,
+                    originalLanguage: phrase.pair.sourceLanguage,
+                    translated: "Traduction indisponible · vérifie les langues hors ligne.",
+                    targetLanguage: phrase.pair.targetLanguage, isFinal: true)
     }
 
     // MARK: - Synthèse vocale
