@@ -13,6 +13,7 @@ struct LAMLegacyHomeView: View {
     @State private var chatOpened = false
     @State private var translationOpened = false
     @State private var agent: LiteOfficeAgent = .sarah
+    @State private var showEngineInstaller = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -47,6 +48,9 @@ struct LAMLegacyHomeView: View {
             .background(Color(UIColor.systemBackground))
         }
         .background(Color(UIColor.systemBackground).ignoresSafeArea())
+        .sheet(isPresented: $showEngineInstaller) {
+            SarahEngineInstallerView(engine: SarahEnginePackInstaller.shared)
+        }
         .onReceive(NotificationCenter.default.publisher(for: .sarahPresentLiveTranslation)) { _ in
             let current = LiveTranslationSession.shared
             guard current.isActive, current.microphoneSource == .watch else { return }
@@ -57,9 +61,22 @@ struct LAMLegacyHomeView: View {
 
     private var studio: some View {
         VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Studio").font(.title2.bold())
-                Text(SarahEnginePackInstaller.detectedDeviceName + " · mode léger").font(.subheadline).foregroundColor(.secondary)
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Studio").font(.title2.bold())
+                    Text(SarahEnginePackInstaller.detectedDeviceName + " · mode léger")
+                        .font(.subheadline).foregroundColor(.secondary)
+                }
+                Spacer(minLength: 4)
+                Button {
+                    showEngineInstaller = true
+                } label: {
+                    Label("Sarah Engine", systemImage: "cpu")
+                        .font(.footnote.weight(.semibold))
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("legacy.sarah-engine.open")
             }
             .padding(.horizontal, 14)
             .padding(.top, 8)
