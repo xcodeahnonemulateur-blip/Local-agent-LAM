@@ -55,7 +55,7 @@ class LegacyBootstrap(unittest.TestCase):
         self.assertIn("for index in 0..<5", legacy)
         self.assertIn("SCNCylinder(radius: 0.88", legacy)
         self.assertIn(".antialiasingMode = .none", legacy)
-        self.assertIn("tab == .studio && scenePhase == .active", legacy)
+        self.assertIn("tab == .studio && !drawerOpen && scenePhase == .active", legacy)
 
     def test_lite_translation_uses_the_real_session_without_automatic_mic(self):
         view = legacy.split("private struct LegacyTranslateLiveView", 1)[1].split("private enum LiteOfficeAgent", 1)[0]
