@@ -79,8 +79,16 @@ class BackgroundModelDownload(unittest.TestCase):
         self.assertIn("await activity.end(content", engine)
         self.assertIn("pushType: nil", engine)
         self.assertIn("SarahPackProgressMark(percent: percent, side: 88)", engine)
-        self.assertIn(".animation(reduceMotion ? nil", mark)
+        self.assertIn("accessibilityReduceMotion", mark)
         self.assertIn("AppDelegate.consumeEngineProgressPresentation()", source)
+
+    def test_center_dial_then_verified_full_icon(self):
+        for part in ("SarahPackDial(", ".degrees(-90 + 360 * Double(fraction))",
+                     "guard fraction > 0 else", "if fraction >= 1",
+                     "Path(ellipseIn:", "clockwise: false", "Task.isCancelled",
+                     "Task.sleep(nanoseconds: 110_000_000)", "? 0.73 : 0.29"):
+            self.assertIn(part, mark)
+        self.assertNotIn("mask(alignment: .bottom)", mark)
 
     def test_completes_ios_callback_after_staging_not_after_hashing(self):
         completion = engine.split("private func finishBackgroundEventsIfPossible()", 1)[1].split("func urlSessionDidFinishEvents", 1)[0]
