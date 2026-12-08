@@ -12,7 +12,9 @@ jobs:
   handoff:
     if: github.run_attempt == 1
     runs-on: ubuntu-latest
-    timeout-minutes: 105
+    timeout-minutes: 5
+    outputs:
+      build_id: ${{ steps.start.outputs.build_id }}
     steps:
       - name: Demander une seule compilation Codemagic
         id: start
@@ -36,17 +38,22 @@ jobs:
           done
           PAYLOAD=$(mktemp); RESPONSE=$(mktemp)
           trap 'rm -f "$PAYLOAD" "$RESPONSE"' EXIT
-          jq -n --arg app "$APP" --arg branch "$GITHUB_REF_NAME" '{appId: $app, workflowId: "ios-testflight-1229", branch: $branch, environment: {variables: {APPLE_TEAM_ID:env.APPLE_TEAM_ID, APPLE_DISTRIBUTION_CERTIFICATE_P12_BASE64:env.APPLE_DISTRIBUTION_CERTIFICATE_P12_BASE64, APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD:env.APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD, APPLE_PROVISIONING_PROFILE_BASE64:env.APPLE_PROVISIONING_PROFILE_BASE64, APPLE_WATCH_PROVISIONING_PROFILE_BASE64:env.APPLE_WATCH_PROVISIONING_PROFILE_BASE64, APP_STORE_CONNECT_KEY_ID:env.APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID:env.APP_STORE_CONNECT_ISSUER_ID, APP_STORE_CONNECT_PRIVATE_KEY:env.APP_STORE_CONNECT_PRIVATE_KEY}}}' > "$PAYLOAD"
+          jq -n --arg app "$APP" --arg branch "$GITHUB_REF_NAME" --arg commit "$GITHUB_SHA" '{appId: $app, workflowId: "ios-testflight-1229", branch: $branch, environment: {variables: {LAM_EXPECTED_COMMIT:$commit, APPLE_TEAM_ID:env.APPLE_TEAM_ID, APPLE_DISTRIBUTION_CERTIFICATE_P12_BASE64:env.APPLE_DISTRIBUTION_CERTIFICATE_P12_BASE64, APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD:env.APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD, APPLE_PROVISIONING_PROFILE_BASE64:env.APPLE_PROVISIONING_PROFILE_BASE64, APPLE_WATCH_PROVISIONING_PROFILE_BASE64:env.APPLE_WATCH_PROVISIONING_PROFILE_BASE64, APP_STORE_CONNECT_KEY_ID:env.APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID:env.APP_STORE_CONNECT_ISSUER_ID, APP_STORE_CONNECT_PRIVATE_KEY:env.APP_STORE_CONNECT_PRIVATE_KEY}}}' > "$PAYLOAD"
           CODE=$(curl -sS --max-time 45 -o "$RESPONSE" -w '%{http_code}' -X POST https://api.codemagic.io/builds -H 'Content-Type: application/json' -H "x-auth-token: $CM_TOKEN" --data-binary "@$PAYLOAD")
           if [[ ! "$CODE" =~ ^2[0-9][0-9]$ ]]; then echo "::error::Codemagic a refusé la demande (HTTP $CODE). Aucune relance automatique."; exit 1; fi
           BUILD_ID=$(jq -er '.buildId // .build_id // .id' "$RESPONSE")
           [[ "$BUILD_ID" =~ ^[A-Za-z0-9_-]+$ ]]
           echo "build_id=$BUILD_ID" >> "$GITHUB_OUTPUT"
           echo "Codemagic build: https://codemagic.io/app/$APP/build/$BUILD_ID" | tee -a "$GITHUB_STEP_SUMMARY"
+  monitor:
+    needs: handoff
+    runs-on: ubuntu-latest
+    timeout-minutes: 105
+    steps:
       - name: Observer Codemagic sans compiler sur GitHub
         env:
           CM_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
-          CM_BUILD_ID: ${{ steps.start.outputs.build_id }}
+          CM_BUILD_ID: ${{ needs.handoff.outputs.build_id }}
         run: |
           set -euo pipefail
           umask 077
@@ -60,11 +67,11 @@ jobs:
               CODE=$(curl -sS --max-time 15 -o "$RESP" -w '%{http_code}' "$URL" -H "x-auth-token: $CM_TOKEN") || CODE=000
             fi
             if [[ "$CODE" =~ ^2[0-9][0-9]$ ]]; then
-              STATUS=$(jq -r '(.build.status // .status // "unknown") | ascii_downcase' "$RESP")
+              STATUS=$(jq -r '(.build.status // .data.status // .status // "unknown") | ascii_downcase' "$RESP")
               case "$STATUS" in
                 finished|success|succeeded) echo 'Codemagic : build et envoi TestFlight terminés.'; exit 0 ;;
-                failed|canceled|cancelled|aborted|timed_out|timeout) echo "::error::Codemagic a terminé avec le statut $STATUS."; exit 1 ;;
-                queued|fetching|preparing|building|testing|publishing|running|pending|created) echo "Codemagic : $STATUS" ;;
+                failed|canceled|cancelled|aborted|timed_out|timeout|skipped) echo "::error::Codemagic a terminé avec le statut $STATUS."; exit 1 ;;
+                initializing|waiting|queued|fetching|preparing|building|testing|publishing|finishing|running|pending|created) echo "Codemagic : $STATUS" ;;
                 *) echo 'Codemagic : statut non final non reconnu.' ;;
               esac
             elif [[ "$CODE" == 401 || "$CODE" == 403 || "$CODE" == 404 || "$CODE" == 410 ]]; then
