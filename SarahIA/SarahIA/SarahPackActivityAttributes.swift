@@ -50,41 +50,53 @@ OkdlGXTzpDNDNGEhQ+GEqXDzot6k80K7iFTAASu9RFVcUK4yFSXWfOizRUKhmXIURo65qBK5f//Z
 """, options: .ignoreUnknownCharacters).flatMap { UIImage(data: $0) }
 }
 
-/// The downloaded fraction reveals the same fraction of the sharp icon.
-/// The remaining area is still visibly blurred, not merely dimmed.
+/// The bright sector reveals the logo clockwise from twelve o'clock.
 @available(iOS 15.0, *)
 struct SarahPackProgressMark: View {
     let percent: Int
     let side: CGFloat
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var revealCorners = false
 
     private var fraction: CGFloat { CGFloat(min(100, max(0, percent))) / 100 }
-    private var markSide: CGFloat { side * 0.76 }
-    private var ringWidth: CGFloat { max(1, side * 0.044) }
-    private var rim: Color { Color(red: 0.91, green: 0.65, blue: 0.86) }
+    private var isInstalled: Bool { percent >= 100 }
+    private var expansion: CGFloat { isInstalled && (reduceMotion || revealCorners) ? 0.73 : 0.29 }
 
     var body: some View {
         ZStack {
-            Circle().strokeBorder(rim.opacity(0.25), lineWidth: ringWidth)
-            Circle()
-                .trim(from: 0, to: fraction)
-                .stroke(rim, lineWidth: ringWidth)
-                .padding(ringWidth / 2)
-                .rotationEffect(.degrees(-90))
+            mark.brightness(-0.25)
 
-            ZStack {
-                mark.blur(radius: markSide * 0.18)
-                mark.mask(alignment: .bottom) {
-                    Rectangle().frame(width: markSide, height: markSide * fraction)
-                }
+            mark.mask(
+                SarahPackDial(
+                    fraction: fraction,
+                    radiusFraction: expansion
+                )
+                .animation(isInstalled || reduceMotion ? nil : .linear(duration: 0.22), value: percent)
+                .animation(isInstalled && !reduceMotion ? .easeOut(duration: 0.35) : nil, value: expansion)
+            )
+
+            if !isInstalled {
+                Circle()
+                    .strokeBorder(.white.opacity(0.52), lineWidth: max(0.75, side * 0.015))
+                    .frame(width: side * 0.58, height: side * 0.58)
             }
-            .frame(width: markSide, height: markSide)
-            .background(Color(red: 0.26, green: 0.20, blue: 0.45))
-            .clipShape(RoundedRectangle(cornerRadius: markSide * 0.22))
         }
         .frame(width: side, height: side)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: percent)
+        .background(Color(red: 0.10, green: 0.11, blue: 0.21))
+        .clipShape(RoundedRectangle(cornerRadius: side * 0.23))
         .accessibilityHidden(true)
+        .task(id: isInstalled) {
+            guard isInstalled else {
+                revealCorners = false
+                return
+            }
+            if !reduceMotion {
+                try? await Task.sleep(nanoseconds: 110_000_000)
+            }
+            guard !Task.isCancelled else { return }
+            revealCorners = true
+        }
     }
 
     @ViewBuilder private var mark: some View {
@@ -92,12 +104,40 @@ struct SarahPackProgressMark: View {
             Image(uiImage: image)
                 .resizable()
                 .scaledToFill()
-                .frame(width: markSide, height: markSide)
+                .frame(width: side, height: side)
         } else {
             Image(systemName: "sparkles")
-                .font(.system(size: markSide * 0.47))
+                .font(.system(size: side * 0.42))
                 .foregroundStyle(.white)
-                .frame(width: markSide, height: markSide)
+                .frame(width: side, height: side)
         }
+    }
+}
+
+@available(iOS 15.0, *)
+private struct SarahPackDial: Shape {
+    var fraction: CGFloat
+    var radiusFraction: CGFloat
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(fraction, radiusFraction) }
+        set { (fraction, radiusFraction) = (newValue.first, newValue.second) }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        guard fraction > 0 else { return Path() }
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let radius = min(rect.width, rect.height) * radiusFraction
+        if fraction >= 1 {
+            return Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius,
+                                          width: radius * 2, height: radius * 2))
+        }
+        var path = Path()
+        path.move(to: center)
+        path.addLine(to: CGPoint(x: center.x, y: center.y - radius))
+        path.addArc(center: center, radius: radius, startAngle: .degrees(-90),
+                    endAngle: .degrees(-90 + 360 * Double(fraction)), clockwise: false)
+        path.closeSubpath()
+        return path
     }
 }
