@@ -1,4 +1,5 @@
 import ActivityKit
+import SwiftUI
 import UIKit
 
 @available(iOS 16.1, *)
@@ -47,4 +48,56 @@ nAfNJpIaaeT/ABVNtjmtYFJP3+Q4cqXn1pg5dHFeKih1IOS19J5q3vCFPt2e0x070qcFkeFlO99TgUk/
 9hVdXNWrxGm63irtNF9oRxj3LAFoI5C0J3LnOPrJUonNRylZNAqrg0lqah0xu4qDnFxuUKLNA0VLnFQXNdBWK5oUNpsvCLpc
 OkdlGXTzpDNDNGEhQ+GEqXDzot6k80K7iFTAASu9RFVcUK4yFSXWfOizRUKhmXIURo65qBK5f//Z
 """, options: .ignoreUnknownCharacters).flatMap { UIImage(data: $0) }
+}
+
+/// The downloaded fraction reveals the same fraction of the sharp icon.
+/// The remaining area is still visibly blurred, not merely dimmed.
+@available(iOS 15.0, *)
+struct SarahPackProgressMark: View {
+    let percent: Int
+    let side: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var fraction: CGFloat { CGFloat(min(100, max(0, percent))) / 100 }
+    private var markSide: CGFloat { side * 0.76 }
+    private var ringWidth: CGFloat { max(1, side * 0.044) }
+    private var rim: Color { Color(red: 0.91, green: 0.65, blue: 0.86) }
+
+    var body: some View {
+        ZStack {
+            Circle().strokeBorder(rim.opacity(0.25), lineWidth: ringWidth)
+            Circle()
+                .trim(from: 0, to: fraction)
+                .stroke(rim, lineWidth: ringWidth)
+                .padding(ringWidth / 2)
+                .rotationEffect(.degrees(-90))
+
+            ZStack {
+                mark.blur(radius: markSide * 0.18)
+                mark.mask(alignment: .bottom) {
+                    Rectangle().frame(width: markSide, height: markSide * fraction)
+                }
+            }
+            .frame(width: markSide, height: markSide)
+            .background(Color(red: 0.26, green: 0.20, blue: 0.45))
+            .clipShape(RoundedRectangle(cornerRadius: markSide * 0.22))
+        }
+        .frame(width: side, height: side)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: percent)
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private var mark: some View {
+        if let image = SarahPackMark.image {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(width: markSide, height: markSide)
+        } else {
+            Image(systemName: "sparkles")
+                .font(.system(size: markSide * 0.47))
+                .foregroundStyle(.white)
+                .frame(width: markSide, height: markSide)
+        }
+    }
 }

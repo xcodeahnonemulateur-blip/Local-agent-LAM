@@ -16,21 +16,21 @@ struct SarahPackLiveActivityWidget: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    PackMark(percent: context.state.percent, side: 42)
+                    SarahPackProgressMark(percent: context.state.percent, side: 42)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     PackProgress(state: context.state)
                         .padding(.top, 4)
                 }
             } compactLeading: {
-                PackMark(percent: context.state.percent, side: 20)
+                SarahPackProgressMark(percent: context.state.percent, side: 20)
             } compactTrailing: {
                 Text("\(max(0, min(100, context.state.percent))) %")
                     .font(.caption2.weight(.semibold))
                     .monospacedDigit()
                     .foregroundStyle(.white)
             } minimal: {
-                PackMark(percent: context.state.percent, side: 18)
+                SarahPackProgressMark(percent: context.state.percent, side: 18)
             }
             .widgetURL(detailsURL)
         }
@@ -46,7 +46,7 @@ private struct LockScreenPackCard: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                PackMark(percent: percent, side: 46)
+                SarahPackProgressMark(percent: percent, side: 46)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Local Agent").font(.headline)
                     Text("Sarah Engine").font(.caption).foregroundStyle(Color.white.opacity(0.78))
@@ -103,34 +103,3 @@ private struct PackProgress: View {
     }
 }
 
-private struct PackMark: View {
-    let percent: Int
-    let side: CGFloat
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var blur: CGFloat {
-        (1 - CGFloat(max(0, min(100, percent))) / 100) * side * 0.155
-    }
-
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: side * 0.23)
-                .fill(Color(red: 0.26, green: 0.20, blue: 0.45))
-            if let image = SarahPackMark.image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-                    .blur(radius: blur)
-            } else {
-                Image(systemName: "sparkles")
-                    .font(.system(size: side * 0.46))
-                    .foregroundStyle(.white)
-                    .blur(radius: blur)
-            }
-        }
-        .frame(width: side, height: side)
-        .clipShape(RoundedRectangle(cornerRadius: side * 0.23))
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: percent)
-        .accessibilityHidden(true)
-    }
-}
