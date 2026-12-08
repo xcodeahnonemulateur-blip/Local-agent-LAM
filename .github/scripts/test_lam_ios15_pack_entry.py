@@ -65,7 +65,7 @@ class LegacyPackEntry(unittest.TestCase):
         self.assertIn('drawerRow("Traduire", icon: "waveform", selected: tab == .translate) { open(.translate) }', shell)
         self.assertNotIn("tabButton(", shell)
         self.assertIn("LegacyTranslateLiveView()", shell)
-        self.assertIn("session.startPhone(voiceEnabled: false)", legacy)
+        self.assertIn("session.startPhone(voiceEnabled: readsTranslation)", legacy)
         self.assertIn("session.microphoneSource == .watch", legacy)
 
     def test_scene_stays_lightweight_and_fills_vision(self):
@@ -80,13 +80,28 @@ class LegacyPackEntry(unittest.TestCase):
     def test_shared_apps_hub_and_other_supported_catalogs(self):
         self.assertIn('drawerRow("Apps", icon: "square.grid.2x2", selected: false) { present(.apps) }', legacy)
         apps = legacy.split("        case .apps:", 1)[1].split("        case .connections:", 1)[0]
-        self.assertIn("NavigationView { LAMAppsHubView() }", apps)
+        self.assertIn("NavigationView { LAMAppsHubView().toolbar { closeCatalogToolbar } }", apps)
         self.assertIn(".navigationViewStyle(.stack)", apps)
         self.assertIn(".preferredColorScheme(.light)", apps)
-        self.assertIn("NavigationView { ConnectionsSettingsView() }", legacy)
+        self.assertIn("NavigationView { ConnectionsSettingsView().toolbar { closeCatalogToolbar } }", legacy)
         self.assertIn('drawerRow("Skills",', legacy)
         self.assertIn('drawerRow("Réglages",', legacy)
         self.assertIn("LegacyAppearance.drawerSelection", legacy)
+
+    def test_legacy_discussions_are_persisted_and_actions_use_the_same_history(self):
+        self.assertIn('@StateObject private var history = LegacyConversationHistory()', legacy)
+        self.assertIn('LegacyBundledChatView(history: history, conversationID: chatIdentity)', legacy)
+        self.assertIn('TextField("Rechercher", text: $historyQuery)', legacy)
+        self.assertIn('history.togglePinned(item.id)', legacy)
+        self.assertIn('history.setArchived(!item.isArchived, for: item.id)', legacy)
+        self.assertIn('history.delete(id)', legacy)
+        self.assertIn('.confirmationDialog("Supprimer cette discussion ?"', legacy)
+        self.assertIn('history.append(turn, to: conversationID)', legacy)
+        self.assertIn('history.answer(response, to: turn.id, in: conversationID)', legacy)
+        self.assertIn('JSONDecoder().decode([LegacyConversation].self', legacy)
+        self.assertIn('JSONEncoder().encode(conversations)', legacy)
+        self.assertIn('UserDefaults.standard.set(data, forKey: Self.key)', legacy)
+        self.assertNotIn('@State private var turns:', legacy)
 
     def test_native_vision_orbit_selection_and_lightweight_animation(self):
         self.assertIn("UIPanGestureRecognizer(target: self, action: #selector(orbitDragged(_:)))", legacy)
