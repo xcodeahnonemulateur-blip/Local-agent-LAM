@@ -1,3 +1,4 @@
+# Single simulator-only validation of the integrated feature branch.
 name: iOS 15 Simulator audit (unsigned)
 
 on:
