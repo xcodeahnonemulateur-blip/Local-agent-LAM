@@ -29,11 +29,32 @@ class LegacyPackEntry(unittest.TestCase):
         self.assertIn('Notification.Name("SarahEngineShowProgress")', app)
         self.assertIn('url.scheme?.lowercased() == "localagentllm", host == "engine"', app)
         route = app.split('host == "engine"', 1)[1].split('return', 1)[0]
-        self.assertLess(route.index("pendingEngineProgressPresentation = true"),
-                        route.index("post(name: engineProgressNotification"))
+        self.assertIn("requestEngineProgressPresentation()", route)
+        queue = app.split("func requestEngineProgressPresentation()", 1)[1].split(
+            "func consumeEngineProgressPresentation()", 1
+        )[0]
+        self.assertLess(queue.index("pendingEngineProgressPresentation = true"),
+                        queue.index("post(name: engineProgressNotification"))
         self.assertIn(".onAppear(perform: presentPendingEngineProgress)", legacy)
         self.assertIn("publisher(for: AppDelegate.engineProgressNotification)", legacy)
         self.assertIn("guard AppDelegate.consumeEngineProgressPresentation()", legacy)
+
+    def test_install_notification_opens_engine_on_warm_or_cold_tap(self):
+        warm = app.split("didReceive response: UNNotificationResponse", 1)[1].split(
+            "// MARK: - Deep links", 1
+        )[0]
+        engine = warm.split('if info["sarahPackInstalled"]', 1)[1].split(
+            'if info["watchTranslation"]', 1
+        )[0]
+        self.assertIn("UNNotificationDefaultActionIdentifier", engine)
+        self.assertIn("DispatchQueue.main.async { Self.requestEngineProgressPresentation() }", engine)
+        self.assertEqual(engine.count("completionHandler()"), 1)
+        self.assertTrue(engine.index("completionHandler()") < engine.index("return"))
+        cold = app.split("if let response = connectionOptions.notificationResponse", 1)[1].split(
+            "func sceneDidBecomeActive(", 1
+        )[0]
+        self.assertIn('if info["sarahPackInstalled"] as? Bool == true', cold)
+        self.assertIn("AppDelegate.requestEngineProgressPresentation()", cold)
 
     def test_signed_legacy_model_no_redownload(self):
         self.assertIn('identifier.hasPrefix("iPhone9,")', content)
