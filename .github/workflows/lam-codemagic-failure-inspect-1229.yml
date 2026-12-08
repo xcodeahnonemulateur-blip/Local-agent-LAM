@@ -1,0 +1,61 @@
+name: LAM 1229 - Lire l’échec Codemagic
+on:
+  push:
+    branches: [maintenance/lam-actions-cache-only-20261208]
+    paths: [.github/workflows/lam-codemagic-failure-inspect-1229.yml]
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Lire seulement le statut et les catégories d’erreur
+        env:
+          CM_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          id=6b18783684d90a3fc5a951b0
+          urls=("https://api.codemagic.io/builds/$id" "https://codemagic.io/api/v3/builds/$id/actions")
+          for i in 0 1; do
+            status=$(curl -sS --max-time 25 -H "x-auth-token: $CM_TOKEN" -w '%{http_code}' -o "$dir/$i.json" "${urls[$i]}") || status=000
+            echo "diagnostic endpoint $i HTTP $status"
+          done
+          python3 - "$dir" <<'PY'
+          import json,re,sys,pathlib
+          root=pathlib.Path(sys.argv[1])
+          patterns={
+              "CREDITS":r"(out of|insufficient|exceeded|used up|run out of|no more|not enough).{0,55}(build minutes|credits|quota)|(?:quota|credit|minute) (?:limit )?(?:exceeded|reached|exhausted)",
+              "MACHINE":r"no (?:available |free )?(?:mac |build )?machines|failed to (?:start|provision|allocate|prepare) (?:a |the )?(?:mac|machine|instance|environment)|no such (?:image|instance)",
+              "XCODE_VERSION":r"xcode.{0,30}(?:not (?:available|supported|installed)|unsupported|invalid|unavailable)|(?:unsupported|unknown|invalid) (?:version of )?xcode",
+              "CONFIG":r"invalid (?:yaml|workflow)|(?:failed|unable) to (?:parse|read|load).{0,45}(?:codemagic\.yaml|workflow)|workflow.{0,25}not found",
+              "REPO_ACCESS":r"repository(?: access)? (?:not found|inaccessible)|authentication failed|permission denied \(publickey\)|could not read from remote repository|repository credentials",
+              "SIGNING":r"provisioning profile|code ?sign(?:ing)?|distribution certificate",
+              "DEPENDENCY":r"could not resolve|pod install failed|could not find compatible versions|(?:whisper|llama).{0,25}failed",
+              "DISK":r"no space left on device|not enough disk space"
+          }
+          known={"fetching","preparing","building","testing","publishing","finished","failed","canceled","cancelled","waiting","queued","skipped","pending","success","succeeded","initializing","not_started","timeout","passed","created","finishing"}
+          metadata={"error","errors","message","reason","details","errorMessage","error_message","statusMessage","failureReason","failure_reason","failure","errorDescription","description","error_reason"}
+          action_fields={"buildActions","actions","steps"}
+          def inspect(o, path="", at_action=False):
+              if isinstance(o,list):
+                  for v in o: inspect(v,path,at_action)
+              elif isinstance(o,dict):
+                  st=str(o.get("status",o.get("state",""))).lower()
+                  if st in known: print("status", "step" if at_action else "build",st)
+                  for k,v in o.items():
+                      if k in metadata and isinstance(v,str) and v:
+                          hits=[label for label,p in patterns.items() if re.search(p,v,re.I|re.S)]
+                          print("message type",k,"classes",",".join(hits) or "UNCLASSIFIED")
+                      if k in metadata|action_fields|{"data","build","result","items"} and isinstance(v,(dict,list)):
+                          inspect(v,k,at_action or k in action_fields)
+          for f in sorted(root.glob("*.json")):
+              try: obj=json.loads(f.read_text())
+              except (ValueError,OSError): continue
+              print("detected",f.name)
+              inspect(obj,at_action=f.name=="1.json")
+          PY
