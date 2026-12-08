@@ -51,12 +51,21 @@ struct LAMLegacyHomeView: View {
         .sheet(isPresented: $showEngineInstaller) {
             SarahEngineInstallerView(engine: SarahEnginePackInstaller.shared)
         }
+        .onAppear(perform: presentPendingEngineProgress)
+        .onReceive(NotificationCenter.default.publisher(for: AppDelegate.engineProgressNotification)) { _ in
+            presentPendingEngineProgress()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .sarahPresentLiveTranslation)) { _ in
             let current = LiveTranslationSession.shared
             guard current.isActive, current.microphoneSource == .watch else { return }
             translationOpened = true
             tab = .translate
         }
+    }
+
+    private func presentPendingEngineProgress() {
+        guard AppDelegate.consumeEngineProgressPresentation() else { return }
+        showEngineInstaller = true
     }
 
     private var studio: some View {
