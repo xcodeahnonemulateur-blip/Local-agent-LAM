@@ -12,10 +12,21 @@ name: "Caméra refusée ou indisponible : message et retour au chat"
     timeout: 3500
 - runFlow:
     when:
-      visible:
-        id: lam.engine.installer
+      true: ${QA_LEGACY == 'false'}
     commands:
-      - tapOn: Fermer
+      - extendedWaitUntil:
+          visible:
+            id: lam.engine.installer
+          timeout: 35000
+      - tapOn: "^Fermer$"
+      - extendedWaitUntil:
+          notVisible:
+            id: lam.engine.installer
+          timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: "${QA_PREFIX}.menu.button"
+    timeout: 15000
 
 - tapOn:
     id: sarah.attachment.menu
