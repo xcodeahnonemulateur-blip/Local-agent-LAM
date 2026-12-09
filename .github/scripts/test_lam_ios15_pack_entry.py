@@ -6,6 +6,7 @@ APP = Path(__file__).resolve().parents[2] / "SarahIA" / "SarahIA"
 legacy = (APP / "Views" / "LAMLegacyHomeView.swift").read_text(encoding="utf-8")
 app = (APP / "SarahIAApp.swift").read_text(encoding="utf-8")
 content = (APP / "ContentView.swift").read_text(encoding="utf-8")
+message_bar = (APP / "Views" / "MessageBar.swift").read_text(encoding="utf-8")
 
 
 class LegacyPackEntry(unittest.TestCase):
@@ -76,7 +77,11 @@ class LegacyPackEntry(unittest.TestCase):
     def test_scene_stays_lightweight_and_fills_vision(self):
         self.assertIn('if visionOpened {', legacy)
         self.assertRegex(legacy, r'LiteOfficeScene\(selection: \$agent, active: [^\n]*\)\s*\.ignoresSafeArea\(')
-        self.assertIn("optics.orthographicScale = 7.55", legacy)
+        self.assertIn("optics.orthographicScale = LiteOfficeViewport.baseScale", legacy)
+        self.assertIn("static let baseScale = 4.65", legacy)
+        self.assertIn("var zoomFactor = 1.0 { didSet { updateProjection() } }", legacy)
+        self.assertIn("min(1.35, max(0.20, fraction))", legacy)
+        self.assertIn("shouldRecognizeSimultaneouslyWith other", legacy)
         self.assertIn("view.backgroundColor = LegacyAppearance.officeBackground", legacy)
         self.assertIn("view.rendersContinuously = false", legacy)
         self.assertIn("view.preferredFramesPerSecond = 24", legacy)
@@ -97,14 +102,15 @@ class LegacyPackEntry(unittest.TestCase):
 
     def test_legacy_discussions_are_persisted_and_actions_use_the_same_history(self):
         self.assertIn('@StateObject private var history = LegacyConversationHistory()', legacy)
-        self.assertIn('LegacyBundledChatView(history: history, conversationID: chatIdentity)', legacy)
+        self.assertIn('LegacyBundledChatView(', legacy)
+        self.assertIn('history: history, conversationID: chatIdentity, activeAgent: $chatAgent', legacy)
         self.assertIn('TextField("Rechercher", text: $historyQuery)', legacy)
         self.assertIn('history.togglePinned(item.id)', legacy)
         self.assertIn('history.setArchived(!item.isArchived, for: item.id)', legacy)
         self.assertIn('history.delete(id)', legacy)
         self.assertIn('.confirmationDialog("Supprimer cette discussion ?"', legacy)
         self.assertIn('history.append(turn, to: conversationID)', legacy)
-        self.assertIn('history.answer(response, to: turn.id, in: conversationID)', legacy)
+        self.assertIn('history.answer(response, to: turn.id, in: conversationID, agentName: replyingAgent.displayName)', legacy)
         self.assertIn('JSONDecoder().decode([LegacyConversation].self', legacy)
         self.assertIn('JSONEncoder().encode(conversations)', legacy)
         self.assertIn('UserDefaults.standard.set(data, forKey: Self.key)', legacy)
@@ -135,6 +141,24 @@ class LegacyPackEntry(unittest.TestCase):
         self.assertIn("Picker(\"Agent\", selection: $agent)", studio)
         self.assertNotIn("Button { agent = item }", studio)
         self.assertIn("LiteOfficeScene(selection: $agent", studio)
+
+    def test_legacy_reuses_real_composer_and_explicit_offline_voice(self):
+        self.assertIn("showsHistory: tab == .chat, useVisionPalette: tab == .studio", legacy)
+        self.assertIn("if showsHistory { conversation }", legacy)
+        self.assertIn("MessageBar(", legacy)
+        self.assertIn("offersAttachments: false", legacy)
+        self.assertIn("offersAttachments: Bool = true", message_bar)
+        self.assertIn("offersCodingShortcut: Bool = true", message_bar)
+        self.assertIn("allowsDictation: Bool = true", message_bar)
+        self.assertIn("if offersAttachments {", message_bar)
+        self.assertIn("WhisperSpeechRecognizer.shared", message_bar)
+        self.assertIn("Button(action: startVoiceRecording)", legacy)
+        self.assertEqual(legacy.count("whisper.startRecording("), 1)
+        self.assertIn("whisper.stopRecordingAndTranscribe", legacy)
+        self.assertIn("ask(text, spokenSession: generation)", legacy)
+        self.assertIn("readVoiceReply(response, as: replyingAgent, session: spokenSession)", legacy)
+        self.assertIn("session == voiceGeneration, showsVoice, scenePhase == .active", legacy)
+        self.assertIn("if $0 == .background { closeVoice() }", legacy)
 
     def test_signed_legacy_model_no_redownload(self):
         self.assertIn('identifier.hasPrefix("iPhone9,")', content)
