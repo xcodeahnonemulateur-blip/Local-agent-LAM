@@ -1,0 +1,112 @@
+name: LAM 1231 - Préparer App Review sans soumettre
+on:
+  push:
+    branches: [ci/lam-asc-release-audit-1231]
+    paths: [.github/workflows/lam-asc-prepare-review-1231.yml]
+permissions:
+  contents: read
+jobs:
+  apple:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Tester l’état Prêt à vérifier, sans soumettre
+        env:
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/lam-asc-check"
+          "$RUNNER_TEMP/lam-asc-check/bin/python" -m pip --quiet install 'PyJWT[crypto]==2.10.1' 'requests==2.32.3'
+          "$RUNNER_TEMP/lam-asc-check/bin/python" - <<'PY'
+          from __future__ import annotations
+          import base64, os, re, time
+          import jwt, requests
+          APP="6836798813"
+          EXPECTED_PRE="3.1.2"
+          EXPECTED_BUILD="1231"
+          secret=os.environ["APP_STORE_CONNECT_PRIVATE_KEY"]
+          if "BEGIN PRIVATE KEY" not in secret: secret=base64.b64decode(secret).decode()
+          now=int(time.time())
+          token=jwt.encode({"iss":os.environ["APP_STORE_CONNECT_ISSUER_ID"],"iat":now,"exp":now+600,"aud":"appstoreconnect-v1"}, secret, algorithm="ES256", headers={"kid":os.environ["APP_STORE_CONNECT_KEY_ID"],"typ":"JWT"})
+          base="https://api.appstoreconnect.apple.com"
+          def read(path, query=None):
+              r=requests.get(base+path,params=query,headers={"Authorization":f"Bearer {token}"},timeout=30,allow_redirects=False)
+              if r.status_code != 200: print(f"Apple GET HTTP {r.status_code}"); return None
+              return r.json()
+          def state(x): return x if isinstance(x,str) and re.fullmatch(r"[A-Z_]{1,60}",x) else "UNKNOWN"
+          def ident(obj):
+              s=obj.get("id","")
+              if not re.fullmatch(r"[a-zA-Z0-9_-]{1,70}",s): raise SystemExit("Identifiant Apple inattendu.")
+              return s
+          app=read(f"/v1/apps/{APP}")
+          if not app or app["data"]["attributes"].get("bundleId")!="com.localagentllm.apple":
+              raise SystemExit("Fiche Local Agent LAM non reconnue.")
+          versions=read(f"/v1/apps/{APP}/appStoreVersions",{"filter[platform]":"IOS","filter[versionString]":EXPECTED_PRE,"limit":10})
+          matches=[v for v in (versions or {}).get("data",[]) if v["attributes"].get("versionString")==EXPECTED_PRE and v["attributes"].get("platform")=="IOS"]
+          if len(matches)!=1: raise SystemExit("Brouillon iOS ciblé introuvable ou multiple.")
+          v=matches[0]
+          if not {"PREPARE_FOR_SUBMISSION"}.intersection({v["attributes"].get("appStoreState"),v["attributes"].get("appVersionState")}) or v["attributes"].get("releaseType")!="MANUAL":
+              raise SystemExit("Le statut du brouillon a changé. Aucun changement.")
+          vid=ident(v)
+          r=read("/v1/builds",{"filter[app]":APP,"filter[version]":EXPECTED_BUILD,"include":"preReleaseVersion","limit":10})
+          pres={x["id"]:x["attributes"] for x in (r or {}).get("included",[]) if x.get("type")=="preReleaseVersions"}
+          candidates=[]
+          for b in (r or {}).get("data",[]):
+              a=b["attributes"]
+              pre=pres.get(((b.get("relationships") or {}).get("preReleaseVersion",{}).get("data") or {}).get("id"),{})
+              if pre.get("version")==EXPECTED_PRE and pre.get("platform")=="IOS" and a.get("version")==EXPECTED_BUILD: candidates.append(b)
+          if len(candidates)!=1: raise SystemExit("Build iOS cible absente ou ambiguë.")
+          b=candidates[0]
+          a=b["attributes"]
+          if a.get("processingState")!="VALID" or a.get("expired") is not False or a.get("buildAudienceType")=="INTERNAL_ONLY" or a.get("usesNonExemptEncryption") is None:
+              raise SystemExit("Build non éligible ou déclaration manquante. Rien n’a été modifié.")
+          bid=ident(b)
+          path=f"/v1/appStoreVersions/{vid}/relationships/build"
+          before=read(path)
+          if before is None: raise SystemExit("Impossible de vérifier le lien actuel. Rien n’a été modifié.")
+          if before.get("data") and before["data"].get("id")!=bid: raise SystemExit("Un autre build est déjà lié. Aucun remplacement.")
+          if not before.get("data") or before["data"].get("id")!=bid:
+              raise SystemExit("Build lié inattendu. Aucun changement.")
+          def apple_create(path,data):
+              r=requests.post(base+path,json={"data":data},headers={"Authorization":f"Bearer {token}"},timeout=30,allow_redirects=False)
+              if r.status_code not in (200,201):
+                  print(f"Apple n’a pas préparé l’élément : HTTP {r.status_code}")
+                  try: es=r.json().get("errors",[])
+                  except ValueError: es=[]
+                  known={"screenshot":"captures d’écran", "preview":"aperçus", "ipad":"captures iPad", "watch":"capt​ures Apple Watch".replace("​",""),
+                         "privacy":"confidentialité", "export compliance":"chiffrement", "age rating":"classification d’âge",
+                         "support url":"lien d’assistance","review information":"informations App Review","build":"build"}
+                  for e in es[:8]:
+                      code=state(e.get("code")) if "." not in str(e.get("code")) else str(e.get("code"))
+                      if not re.fullmatch(r"[A-Z0-9._]{1,100}",code): code="UNKNOWN"
+                      d=" ".join(str(e.get(k,"")) for k in ("title","detail","source")).lower()
+                      reasons=", ".join(dict.fromkeys(v for k,v in known.items() if k in d))
+                      print("Validation Apple :",code,reasons)
+                  raise SystemExit(2)
+              return r.json()["data"]
+          subs=read(f"/v1/apps/{APP}/reviewSubmissions",{"filter[state]":"READY_FOR_REVIEW","limit":50})
+          if not subs or subs.get("links",{}).get("next"): raise SystemExit("Impossible de vérifier les brouillons de revue.")
+          ios=[x for x in subs["data"] if x.get("attributes",{}).get("platform") in ("IOS",None)]
+          if len(ios)>1: raise SystemExit("Plusieurs brouillons de revue. Aucun changement.")
+          if ios:
+              sid=ident(ios[0])
+              items=read(f"/v1/reviewSubmissions/{sid}/items",{"limit":10})
+              if items is None: raise SystemExit("Impossible de confirmer les éléments du brouillon.")
+              ies=items.get("data",[])
+              if ies:
+                  local=[i for i in ies if (i.get("relationships",{}).get("appStoreVersion",{}).get("data") or {}).get("id")==vid]
+                  if len(ies)==1 and len(local)==1:
+                      print("Version déjà ajoutée au brouillon de revue, aucun envoi.")
+                      raise SystemExit(0)
+                  raise SystemExit("Autres éléments présents dans le brouillon. Rien n’a été modifié.")
+          else:
+              sid=ident(apple_create("/v1/reviewSubmissions",{"type":"reviewSubmissions","attributes":{"platform":"IOS"},"relationships":{"app":{"data":{"type":"apps","id":APP}}}}))
+          item=apple_create("/v1/reviewSubmissionItems",{"type":"reviewSubmissionItems","relationships":{"reviewSubmission":{"data":{"type":"reviewSubmissions","id":sid}},"appStoreVersion":{"data":{"type":"appStoreVersions","id":vid}}}})
+          readback=read(f"/v1/reviewSubmissions/{sid}",{"fields[reviewSubmissions]":"state,submittedDate"})
+          result=(readback or {}).get("data",{}).get("attributes",{})
+          print("App Review brouillon :",state(result.get("state")),"date de soumission présente :",bool(result.get("submittedDate")))
+          print("Build 1231 ajoutée au brouillon de revue. Aucun envoi à Apple, aucune publication.")
+          PY
