@@ -49,6 +49,7 @@ class StudioSimulator(unittest.TestCase):
         model = STUDIO.split("private struct StudioProject:", 1)[1].split("private struct StudioJSONDocument", 1)[0]
         code = STUDIO.split("private enum StudioProjectCode", 1)[1].split("private enum StudioTheme", 1)[0]
         suite = r'''
+func runChecks() throws {
 precondition(LAMSimApp.stock.count == 14)
 var simulator = LAMSimData()
 precondition(simulator.install(.game2048) && !simulator.install(.game2048))
@@ -76,6 +77,8 @@ precondition(renamed.id == project.id && renamed.screens[0].elements[0].imageJPE
 precondition(renamed.screens[1].name == "Écran corrigé")
 precondition((try? StudioProjectCode.apply("[]", to: project)) == nil)
 print("Studio native domain checks passed")
+}
+try runChecks()
 '''
         with tempfile.TemporaryDirectory() as working_dir:
             script = Path(working_dir) / "main.swift"
