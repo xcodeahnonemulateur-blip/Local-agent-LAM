@@ -1,0 +1,35 @@
+appId: com.localagentllm.apple
+name: "Vision : demande ponctuelle et écran de Yoann"
+---
+- launchApp:
+    clearState: true
+    permissions:
+      all: deny
+    arguments:
+      lamQALegacy: "${QA_LEGACY}"
+      AppleLanguages: "(fr)"
+- waitForAnimationToEnd:
+    timeout: 3500
+- runFlow:
+    when:
+      visible:
+        id: lam.engine.installer
+    commands:
+      - tapOn: Fermer
+
+- tapOn:
+    id: sarah.mode.vision
+- tapOn:
+    id: sarah.composer.field
+- inputText: "comment on dit bonjour en hebreu"
+- tapOn:
+    id: sarah.composer.action
+- extendedWaitUntil:
+    visible:
+      text: "Traduction par Yoann"
+    timeout: 35000
+- takeScreenshot: 01-ecran-yoann
+- tapOn:
+    id: sarah.vision.yohan.close
+- assertNotVisible:
+    id: sarah.vision.yohan.close
