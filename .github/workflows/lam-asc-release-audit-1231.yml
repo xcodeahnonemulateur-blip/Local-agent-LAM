@@ -1,0 +1,103 @@
+name: LAM 1231 - Audit App Store France et Israël
+on:
+  push:
+    branches: [ci/lam-asc-release-audit-1231]
+    paths: [.github/workflows/lam-asc-release-audit-1231.yml]
+permissions:
+  contents: read
+jobs:
+  apple:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Lire le brouillon, les localisations et les territoires
+        env:
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/lam-asc-check"
+          "$RUNNER_TEMP/lam-asc-check/bin/python" -m pip --quiet install 'PyJWT[crypto]==2.10.1' 'requests==2.32.3'
+          "$RUNNER_TEMP/lam-asc-check/bin/python" - <<'PY'
+          from __future__ import annotations
+          import base64, os, re, time
+          import jwt, requests
+          APP="6836798813"
+          EXPECTED_PRE="3.1.2"
+          EXPECTED_BUILD="1231"
+          secret=os.environ["APP_STORE_CONNECT_PRIVATE_KEY"]
+          if "BEGIN PRIVATE KEY" not in secret: secret=base64.b64decode(secret).decode()
+          now=int(time.time())
+          token=jwt.encode({"iss":os.environ["APP_STORE_CONNECT_ISSUER_ID"],"iat":now,"exp":now+600,"aud":"appstoreconnect-v1"}, secret, algorithm="ES256", headers={"kid":os.environ["APP_STORE_CONNECT_KEY_ID"],"typ":"JWT"})
+          base="https://api.appstoreconnect.apple.com"
+          def read(path, query=None):
+              r=requests.get(base+path,params=query,headers={"Authorization":f"Bearer {token}"},timeout=30,allow_redirects=False)
+              if r.status_code != 200: print(f"Apple GET HTTP {r.status_code}"); return None
+              return r.json()
+          def state(x): return x if isinstance(x,str) and re.fullmatch(r"[A-Z_]{1,60}",x) else "UNKNOWN"
+          def rows(result):
+              return result.get("data",[]) if result else []
+          def attr(obj):
+              return (obj or {}).get("attributes",{})
+          def safeid(item):
+              value=(item or {}).get("id","")
+              return value if re.fullmatch(r"[a-zA-Z0-9_-]{1,70}",value) else None
+          def tag(x):
+              return x if isinstance(x,str) and re.fullmatch(r"[0-9A-Za-z._-]{1,70}",x) else "UNKNOWN"
+          versions=read(f"/v1/apps/{APP}/appStoreVersions",{"filter[platform]":"IOS","limit":20})
+          if versions is None: raise SystemExit(2)
+          for v in rows(versions)[:12]:
+              a=attr(v)
+              print("Version Apple",tag(a.get("versionString")),state(a.get("appStoreState") or a.get("appVersionState")),
+                    "mode",state(a.get("releaseType")))
+          target=next((v for v in rows(versions) if attr(v).get("versionString")==EXPECTED_PRE), None)
+          target_id=safeid(target)
+          if target_id:
+              linked=read(f"/v1/appStoreVersions/{target_id}/build")
+              if linked is not None:
+                  print("Build liée au brouillon :",tag(attr(linked.get("data")).get("version")) if linked.get("data") else "aucune")
+              locs=read(f"/v1/appStoreVersions/{target_id}/appStoreVersionLocalizations",{"limit":50})
+              for loc in rows(locs):
+                  a=attr(loc)
+                  name=tag(a.get("locale"))
+                  if not re.match(r"^(fr|he)(-|$)",name): continue
+                  print("Fiche",name,"description",bool(a.get("description")),"mots_clés",bool(a.get("keywords")),
+                        "support",bool(a.get("supportUrl")),"nouveautés",bool(a.get("whatsNew")))
+                  lid=safeid(loc)
+                  if not lid: continue
+                  ss=read(f"/v1/appStoreVersionLocalizations/{lid}/appScreenshotSets",{"limit":50})
+                  if ss is None: continue
+                  if not rows(ss): print("Captures",name,"aucun groupe")
+                  for group in rows(ss):
+                      sid=safeid(group)
+                      if not sid: continue
+                      images=read(f"/v1/appScreenshotSets/{sid}/appScreenshots",{"limit":20})
+                      if images is None: continue
+                      states=[state((attr(x).get("assetDeliveryState") or {}).get("state")) for x in rows(images)]
+                      print("Captures",name,state(attr(group).get("screenshotDisplayType")),
+                            len(states),",".join(states) if states else "vide")
+          else:
+              print("Brouillon ciblé absent.")
+          result=read(f"/v1/apps/{APP}/appAvailabilityV2")
+          av=safeid(result.get("data")) if result else None
+          if av:
+              territories=read(f"/v2/appAvailabilities/{av}/territoryAvailabilities",{"include":"territory","limit":200})
+              selected={}
+              for entry in rows(territories):
+                  tid=((entry.get("relationships") or {}).get("territory",{}).get("data") or {}).get("id")
+                  if tid in ("FRA","ISR","USA"):
+                      selected[tid]=attr(entry).get("available")
+              for tid in ("FRA","ISR","USA"):
+                  print("Territoire",tid,"configuré disponible :",selected.get(tid,"non vérifié"))
+          result=read("/v1/builds",{"filter[app]":APP,"filter[version]":EXPECTED_BUILD,"include":"preReleaseVersion","limit":10})
+          if result:
+              pres={x["id"]:attr(x).get("version") for x in result.get("included",[]) if x.get("type")=="preReleaseVersions"}
+              for build in rows(result):
+                  pre=((build.get("relationships") or {}).get("preReleaseVersion",{}).get("data") or {}).get("id")
+                  if pres.get(pre)!=EXPECTED_PRE: continue
+                  attrb=attr(build)
+                  print("Candidate",EXPECTED_PRE,EXPECTED_BUILD,state(attrb.get("processingState")),
+                        "expirée",attrb.get("expired"),"chiffrement déclaré",attrb.get("usesNonExemptEncryption") is not None)
+          PY
