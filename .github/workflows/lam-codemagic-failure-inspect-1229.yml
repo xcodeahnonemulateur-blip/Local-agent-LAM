@@ -97,6 +97,16 @@ jobs:
                   if r.stdout!="200": continue
                   s=target.read_text(errors="replace")
                   if len(s)>0: print("log length",len(s))
+                  if label=="UPLOAD":
+                      for pat in [r"failed",r"timed out",r"canceled",r"cancelled",r"altool",r"auth",r"connection",r"validate|validation",r"upload",r"bundle",r"progress",r"HTTP",r"processing",r"uploaded successfully",r"No errors uploading",r"Delivery ID",r"Build 1229 envoyé",r"error",r"warning"]:
+                          print("upload status marker",pat,bool(re.search(pat,s,re.I)))
+                      for line in s.splitlines():
+                          safe=re.sub(r"\x1b\[[0-9;]*m","",line).strip()
+                          matches=re.findall(r"(?i)\b(?:ITMS|STATE_ERROR)[-_ ]?\d{4,6}\b",safe)
+                          if matches: print("Apple code",matches)
+                          # Output only tool progress words or dates, never raw metadata or arguments.
+                          tokens=re.findall(r"\b(?:altool|uploading|uploaded|upload|verifying|signed|authentication|failed|cancelled|canceled|successful(?:ly)?|error|warning|pending|delivery|started|processing|transport|retry|timeout)\b",safe,re.I)
+                          if tokens: print("upload log event", " ".join(tokens[:16]))
                   for marker in ["** BUILD SUCCEEDED **","** BUILD FAILED **","SwiftCompile","SwiftEmitModule","WholeModuleOptimization","-whole-module-optimization","Build target","CompileC","Run script build phase","CodeSign","** ARCHIVE","No such module","ITMS-","CM_BRANCH","uname -m","xcodebuild","xcrun","CM_BUILD_DIR","command not found","not supported","not found","pipefail","no such file","syntax error","Permission denied","Traceback","AssertionError","Exit status","minimum deployment","failed to fetch","No space left"]:
                       print("step marker",marker,"found" if marker.lower() in s.lower() else "absent")
                   for line in s.splitlines()[-1200:]:
