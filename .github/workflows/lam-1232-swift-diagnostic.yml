@@ -1,0 +1,36 @@
+name: LAM 1232 - Diagnostic Swift portable
+on:
+  push:
+    branches: [ci/lam-codemagic-testflight-1232]
+    paths: [.github/workflows/lam-1232-swift-diagnostic.yml]
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+          persist-credentials: false
+      - name: Exécuter les mêmes vérifications source sans compiler iOS
+        shell: bash
+        run: |
+          set -uo pipefail
+          swift --version
+          failures=0
+          files=$(awk '/Vérifier les voix natives/{f=1; next} /Vérifier les secrets Apple/{f=0} f && /python3 .github\/scripts\//{print $2}' codemagic.yaml | sort -u)
+          test -n "$files" || exit 1
+          for script in $files; do
+            echo "Contrôle : $script"
+            if python3 "$script" > /tmp/lam-diagnostic.log 2>&1; then
+              echo "OK : $script"
+            else
+              failures=$((failures+1))
+              echo "::error::Vérification en échec : $script"
+              tail -c 7000 /tmp/lam-diagnostic.log
+            fi
+          done
+          echo "Contrôles source en échec : $failures"
+          test "$failures" -eq 0
