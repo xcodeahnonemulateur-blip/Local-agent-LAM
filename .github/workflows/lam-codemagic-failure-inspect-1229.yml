@@ -19,7 +19,7 @@ jobs:
           umask 077
           dir=$(mktemp -d)
           trap 'rm -rf "$dir"' EXIT
-          id=6b1880d2f044e3fc60d2c6ec
+          id=6b189c3e054a38ffcc536fdb
           urls=("https://api.codemagic.io/builds/$id" "https://codemagic.io/api/v3/builds/$id/actions")
           for i in 0 1; do
             status=$(curl -sS --max-time 25 -H "x-auth-token: $CM_TOKEN" -w '%{http_code}' -o "$dir/$i.json" "${urls[$i]}") || status=000
@@ -62,21 +62,25 @@ jobs:
           python3 - "$dir" <<'PY'
           import json,os,pathlib,re,subprocess,sys,urllib.parse
           root=pathlib.Path(sys.argv[1])
-          bid="6b1880d2f044e3fc60d2c6ec"
+          bid="6b189c3e054a38ffcc536fdb"
           def visit(o):
               if isinstance(o,list):
                   for v in o: yield from visit(v)
               elif isinstance(o,dict):
-                  if str(o.get("status",o.get("state",""))).lower() == "failed": yield o
+                  if str(o.get("status",o.get("state",""))).lower() in {"failed","timeout","timed_out","canceled","cancelled","aborted","building","in_progress","success","skipped","pending","running"}: yield o
                   for k in ("data","build","buildActions","actions","steps","items"):
                       if k in o: yield from visit(o[k])
           seen=set()
-          allowed={"Vérifier Xcode et la branche":"XCODE_BRANCH","Vérifier les voix natives, les commandes, les gestes et la reprise Watch":"SOURCE_CHECKS","Vérifier les secrets Apple":"APPLE_INPUTS","Vérifier le pont vocal du site déjà présent dans le code":"VOICE_BRIDGE","Préparer les profils iPhone, Watch et widget avant compilation":"PROFILES","Compiler l'app iPhone + Watch":"COMPILE","Envoyer à TestFlight":"UPLOAD"}
+          allowed={"Vérifier Xcode et la branche":"XCODE_BRANCH","Vérifier les voix natives, les commandes, les gestes et la reprise Watch":"SOURCE_CHECKS","Vérifier les secrets Apple":"APPLE_INPUTS","Vérifier le pont vocal du site déjà présent dans le code":"VOICE_BRIDGE","Préparer les profils iPhone, Watch et widget avant compilation":"PROFILES","Compiler l'app iPhone + Watch":"COMPILE","Build or restore llama.cpp v0.4.1 XCFramework":"LLAMA","Build or restore Whisper XCFramework":"WHISPER","Integrate CocoaPods dependencies (Google ML Kit, minimum iOS 15.5)":"PODS","Numéro de build":"VERSION","Whisper multilingue vérifié, licences et catalogue":"MODELS","Ajouter frameworks, Whisper et licences":"FRAMEWORKS","Signer iPhone, Watch et widget (certificat Distribution)":"SIGN","Envoyer à TestFlight":"UPLOAD"}
           for f in root.glob("*.json"):
               try: data=json.loads(f.read_text())
               except (ValueError,OSError): continue
               for o in visit(data):
                   print("failed step labels:",[label for name,label in allowed.items() if name in [o.get(k) for k in ("name","title","label","displayName","display_name")]], "metadata keys:", sorted(set(o).intersection({"_id","id","log_url","logUrl","name","title","label","type","displayName","display_name","error","message","output"})))
+                  label=allowed.get(o.get("name"))
+                  st=str(o.get("status",o.get("state",""))).lower()
+                  if label: print("step state",label,st)
+                  if st in {"success","skipped","pending"}: continue
                   u=o.get("logUrl") or o.get("log_url")
                   parsed=urllib.parse.urlsplit(u) if isinstance(u,str) else None
                   sid=o.get("_id") or o.get("id")
@@ -92,9 +96,10 @@ jobs:
                   if re.fullmatch(r"\d{3}",r.stdout): print("step log HTTP",r.stdout)
                   if r.stdout!="200": continue
                   s=target.read_text(errors="replace")
-                  for marker in ["CM_BRANCH","uname -m","xcodebuild","xcrun","CM_BUILD_DIR","command not found","not supported","not found","pipefail","no such file","syntax error","Permission denied","Traceback","AssertionError","Exit status","minimum deployment","failed to fetch","No space left"]:
+                  if len(s)>0: print("log length",len(s))
+                  for marker in ["** BUILD SUCCEEDED **","** BUILD FAILED **","SwiftCompile","SwiftEmitModule","WholeModuleOptimization","-whole-module-optimization","Build target","CompileC","Run script build phase","CodeSign","** ARCHIVE","No such module","ITMS-","CM_BRANCH","uname -m","xcodebuild","xcrun","CM_BUILD_DIR","command not found","not supported","not found","pipefail","no such file","syntax error","Permission denied","Traceback","AssertionError","Exit status","minimum deployment","failed to fetch","No space left"]:
                       print("step marker",marker,"found" if marker.lower() in s.lower() else "absent")
-                  for line in s.splitlines():
+                  for line in s.splitlines()[-1200:]:
                       if re.fullmatch(r"(?:Xcode |Build version |iPhoneOS )?[0-9]+(?:\.[0-9]+){1,2}",line.strip()): print("tool version:",line.strip())
                       matches=re.findall(r"\b(?:test_[a-z0-9_]+\.py|[A-Za-z][A-Za-z0-9_]+\.swift)(?::\d+(?::\d+)?)?",line)
                       if matches and re.search(r"fail|error|assert|cannot|traceback",line,re.I):
