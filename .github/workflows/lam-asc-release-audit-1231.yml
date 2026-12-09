@@ -76,8 +76,11 @@ jobs:
                       images=read(f"/v1/appScreenshotSets/{sid}/appScreenshots",{"limit":20})
                       if images is None: continue
                       states=[state((attr(x).get("assetDeliveryState") or {}).get("state")) for x in rows(images)]
-                      print("Captures",name,state(attr(group).get("screenshotDisplayType")),
+                      print("Captures",name,tag(attr(group).get("screenshotDisplayType")),
                             len(states),",".join(states) if states else "vide")
+                  for image in rows(images):
+                      picture=attr(image).get("imageAsset") or {}
+                      print("Dimensions",name,tag(attr(group).get("screenshotDisplayType")),picture.get("width",0),picture.get("height",0))
           else:
               print("Brouillon ciblé absent.")
           result=read(f"/v1/apps/{APP}/appAvailabilityV2")
