@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		B173D663293D10285765CC91 /* LAMAppStudioView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2D163DF49CA519CBA5AD920 /* LAMAppStudioView.swift */; };
+		A17A011600191A17A0116001 /* LAMNativePhoneSimulator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A17A011600191A17A0116002 /* LAMNativePhoneSimulator.swift */; };
 		C202612020001000000000001 /* BureauOvaleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C202612020002000000000001 /* BureauOvaleView.swift */; };
 		C202612060001000000001501 /* LAMLegacyHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C202612060002000000001501 /* LAMLegacyHomeView.swift */; };
 		A1B2C3D40001000100000001 /* SarahIAApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000001 /* SarahIAApp.swift */; };
@@ -129,6 +130,7 @@ D1000000000000000000000D /* PBXContainerItemProxy */ = {isa = PBXContainerItemPr
 /* End PBXContainerItemProxy section */
 /* Begin PBXFileReference section */
 		E2D163DF49CA519CBA5AD920 /* LAMAppStudioView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LAMAppStudioView.swift; sourceTree = "<group>"; };
+		A17A011600191A17A0116002 /* LAMNativePhoneSimulator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LAMNativePhoneSimulator.swift; sourceTree = "<group>"; };
 		C202612020002000000000001 /* BureauOvaleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BureauOvaleView.swift; sourceTree = "<group>"; };
 		C202612060002000000001501 /* LAMLegacyHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LAMLegacyHomeView.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000001 /* SarahIAApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SarahIAApp.swift; sourceTree = "<group>"; };
@@ -378,6 +380,7 @@ D10000000000000000000006 /* SarahWatchBridge.swift */,
 				A1B2C3D40002000100000019 /* SettingsView.swift */,
 				A1B2C3D40002000100000030 /* SidebarView.swift */,
 				E2D163DF49CA519CBA5AD920 /* LAMAppStudioView.swift */,
+				A17A011600191A17A0116002 /* LAMNativePhoneSimulator.swift */,
 				5A4D43000000000000000002 /* MotionDesignStudioView.swift */,
 				5A564C000000000000000002 /* VideoLinkSaverView.swift */,
 				5A4143000000000000000002 /* AssistedActionsView.swift */,
@@ -544,6 +547,7 @@ D1000000000000000000000A /* Sources Watch */ = {isa = PBXSourcesBuildPhase; buil
 				A1B2C3D40001000100000029 /* BackTapGestureDetector.swift in Sources */,
 				A1B2C3D40001000100000030 /* SidebarView.swift in Sources */,
 				B173D663293D10285765CC91 /* LAMAppStudioView.swift in Sources */,
+				A17A011600191A17A0116001 /* LAMNativePhoneSimulator.swift in Sources */,
 				5A4D43000000000000000001 /* MotionDesignStudioView.swift in Sources */,
 				5A564C000000000000000001 /* VideoLinkSaverView.swift in Sources */,
 				5A4143000000000000000001 /* AssistedActionsView.swift in Sources */,

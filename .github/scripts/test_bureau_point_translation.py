@@ -25,7 +25,7 @@ assert "agentID: AgentType.yohan.rawValue" in direct
 assert "as: .yohan, token: voiceToken" in direct
 assert "self.currentConversationId == conversation" in direct
 assert "startVoiceConversation" not in direct and "startListening" not in direct
-legacy = (root / "Views" / "LAMLegacyHomeView.swift").read_text().split("private func ask()", 1)[1]
+legacy = (root / "Views" / "LAMLegacyHomeView.swift").read_text().split("private func ask(_ typed: String", 1)[1]
 assert legacy.index("BureauAgentCallCommand.pointTranslation(clean)") < legacy.index("guard let model else")
 assert 'agentName: "Yohan"' in legacy
 assert send.index("LiveTranslationCommand.isActivationRequest(text)") < send.index("handleBureauAgentCall(text,")
