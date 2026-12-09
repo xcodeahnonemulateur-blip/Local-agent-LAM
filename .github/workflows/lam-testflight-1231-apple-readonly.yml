@@ -1,0 +1,67 @@
+name: LAM 1231 - Vérifier TestFlight chez Apple en lecture seule
+on:
+  push:
+    branches: [ci/lam-codemagic-testflight-1231]
+    paths: [.github/workflows/lam-testflight-1231-apple-readonly-trigger]
+permissions:
+  contents: read
+jobs:
+  apple:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Lire seulement la candidate 1231 et ses états TestFlight
+        env:
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/lam-asc-check"
+          "$RUNNER_TEMP/lam-asc-check/bin/python" -m pip --quiet install 'PyJWT[crypto]==2.10.1' 'requests==2.32.3'
+          "$RUNNER_TEMP/lam-asc-check/bin/python" - <<'PY'
+          from __future__ import annotations
+          import base64, os, re, time
+          import jwt, requests
+          APP="6836798813"
+          EXPECTED_PRE="3.1.2"
+          EXPECTED_BUILD="1231"
+          secret=os.environ["APP_STORE_CONNECT_PRIVATE_KEY"]
+          if "BEGIN PRIVATE KEY" not in secret: secret=base64.b64decode(secret).decode()
+          now=int(time.time())
+          token=jwt.encode({"iss":os.environ["APP_STORE_CONNECT_ISSUER_ID"],"iat":now,"exp":now+600,"aud":"appstoreconnect-v1"}, secret, algorithm="ES256", headers={"kid":os.environ["APP_STORE_CONNECT_KEY_ID"],"typ":"JWT"})
+          base="https://api.appstoreconnect.apple.com/v1"
+          def read(path, query=None):
+              r=requests.get(base+path,params=query,headers={"Authorization":f"Bearer {token}"},timeout=30,allow_redirects=False)
+              if r.status_code != 200: print(f"Apple GET HTTP {r.status_code}"); return None
+              return r.json()
+          def state(x): return x if isinstance(x,str) and re.fullmatch(r"[A-Z_]{1,60}",x) else "UNKNOWN"
+          r=read("/builds",{"filter[app]":APP,"filter[version]":EXPECTED_BUILD,"include":"preReleaseVersion","limit":10})
+          if r is None: raise SystemExit(2)
+          pres={x["id"]:x["attributes"].get("version") for x in r.get("included",[]) if x.get("type")=="preReleaseVersions"}
+          for b in r["data"]:
+              a=b["attributes"]
+              pre=(b.get("relationships",{}).get("preReleaseVersion",{}).get("data") or {}).get("id")
+              if a.get("version")!=EXPECTED_BUILD or pres.get(pre)!=EXPECTED_PRE: continue
+              bid=b["id"]
+              if re.fullmatch(r"[a-zA-Z0-9_-]+",bid) is None: raise SystemExit(2)
+              print("Build Apple : 3.1.2 (1231)")
+              print("Traitement Apple :",state(a.get("processingState")))
+              print("Expirée :",a.get("expired") is True)
+              e=a.get("usesNonExemptEncryption")
+              print("Déclaration chiffrement renseignée :", e is not None)
+              if state(a.get("processingState"))!="VALID": break
+              d=read(f"/builds/{bid}/buildBetaDetail")
+              if d:
+                  d=d["data"]["attributes"]
+                  print("État TestFlight interne :",state(d.get("internalBuildState")))
+                  print("État TestFlight externe :",state(d.get("externalBuildState")))
+              ga=read("/betaGroups",{"filter[app]":APP,"fields[betaGroups]":"hasAccessToAllBuilds,isInternalGroup","limit":200})
+              gb=read(f"/builds/{bid}/betaGroups",{"fields[betaGroups]":"isInternalGroup","limit":200})
+              if ga is not None: print("Groupe interne avec accès à toutes les builds :",any(x["attributes"].get("isInternalGroup") is True and x["attributes"].get("hasAccessToAllBuilds") is True for x in ga["data"]))
+              if gb is not None: print("Build affectée à un groupe interne :",any(x["attributes"].get("isInternalGroup") is True for x in gb["data"]))
+              break
+          else:
+              print("1231 absente pour l’instant chez Apple.")
+          PY

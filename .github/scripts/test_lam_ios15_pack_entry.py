@@ -12,7 +12,9 @@ class LegacyPackEntry(unittest.TestCase):
     def test_ios15_root_presents_same_engine_installer(self):
         self.assertIn("@available(iOS 15.0, *)\nstruct LAMLegacyHomeView", legacy)
         self.assertIn("UIHostingController(rootView: LAMLegacyHomeView())", app)
-        self.assertIn('drawerRow("Sarah Engine", icon: "cpu", selected: false) { present(.engine) }', legacy)
+        settings = legacy.split("        case .settings:", 1)[1].split("        case .engine:", 1)[0]
+        self.assertIn('Label("Sarah Engine", systemImage: "cpu")', settings)
+        self.assertNotIn('drawerRow("Sarah Engine"', legacy)
         self.assertIn('.accessibilityIdentifier("legacy.sarah-engine.open")', legacy)
         self.assertIn(".fullScreenCover(item: $presentedSheet, content: menuSheet)", legacy)
         self.assertNotIn(".sheet(item: $presentedSheet", legacy)
@@ -61,9 +63,11 @@ class LegacyPackEntry(unittest.TestCase):
     def test_legacy_shell_uses_top_modes_and_real_translate_entry(self):
         shell = legacy.split("private enum LegacyAppearance", 1)[0]
         self.assertIn('@State private var tab: Tab = .chat', shell)
-        self.assertIn('modeButton("Vision A", icon: "eye.fill", target: .studio)', shell)
-        self.assertIn('modeButton("Chat", icon: "bubble.left.and.bubble.right.fill", target: .chat)', shell)
-        self.assertIn('drawerRow("Traduire", icon: "waveform", selected: tab == .translate) { open(.translate) }', shell)
+        self.assertIn('LAMHomeChrome.mode("Vision", icon: "eye.fill", selected: tab == .studio)', shell)
+        self.assertIn('LAMHomeChrome.mode("Chat", icon: "bubble.left.and.bubble.right.fill", selected: tab == .chat)', shell)
+        for label in ("Chat", "Vision", "Vision A", "Traduire"):
+            self.assertNotIn(f'drawerRow("{label}"', shell)
+        self.assertIn('Label("Translate Live", systemImage: "waveform")', shell)
         self.assertNotIn("tabButton(", shell)
         self.assertIn("LegacyTranslateLiveView()", shell)
         self.assertIn("session.startPhone(voiceEnabled: readsTranslation)", legacy)
@@ -87,7 +91,8 @@ class LegacyPackEntry(unittest.TestCase):
         self.assertNotIn(r".environment(\.colorScheme,", apps)
         self.assertIn("NavigationView { ConnectionsSettingsView().toolbar { closeCatalogToolbar } }", legacy)
         self.assertIn('drawerRow("Skills",', legacy)
-        self.assertIn('drawerRow("Réglages",', legacy)
+        self.assertIn('Button { present(.settings) }', legacy)
+        self.assertIn('.accessibilityLabel("Réglages")', legacy)
         self.assertIn("LegacyAppearance.drawerSelection", legacy)
 
     def test_legacy_discussions_are_persisted_and_actions_use_the_same_history(self):
@@ -114,6 +119,22 @@ class LegacyPackEntry(unittest.TestCase):
         self.assertIn("view.isPlaying = active", legacy)
         self.assertIn("compact: true", legacy)
         self.assertNotIn("WKWebView", legacy)
+
+    def test_homes_share_palette_and_controls_without_agent_button_strip(self):
+        modern = (APP / "Views" / "ChatScreenView.swift").read_text(encoding="utf-8")
+        sidebar = (APP / "Views" / "SidebarView.swift").read_text(encoding="utf-8")
+        for home in (modern, legacy):
+            self.assertIn("LAMHomeChrome.menu", home)
+            self.assertRegex(home, r'LAMHomeChrome\.mode\(\s*"Vision"')
+            self.assertRegex(home, r'LAMHomeChrome\.mode\(\s*"Chat"')
+        self.assertIn("static let paper = LAMInterfaceColors.background", sidebar)
+        drawer = legacy.split("    private var drawer: some View", 1)[1].split("    private var drawerContent:", 1)[0]
+        self.assertIn("LAMInterfaceColors.background.ignoresSafeArea()", drawer)
+        self.assertNotIn("colorScheme", drawer)
+        studio = legacy.split("    private var studio: some View", 1)[1].split("private enum LegacyAppearance", 1)[0]
+        self.assertIn("Picker(\"Agent\", selection: $agent)", studio)
+        self.assertNotIn("Button { agent = item }", studio)
+        self.assertIn("LiteOfficeScene(selection: $agent", studio)
 
     def test_signed_legacy_model_no_redownload(self):
         self.assertIn('identifier.hasPrefix("iPhone9,")', content)

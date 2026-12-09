@@ -2,15 +2,15 @@
 # Reprend les étapes de .github/workflows/ios-build.yml et testflight-upload.yml.
 # Les secrets Apple sont transmis par .github/workflows/codemagic-ios.yml (secrets GitHub).
 workflows:
-  ios-testflight-1230:
-    name: LAM 1230 - iPhone et Watch vers TestFlight
+  ios-testflight-1231:
+    name: LAM 1231 - iPhone et Watch vers TestFlight
     instance_type: mac_mini_m2
     max_build_duration: 120
     environment:
       xcode: "27.2"
       cocoapods: default
       vars:
-        LAM_BUILD_NUMBER: "1230"
+        LAM_BUILD_NUMBER: "1231"
         LAM_APP_VERSION: "3.1.2"
         LAM_IOS_FRAMEWORK_MIN: "15.5"
         LAM_LEGACY_MODEL: "qwen2.5-0.5b-instruct-q2_k.gguf"
@@ -26,12 +26,12 @@ workflows:
           export RUNNER_TEMP="$root/.lam-run"
           mkdir -p "$RUNNER_TEMP"
           cd "$root"
-          if [[ -n "${CM_BRANCH:-}" && "$CM_BRANCH" != ci/lam-codemagic-testflight-1230 ]]; then
-            echo "La branche Codemagic ne correspond pas à la demande 1230."
+          if [[ -n "${CM_BRANCH:-}" && "$CM_BRANCH" != ci/lam-codemagic-testflight-1231 ]]; then
+            echo "La branche Codemagic ne correspond pas à la demande 1231."
             exit 1
           fi
           [[ "${LAM_EXPECTED_COMMIT:-}" =~ ^[0-9a-f]{40}$ && "$(git rev-parse HEAD)" == "$LAM_EXPECTED_COMMIT" ]] || {
-            echo "Le code téléchargé ne contient pas la candidate 1230."
+            echo "Le code téléchargé ne contient pas la candidate 1231."
             exit 1
           }
           echo "Architecture du shell : $(uname -m)"
@@ -130,7 +130,7 @@ workflows:
           export LAM_SIGN_IDENTITY="$IDENTITY"
           python3 -m venv "$RUNNER_TEMP/lam-apple-api"
           "$RUNNER_TEMP/lam-apple-api/bin/python" -m pip --quiet install 'PyJWT[crypto]==2.10.1'
-          "$RUNNER_TEMP/lam-apple-api/bin/python" .github/scripts/resolve_lam_pack_activity_profile.py "$SIGN/widget.mobileprovision" 1230
+          "$RUNNER_TEMP/lam-apple-api/bin/python" .github/scripts/resolve_lam_pack_activity_profile.py "$SIGN/widget.mobileprovision" 1231
           for TYPE in iphone watch widget; do
             security cms -D -i "$SIGN/$TYPE.mobileprovision" > "$SIGN/$TYPE-profile.plist"
             plutil -extract Entitlements xml1 -o "$SIGN/$TYPE-entitlements.plist" "$SIGN/$TYPE-profile.plist"
@@ -358,7 +358,7 @@ workflows:
                   output = output.replace(env[key], "[redacted]")
               print(output, end="" if output.endswith("\n") else "\n", flush=True)
               if code == 0:
-                  print("Build 1230 envoyé à App Store Connect.", flush=True)
+                  print("Build 1231 envoyé à App Store Connect.", flush=True)
                   break
               transient_preupload = re.search(r"GET APP SETTINGS[^\n]{0,180}\b500\b", output, re.I)
               may_have_uploaded = re.search(r"delivery id|no errors uploading|upload(?:ing)? (?:the |app|package|success)|\buploaded\b|\b100%\b", output, re.I)

@@ -463,15 +463,11 @@ public struct ChatScreenView: View {
         .modifier(WebsiteWorkspaceChrome(inVision: true))
     }
 
-    private var powderRose: Color { Color(red: 0.83, green: 0.59, blue: 0.65) }
-    private var roseMuted: Color { Color(red: 0.75, green: 0.58, blue: 0.63) }
-    private var deepPlum: Color { Color(red: 0.22, green: 0.12, blue: 0.19) }
-
     private var topBar: some View {
         VStack(spacing: 5) {
         ZStack {
             HStack {
-                glassCircleButton(systemName: "line.3.horizontal") {
+                LAMHomeChrome.menu {
                     HapticService.shared.buttonTap()
                     keyboard.dismiss()
                     viewModel.openDrawer()
@@ -484,20 +480,22 @@ public struct ChatScreenView: View {
             }
 
             HStack(spacing: 8) {
-                headerModeButton(
-                    title: "Vision",
+                LAMHomeChrome.mode(
+                    "Vision",
                     icon: "eye.fill",
                     selected: viewModel.isShowingBureau
                 ) {
+                    HapticService.shared.buttonTap()
                     selectMode(showBureau: true)
                 }
                 .accessibilityIdentifier("sarah.mode.vision")
 
-                headerModeButton(
-                    title: "Chat",
+                LAMHomeChrome.mode(
+                    "Chat",
                     icon: "bubble.left.and.bubble.right.fill",
                     selected: !viewModel.isShowingBureau
                 ) {
+                    HapticService.shared.buttonTap()
                     selectMode(showBureau: false)
                 }
                 .accessibilityIdentifier("sarah.mode.chat")
@@ -522,44 +520,6 @@ public struct ChatScreenView: View {
         viewModel.isShowingBureau = showBureau
     }
 
-    private func headerModeButton(
-        title: String,
-        icon: String,
-        selected: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button {
-            HapticService.shared.buttonTap()
-            action()
-        } label: {
-            Label(title, systemImage: icon)
-                .font(.system(size: 13, weight: .semibold, design: .rounded))
-                .foregroundColor(deepPlum)
-                .padding(.horizontal, 13)
-                .frame(height: 42)
-                .background(
-                    Capsule().fill(selected ? powderRose : roseMuted)
-                )
-                .overlay(Capsule().stroke(Color.white.opacity(selected ? 0.24 : 0.12), lineWidth: 1))
-        }
-        .buttonStyle(PlainButtonStyle())
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private func glassCircleButton(
-        systemName: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Image(systemName: systemName)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundColor(.white)
-                .frame(width: 44, height: 44)
-                .background(Circle().fill(viewModel.isShowingBureau ? deepPlum : deepPlum.opacity(0.85)))
-                .overlay(Circle().strokeBorder(roseMuted.opacity(0.65), lineWidth: 1))
-        }
-        .buttonStyle(ScaleBounceButtonStyle())
-    }
 }
 
 /// Brief utilisé par la détection de demandes de création de site.

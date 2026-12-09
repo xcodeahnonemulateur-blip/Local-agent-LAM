@@ -24,6 +24,37 @@ enum LAMInterfaceColors {
     static let error = adaptive(0x942F42, 0xFFB7C0)
 }
 
+/// Navigation controls shared by the lightweight and standard homes.
+@available(iOS 15.0, *)
+enum LAMHomeChrome {
+    static func mode(_ title: String, icon: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .foregroundColor(selected ? LAMInterfaceColors.ink : LAMInterfaceColors.muted)
+                .padding(.horizontal, 13)
+                .frame(minHeight: 44)
+                .background(Capsule().fill(selected ? LAMInterfaceColors.rose : LAMInterfaceColors.surface))
+                .overlay(Capsule().strokeBorder(LAMInterfaceColors.ink.opacity(0.10)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    static func menu(action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: "line.3.horizontal")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundColor(LAMInterfaceColors.ink)
+                .frame(width: 44, height: 44)
+                .background(Circle().fill(LAMInterfaceColors.surface))
+                .overlay(Circle().strokeBorder(LAMInterfaceColors.ink.opacity(0.10)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Ouvrir le menu")
+    }
+}
+
 // Shared visual language from the approved discussions drawer.
 private enum LAMDrawerPalette {
     static let paper = LAMInterfaceColors.background

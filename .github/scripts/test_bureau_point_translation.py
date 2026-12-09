@@ -17,7 +17,17 @@ handler = viewmodel.split("private func handleBureauAgentCall(", 1)[1].split(
 assert "self.sendMessage(cleaned, isSpokenInput: true)" in viewmodel
 assert "sendMessage(explicitText, isSpokenInput: false)" in viewmodel
 assert "let canRoutePointTranslation = isShowingBureau" in send
-assert "pointTranslation == nil && !opensWebsite" in send
+assert "pointTranslation == nil && chatPointTranslation?.word == nil && !opensWebsite" in send
+assert send.index("LiveTranslationCommand.isActivationRequest(text)") < send.index("translatePointInChat(word, request:")
+assert send.index("translatePointInChat(word, request:") < send.index("multiAgentCoordinator.routeAndProcess(query:")
+direct = viewmodel.split("private func translatePointInChat", 1)[1].split("private func handleBureauAgentCall", 1)[0]
+assert "agentID: AgentType.yohan.rawValue" in direct
+assert "as: .yohan, token: voiceToken" in direct
+assert "self.currentConversationId == conversation" in direct
+assert "startVoiceConversation" not in direct and "startListening" not in direct
+legacy = (root / "Views" / "LAMLegacyHomeView.swift").read_text().split("private func ask()", 1)[1]
+assert legacy.index("BureauAgentCallCommand.pointTranslation(clean)") < legacy.index("guard let model else")
+assert 'agentName: "Yohan"' in legacy
 assert send.index("LiveTranslationCommand.isActivationRequest(text)") < send.index("handleBureauAgentCall(text,")
 assert "if !opensWebsite, handleBureauAgentCall(text," in send
 website_route = send.split("if opensWebsite {", 1)[1].split("\n        }", 1)[0]
@@ -26,7 +36,7 @@ assert website_route.index("websiteBuildRequest =") < website_route.index("burea
 assert "pendingCall?.conversationID == conversationID" in handler
 assert "pendingCall?.stage == .awaitingWord" in handler
 assert "preferredTarget: chosenTarget" in handler
-assert "BureauAgentChatLocal.translate(payload, preferredTarget: preferredTarget)" in handler
+assert "payload, preferredTarget: preferredTarget, preferredSource: pointTranslation?.source?.rawValue" in handler
 assert "agentID: AgentType.yohan.rawValue" in handler
 assert "originalVoiceSession == self.voiceSessionGeneration" in handler
 assert "!self.isVoiceMicrophoneMuted" in handler
@@ -43,6 +53,9 @@ parser_cases = [
     ("Traduis en hébreu « merci beaucoup »", "he", "merci beaucoup"),
     ("Ça veut dire quoi שלום ?", None, "שלום"),
     ("Que veut dire le mot shalom ?", None, "shalom"),
+    ("je veux que tu me dis comment on dit bonjour en français en hébreu", "he", "bonjour"),
+    ("Sarah, tu peux me dire comment dit-on bonjour en hébreu ?", "he", "bonjour"),
+    ("Comment dire \"good morning\" en anglais vers français ?", "fr", "good morning"),
 ]
 not_point_cases = [
     "Translate Live", "Active la traduction en direct", "Ne traduis pas en hébreu",
@@ -77,6 +90,7 @@ body += '''
 precondition(LiveTranslationCommand.isActivationRequest("Active la traduction en direct"))
 precondition(LiveTranslationCommand.isActivationRequest("Translate Live"))
 precondition(LiveTranslationCommand.isSpokenFrenchActivationRequest("Je veux traduire en français"))
+precondition(BureauAgentCallCommand.pointTranslation("comment on dit bonjour en français en hébreu")?.source == .french)
 precondition(BureauAgentCallCommand.startsYohanCall("Sarah, appelle Yohan"))
 precondition(BureauAgentCallCommand.pointWord("« merci beaucoup »") == "merci beaucoup")
 precondition(BureauAgentCallCommand.pointWord("Crée un site") == nil)

@@ -1,0 +1,115 @@
+name: LAM 1231 - démarrer uniquement Codemagic
+on:
+  push:
+    branches: [ci/lam-codemagic-testflight-1231]
+    paths: [.github/workflows/lam-codemagic-start-1231-trigger]
+permissions:
+  contents: read
+concurrency:
+  group: lam-testflight-single-provider
+  cancel-in-progress: false
+jobs:
+  handoff:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build_id: ${{ steps.start.outputs.build_id }}
+    steps:
+      - name: Demander une seule compilation Codemagic
+        id: start
+        env:
+          CM_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_DISTRIBUTION_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_P12_BASE64 }}
+          APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD }}
+          APPLE_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+          APPLE_WATCH_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_WATCH_PROVISIONING_PROFILE_BASE64 }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          APP='6b0f1f7564213f4882e31ac5'
+          test "$GITHUB_REF_NAME" = 'ci/lam-codemagic-testflight-1231'
+          for key in CM_TOKEN APPLE_TEAM_ID APPLE_DISTRIBUTION_CERTIFICATE_P12_BASE64 APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD APPLE_PROVISIONING_PROFILE_BASE64 APPLE_WATCH_PROVISIONING_PROFILE_BASE64 APP_STORE_CONNECT_KEY_ID APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_PRIVATE_KEY; do
+            if [[ -z "${!key:-}" ]]; then echo "::error::Accès de compilation manquant : $key"; exit 1; fi
+          done
+          PAYLOAD=$(mktemp); RESPONSE=$(mktemp)
+          trap 'rm -f "$PAYLOAD" "$RESPONSE"' EXIT
+          jq -n --arg app "$APP" --arg branch "$GITHUB_REF_NAME" --arg commit "$GITHUB_SHA" '{appId: $app, workflowId: "ios-testflight-1231", branch: $branch, environment: {variables: {LAM_EXPECTED_COMMIT:$commit, APPLE_TEAM_ID:env.APPLE_TEAM_ID, APPLE_DISTRIBUTION_CERTIFICATE_P12_BASE64:env.APPLE_DISTRIBUTION_CERTIFICATE_P12_BASE64, APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD:env.APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD, APPLE_PROVISIONING_PROFILE_BASE64:env.APPLE_PROVISIONING_PROFILE_BASE64, APPLE_WATCH_PROVISIONING_PROFILE_BASE64:env.APPLE_WATCH_PROVISIONING_PROFILE_BASE64, APP_STORE_CONNECT_KEY_ID:env.APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID:env.APP_STORE_CONNECT_ISSUER_ID, APP_STORE_CONNECT_PRIVATE_KEY:env.APP_STORE_CONNECT_PRIVATE_KEY}}}' > "$PAYLOAD"
+          CODE=$(curl -sS --max-time 45 -o "$RESPONSE" -w '%{http_code}' -X POST https://api.codemagic.io/builds -H 'Content-Type: application/json' -H "x-auth-token: $CM_TOKEN" --data-binary "@$PAYLOAD")
+          if [[ ! "$CODE" =~ ^2[0-9][0-9]$ ]]; then echo "::error::Codemagic a refusé la demande (HTTP $CODE). Aucune relance automatique."; exit 1; fi
+          BUILD_ID=$(jq -er '.buildId // .build_id // .id' "$RESPONSE")
+          [[ "$BUILD_ID" =~ ^[A-Za-z0-9_-]+$ ]]
+          echo "build_id=$BUILD_ID" >> "$GITHUB_OUTPUT"
+          echo "Codemagic build: https://codemagic.io/app/$APP/build/$BUILD_ID" | tee -a "$GITHUB_STEP_SUMMARY"
+  monitor:
+    needs: handoff
+    runs-on: ubuntu-latest
+    timeout-minutes: 137
+    steps:
+      - name: Observer Codemagic sans compiler sur GitHub
+        env:
+          CM_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
+          CM_BUILD_ID: ${{ needs.handoff.outputs.build_id }}
+        run: |
+          set -euo pipefail
+          umask 077
+          RESP=$(mktemp)
+          trap 'rm -f "$RESP"' EXIT
+          URL="https://api.codemagic.io/builds/$CM_BUILD_ID"
+          for _ in $(seq 1 128); do
+            CODE=$(curl -sS --max-time 15 -o "$RESP" -w '%{http_code}' "$URL" -H "x-auth-token: $CM_TOKEN") || CODE=000
+            if [[ "$CODE" == 404 || "$CODE" == 410 ]]; then
+              URL="https://api.codemagic.io/api/v3/builds/$CM_BUILD_ID"
+              CODE=$(curl -sS --max-time 15 -o "$RESP" -w '%{http_code}' "$URL" -H "x-auth-token: $CM_TOKEN") || CODE=000
+            fi
+            if [[ "$CODE" =~ ^2[0-9][0-9]$ ]]; then
+              STATUS=$(jq -r '(.build.status // .data.status // .status // "unknown") | ascii_downcase' "$RESP")
+              case "$STATUS" in
+                finished|success|succeeded) echo 'Codemagic : build et envoi TestFlight terminés.'; exit 0 ;;
+                failed|canceled|cancelled|aborted|timed_out|timeout|skipped)
+          python3 - "$RESP" "$CM_BUILD_ID" <<'PY' || true
+          import json,os,pathlib,re,subprocess,sys,tempfile
+          p,bid=sys.argv[1:]
+          if not re.fullmatch(r"[a-f0-9]{24}",bid): sys.exit(0)
+          b=json.loads(pathlib.Path(p).read_text())
+          b=b.get("build",b)
+          allowed=("Vérifier Xcode et la branche","Vérifier les voix natives, les commandes, les gestes et la reprise Watch","Vérifier les secrets Apple","Vérifier le pont vocal du site déjà présent dans le code","Préparer les profils iPhone, Watch et widget avant compilation","Build or restore llama.cpp v0.4.1 XCFramework","Build or restore Whisper XCFramework","Integrate CocoaPods dependencies (Google ML Kit, minimum iOS 15.5)","Numéro de build","Compiler l'app iPhone + Watch","Whisper multilingue vérifié, licences et catalogue","Ajouter frameworks, Whisper et licences","Signer iPhone, Watch et widget (certificat Distribution)","Envoyer à TestFlight")
+          for s in b.get("buildActions", b.get("actions",[])):
+              if str(s.get("status",s.get("state",""))).lower()!="failed": continue
+              name=s.get("name")
+              if name in allowed: print("Étape Codemagic en échec :",name)
+              sid=s.get("_id") or s.get("id")
+              if not isinstance(sid,str) or not re.fullmatch(r"[a-f0-9]{24}",sid): continue
+              url=f"https://api.codemagic.io/builds/{bid}/step/{sid}"
+              with tempfile.NamedTemporaryFile() as f:
+                  result=subprocess.run(["curl","-sS","--max-time","20","-H","x-auth-token: "+os.environ["CM_TOKEN"],"-o",f.name,"-w","%{http_code}",url],capture_output=True,text=True)
+                  if result.stdout!="200": continue
+                  lines=pathlib.Path(f.name).read_text(errors="replace").splitlines()
+                  for line in lines:
+                      m=re.search(r"\b([A-Za-z][A-Za-z0-9_]+\.swift:\d+:\d+):\s*error:\s*(.+)",line)
+                      if m:
+                          msg=m[2].replace("‘","'").replace("’","'").replace("“",'"').replace("”",'"').strip()
+                          if re.fullmatch(r"""[a-zA-Z0-9 !'"()\[\]<>:;?.,_@=+&*\-]{1,250}""",msg):
+                              print("Erreur Swift :",m[1],msg)
+                      if re.search(r"\b(no space left|not enough disk space)\b",line,re.I): print("Cause Codemagic : stockage local saturé")
+                      if re.search(r"error:.*(?:signing|provisioning|certificate)",line,re.I): print("Cause Codemagic : erreur de signature")
+                      if re.search(r"\b(?:ITMS|STATE_ERROR)[-_ ]?\d{4,6}\b",line): print("Validation Apple :",re.search(r"\b(?:ITMS|STATE_ERROR)[-_ ]?\d{4,6}\b",line)[0])
+          PY
+                  echo "::error::Codemagic a terminé avec le statut $STATUS."
+                  exit 1 ;;
+                initializing|waiting|queued|fetching|preparing|building|testing|publishing|finishing|running|pending|created) echo "Codemagic : $STATUS" ;;
+                *) echo 'Codemagic : statut non final non reconnu.' ;;
+              esac
+            elif [[ "$CODE" == 401 || "$CODE" == 403 || "$CODE" == 404 || "$CODE" == 410 ]]; then
+              echo "::error::Build Codemagic lancée, suivi API indisponible (HTTP $CODE)."; exit 2
+            else
+              echo "Codemagic : état temporairement indisponible (HTTP $CODE)."
+            fi
+            sleep 60
+          done
+          echo '::warning::Codemagic ne signale pas encore un résultat final ; ne pas relancer à l’aveugle.'
+          exit 2

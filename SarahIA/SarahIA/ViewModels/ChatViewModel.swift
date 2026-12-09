@@ -86,6 +86,7 @@ enum BureauAgentCallCommand {
         enum Target: String, Equatable { case hebrew = "he", french = "fr", english = "en" }
         let target: Target?
         let word: String?
+        var source: Target? = nil
     }
 
     /// Une commande courte et autonome, jamais un fragment trouvé dans une autre demande.
@@ -109,6 +110,21 @@ enum BureauAgentCallCommand {
             }) {
                 return PointTranslation(target: target, word: nil)
             }
+        }
+
+        // « Comment on dit … » is a point question, not a request to open the live microphone.
+        let howToSay = #"(?i)^\s*(?:sarah[\s,:]+)?(?:(?:(?:je veux|je voudrais|j['’]aimerais)\s+que\s+tu\s+me\s+di(?:s|ses)|dis[- ]moi|(?:tu peux|peux[- ]tu)\s+me\s+dire)[\s,:]+)?comment\s+(?:on\s+dit|dit[- ]on|dire)\s+(?:le\s+mot\s+)?"#
+        let language = #"(h[ée]breu|fran[çc]ais|anglais)"#
+        let ending = #"\s*[.?!]*\s*$"#
+        if let values = captures(howToSay + #"(.+?)\s+en\s+"# + language + #"[\s,]+\s*(?:vers|en)\s+"# + language + ending, in: input),
+           let word = pointWord(values[0]),
+           let source = options.first(where: { $0.0 == normalize(values[1]) })?.1,
+           let target = options.first(where: { $0.0 == normalize(values[2]) })?.1 {
+            return PointTranslation(target: target, word: word, source: source)
+        }
+        if let values = captures(howToSay + #"(.+?)\s+en\s+"# + language + ending, in: input),
+           let word = pointWord(values[0]), let target = options.first(where: { $0.0 == normalize(values[1]) })?.1 {
+            return PointTranslation(target: target, word: word)
         }
 
         // Les captures proviennent du texte d'origine : conserver accents, apostrophes et hébreu.
@@ -190,7 +206,9 @@ enum BureauAgentChatLocal {
         let attribution: String
     }
 
-    static func translate(_ payload: String, preferredTarget: TranslationEngine.TargetLanguage? = nil) async -> Translation {
+    static func translate(
+        _ payload: String, preferredTarget: TranslationEngine.TargetLanguage? = nil, preferredSource: String? = nil
+    ) async -> Translation {
         let engine = TranslationEngine.shared
         let intent = engine.parseTranslationIntent(input: payload)
         let bare = payload.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
@@ -199,7 +217,7 @@ enum BureauAgentChatLocal {
         let sourceText = canonicalHebrew ?? sample
         let requestedTarget = intent?.targetLanguage ?? preferredTarget
         let source = canonicalHebrew != nil && requestedTarget != .hebrew
-            ? "he" : (intent?.sourceLanguage ?? engine.detectLanguage(text: sample))
+            ? "he" : (preferredSource ?? intent?.sourceLanguage ?? engine.detectLanguage(text: sample))
         let target: TranslationEngine.TargetLanguage = requestedTarget ?? (source == "he" ? .french : .hebrew)
         let result = await engine.translateDetailed(
             text: source == "he" ? sourceText : sample, sourceLang: source, targetLang: target,
@@ -1257,9 +1275,11 @@ public final class ChatViewModel: ObservableObject {
         let opensWebsite = WebsiteBrief.shouldOpenBuilder(for: text)
         let canRoutePointTranslation = isShowingBureau && bureauWebsiteRequest == nil &&
             !isShowingWebsiteBuilder && !opensWebsite
+        let chatPointTranslation = !isShowingBureau && !opensWebsite && !isShowingWebsiteBuilder
+            ? BureauAgentCallCommand.pointTranslation(text) : nil
         let pointTranslation = canRoutePointTranslation ? BureauAgentCallCommand.pointTranslation(text) : nil
         let spokenActivation = isSpokenInput && isContinuousConversationActive &&
-            pointTranslation == nil && !opensWebsite &&
+            pointTranslation == nil && chatPointTranslation?.word == nil && !opensWebsite &&
             LiveTranslationCommand.isSpokenFrenchActivationRequest(text)
         if LiveTranslationCommand.isActivationRequest(text) || spokenActivation || contextualHelp {
             bureauAgentCall = nil
@@ -1277,6 +1297,11 @@ public final class ChatViewModel: ObservableObject {
             isTyping = false
             voiceStatus = .idle
             SarahActionCoordinator.shared.dispatch(.openLiveTranslation)
+            return
+        }
+
+        if let request = chatPointTranslation, let word = request.word {
+            translatePointInChat(word, request: request)
             return
         }
 
@@ -1411,6 +1436,30 @@ public final class ChatViewModel: ObservableObject {
         }
     }
 
+    private func translatePointInChat(_ word: String, request: BureauAgentCallCommand.PointTranslation) {
+        bureauAgentCall = nil
+        let requestID = UUID()
+        let conversation = currentConversationId
+        let voiceToken = bureauAgentChatVoiceToken()
+        let target = request.target.flatMap { TranslationEngine.TargetLanguage(rawValue: $0.rawValue) }
+        textRequestID = requestID
+        isTyping = true
+        voiceStatus = isContinuousConversationActive ? .processing : .idle
+        Task { [weak self] in
+            let result = await BureauAgentChatLocal.translate(
+                word, preferredTarget: target, preferredSource: request.source?.rawValue
+            )
+            guard let self, self.textRequestID == requestID, self.currentConversationId == conversation else { return }
+            self.textRequestID = nil
+            self.isTyping = false
+            self.voiceStatus = .idle
+            self.activeAgent = .yohan
+            self.appendMessage(Message(content: result.display + result.attribution, isFromUser: false,
+                                       agentID: AgentType.yohan.rawValue))
+            self.speakBureauAgentChatReply(result.spoken, as: .yohan, token: voiceToken)
+        }
+    }
+
     /// Un appel est une interaction locale du bureau, pas un appel téléphonique.
     /// Les commandes explicites Translate Live ont déjà été filtrées avant ce point.
     private func handleBureauAgentCall(
@@ -1513,7 +1562,9 @@ public final class ChatViewModel: ObservableObject {
         Task { [weak self] in
             let result: BureauAgentChatLocal.Translation
             if let preferredTarget {
-                result = await BureauAgentChatLocal.translate(payload, preferredTarget: preferredTarget)
+                result = await BureauAgentChatLocal.translate(
+                    payload, preferredTarget: preferredTarget, preferredSource: pointTranslation?.source?.rawValue
+                )
             } else {
                 result = await BureauAgentChatLocal.translate(payload)
             }

@@ -47,17 +47,18 @@ struct LAMLegacyHomeView: View {
                         .allowsHitTesting(tab == .chat)
                         .accessibilityHidden(tab != .chat)
                         .padding(.top, 56)
+                        .environment(\.colorScheme, .dark) // Fixed dark conversation backdrop only.
                     if translationOpened {
                         LegacyTranslateLiveView()
                             .opacity(tab == .translate ? 1 : 0)
                             .allowsHitTesting(tab == .translate)
                             .accessibilityHidden(tab != .translate)
                             .padding(.top, 56)
+                            .environment(\.colorScheme, .dark)
                     }
                     topBar
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .environment(\.colorScheme, .dark) // The existing Vision and Chat surface is deliberately dark.
                 .accessibilityHidden(drawerOpen)
 
                 if drawerOpen {
@@ -117,22 +118,15 @@ struct LAMLegacyHomeView: View {
     private var topBar: some View {
         ZStack {
             HStack {
-                Button { setDrawer(true) } label: {
-                    Image(systemName: "line.3.horizontal")
-                        .font(.system(size: 17, weight: .semibold))
-                        .frame(width: 44, height: 44)
-                        .background(Circle().fill(.ultraThinMaterial))
-                        .overlay(Circle().strokeBorder(.white.opacity(0.14)))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Ouvrir le menu")
-                .accessibilityIdentifier("legacy.menu.button")
+
+                LAMHomeChrome.menu { setDrawer(true) }
+                    .accessibilityIdentifier("legacy.menu.button")
                 Spacer()
             }
             HStack(spacing: 8) {
-                modeButton("Vision A", icon: "eye.fill", target: .studio)
+                LAMHomeChrome.mode("Vision", icon: "eye.fill", selected: tab == .studio) { open(.studio) }
                     .accessibilityIdentifier("legacy.mode.vision")
-                modeButton("Chat", icon: "bubble.left.and.bubble.right.fill", target: .chat)
+                LAMHomeChrome.mode("Chat", icon: "bubble.left.and.bubble.right.fill", selected: tab == .chat) { open(.chat) }
                     .accessibilityIdentifier("legacy.mode.chat")
             }
         }
@@ -140,26 +134,47 @@ struct LAMLegacyHomeView: View {
         .padding(.top, 6)
     }
 
-    private func modeButton(_ title: String, icon: String, target: Tab) -> some View {
-        Button { open(target) } label: {
-            Label(title, systemImage: icon)
-                .font(.system(size: 13, weight: .semibold, design: .rounded))
-                .foregroundColor(LegacyAppearance.deepPlum)
-                .padding(.horizontal, 13)
-                .frame(minHeight: 44)
-                .background(Capsule().fill(target == tab ? LegacyAppearance.powderRose : LegacyAppearance.roseMuted))
-                .overlay(Capsule().strokeBorder(.white.opacity(target == tab ? 0.24 : 0.12)))
+    private var drawer: some View {
+        VStack(spacing: 0) {
+            ScrollView(.vertical, showsIndicators: false) {
+                drawerContent
+            }
+            drawerFooter
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(target == tab ? .isSelected : [])
+        .foregroundColor(LAMInterfaceColors.ink)
+        .background(LAMInterfaceColors.background.ignoresSafeArea())
+        .accessibilityIdentifier("legacy.drawer")
     }
 
-    private var drawer: some View {
-        ScrollView {
-            drawerContent
+    private var drawerFooter: some View {
+        HStack(spacing: 12) {
+            Button {
+                chatIdentity = UUID()
+                open(.chat)
+            } label: {
+                Label("Nouveau chat", systemImage: "square.and.pencil")
+                    .font(.subheadline.bold())
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 48)
+                    .background(LAMInterfaceColors.rose, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("legacy.menu.new-chat")
+
+            Spacer(minLength: 4)
+
+            Button { present(.settings) } label: {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 18, weight: .semibold))
+                    .frame(width: 48, height: 48)
+                    .background(LAMInterfaceColors.surface, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Réglages")
+            .accessibilityIdentifier("legacy.menu.settings")
         }
-        .background(LegacyAppearance.drawerBackground.ignoresSafeArea())
-        .accessibilityIdentifier("legacy.drawer")
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
     }
 
     private var drawerContent: some View {
@@ -183,27 +198,12 @@ struct LAMLegacyHomeView: View {
 
             discussionSearch
 
-            drawerRow("Nouveau chat", icon: "square.and.pencil", selected: false) {
-                chatIdentity = UUID()
-                open(.chat)
-            }
-            .accessibilityIdentifier("legacy.menu.new-chat")
             drawerRow("Apps", icon: "square.grid.2x2", selected: false) { present(.apps) }
                 .accessibilityIdentifier("legacy.menu.apps")
             drawerRow("Connexions", icon: "at", selected: false) { present(.connections) }
                 .accessibilityIdentifier("legacy.menu.connections")
             drawerRow("Skills", icon: "sparkles.rectangle.stack", selected: false) { present(.skills) }
                 .accessibilityIdentifier("legacy.menu.skills")
-            Divider().padding(.vertical, 6)
-            drawerRow("Chat", icon: "bubble.left.and.bubble.right", selected: tab == .chat) { open(.chat) }
-            drawerRow("Vision A", icon: "eye", selected: tab == .studio) { open(.studio) }
-            drawerRow("Traduire", icon: "waveform", selected: tab == .translate) { open(.translate) }
-                .accessibilityIdentifier("legacy.menu.translate")
-            Divider().padding(.vertical, 6)
-            drawerRow("Sarah Engine", icon: "cpu", selected: false) { present(.engine) }
-                .accessibilityIdentifier("legacy.sarah-engine.open")
-            drawerRow("Réglages", icon: "gearshape", selected: false) { present(.settings) }
-                .accessibilityIdentifier("legacy.menu.settings")
             Divider().padding(.vertical, 6)
             discussionHistory
         }
@@ -315,6 +315,7 @@ struct LAMLegacyHomeView: View {
                         NavigationLink(destination: SarahEngineInstallerView(engine: SarahEnginePackInstaller.shared)) {
                             Label("Sarah Engine", systemImage: "cpu")
                         }
+                        .accessibilityIdentifier("legacy.sarah-engine.open")
                         NavigationLink(destination: ConnectionsSettingsView()) {
                             Label("Connexions", systemImage: "at")
                         }
@@ -342,7 +343,7 @@ struct LAMLegacyHomeView: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
                 .padding(.horizontal, 10)
-                .foregroundColor(selected ? LegacyAppearance.deepPlum : LegacyAppearance.drawerInk)
+                .foregroundColor(LAMInterfaceColors.ink)
                 .background(selected ? LegacyAppearance.drawerSelection : Color.clear,
                             in: RoundedRectangle(cornerRadius: 12))
         }
@@ -356,31 +357,23 @@ struct LAMLegacyHomeView: View {
                 .ignoresSafeArea()
                 .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 4) {
+            Menu {
+                Picker("Agent", selection: $agent) {
                     ForEach(LiteOfficeAgent.allCases) { item in
-                        Button { agent = item } label: {
-                            Text(item.label)
-                                .font(.caption.weight(.semibold))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.72)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .foregroundColor(item == agent ? LegacyAppearance.deepPlum : .primary)
-                                .background(item == agent ? LegacyAppearance.powderRose : .white.opacity(0.08),
-                                            in: RoundedRectangle(cornerRadius: 10))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(item == agent ? .isSelected : [])
+                        Text(item.label).tag(item)
                     }
                 }
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(agent.role).font(.footnote.weight(.semibold))
-                    Text("Touchez un bureau pour choisir un agent.")
-                        .font(.caption).foregroundColor(.secondary)
-                }
+            } label: {
+                Label(agent.label, systemImage: "person.crop.circle")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(LAMInterfaceColors.ink)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
+                    .background(LAMInterfaceColors.surface, in: Capsule())
             }
-            .padding(10)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
+            .accessibilityLabel("Choisir un agent")
+            .accessibilityValue(agent.label)
+            .accessibilityIdentifier("legacy.vision.agent-picker")
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
         }
@@ -392,8 +385,6 @@ private enum LegacyAppearance {
     static let powderRose = Color(red: 0.83, green: 0.59, blue: 0.65)
     static let roseMuted = Color(red: 0.75, green: 0.58, blue: 0.63)
     static let deepPlum = Color(red: 0.22, green: 0.12, blue: 0.19)
-    static let drawerBackground = LAMInterfaceColors.background
-    static let drawerInk = LAMInterfaceColors.ink
     static let drawerSelection = LAMInterfaceColors.rose
     static let officeBackground = UIColor(red: 0.09, green: 0.06, blue: 0.11, alpha: 1)
     static let background = RadialGradient(
@@ -818,6 +809,7 @@ private struct LegacyChatTurn: Identifiable, Codable {
     var id = UUID()
     let question: String
     var answer: String?
+    var agentName: String? = nil
 }
 
 private struct LegacyConversation: Identifiable, Codable {
@@ -853,9 +845,10 @@ private final class LegacyConversationHistory: ObservableObject {
         persist()
     }
 
-    func answer(_ text: String, to turnID: UUID, in conversationID: UUID) {
+    func answer(_ text: String, to turnID: UUID, in conversationID: UUID, agentName: String? = nil) {
         guard let index = conversations.firstIndex(where: { $0.id == conversationID }),
               let turnIndex = conversations[index].turns.firstIndex(where: { $0.id == turnID }) else { return }
+        conversations[index].turns[turnIndex].agentName = agentName
         conversations[index].turns[turnIndex].answer = text
         persist()
     }
@@ -932,7 +925,12 @@ private struct LegacyBundledChatView: View {
                                         .background(LegacyAppearance.powderRose, in: RoundedRectangle(cornerRadius: 16))
                                 }
                                 if let answer = turn.answer {
-                                    Text(answer).textSelection(.enabled)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        if let agentName = turn.agentName {
+                                            Text(agentName).font(.caption.weight(.semibold))
+                                        }
+                                        Text(answer).textSelection(.enabled)
+                                    }
                                         .padding(11)
                                         .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 16))
                                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -958,7 +956,7 @@ private struct LegacyBundledChatView: View {
                 TextField("Ta question…", text: $input)
                     .focused($composing)
                     .submitLabel(.send).onSubmit(ask)
-                    .disabled(model == nil || busy)
+                    .disabled(busy)
                     .padding(.leading, 14)
                 Button(action: ask) {
                     Image(systemName: "arrow.up")
@@ -969,7 +967,7 @@ private struct LegacyBundledChatView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Envoyer")
-                .disabled(model == nil || busy || input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(busy || input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .padding(4)
             .background(.ultraThinMaterial, in: Capsule())
@@ -994,9 +992,31 @@ private struct LegacyBundledChatView: View {
 
     private func ask() {
         let clean = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let model, !busy, !clean.isEmpty else { return }
+        guard !busy, !clean.isEmpty else { return }
         guard clean.utf8.count <= 320 else {
             status = "Écris une question plus courte."
+            return
+        }
+        if let request = BureauAgentCallCommand.pointTranslation(clean), let word = request.word {
+            let turn = LegacyChatTurn(question: clean, answer: nil)
+            let target = request.target.flatMap { TranslationEngine.TargetLanguage(rawValue: $0.rawValue) }
+            history.append(turn, to: conversationID)
+            input = ""
+            composing = false
+            busy = true
+            status = "Yohan traduit…"
+            Task { @MainActor in
+                let result = await BureauAgentChatLocal.translate(
+                    word, preferredTarget: target, preferredSource: request.source?.rawValue
+                )
+                history.answer(result.display + result.attribution, to: turn.id, in: conversationID, agentName: "Yohan")
+                busy = false
+                status = ""
+            }
+            return
+        }
+        guard let model else {
+            status = "Cette version ne contient pas un modèle local utilisable."
             return
         }
         let safe = clean.replacingOccurrences(of: "<|", with: "")
