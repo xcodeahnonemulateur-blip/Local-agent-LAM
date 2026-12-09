@@ -1,0 +1,45 @@
+name: LAM 1232 - Lire l’étape actuelle Codemagic
+on:
+  push:
+    branches: [ci/lam-codemagic-testflight-1232]
+    paths: [.github/workflows/lam-1232-cm-current-status.yml]
+permissions:
+  contents: read
+jobs:
+  state:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Lire l’état sans relancer
+        env:
+          CM_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          umask 077
+          B=$(mktemp); A=$(mktemp)
+          trap 'rm -f "$B" "$A"' EXIT
+          id=6b193cc236efd48bbb86aaca
+          base=https://api.codemagic.io
+          status=$(curl -sS --max-time 15 -o "$B" -w '%{http_code}' -H "x-auth-token: $CM_TOKEN" "$base/builds/$id")
+          if [[ "$status" != 200 ]]; then
+            status=$(curl -sS --max-time 15 -o "$B" -w '%{http_code}' -H "x-auth-token: $CM_TOKEN" "$base/api/v3/builds/$id")
+          fi
+          [[ "$status" == 200 ]] || { echo "État non consultable : HTTP $status"; exit 1; }
+          jq -r '(.build.status // .data.status // .status // "") | tostring | ascii_downcase | if test("^[a-z_]{1,35}$") then "État Codemagic : " + . else "État Codemagic : non lisible" end' "$B"
+          status=$(curl -sS --max-time 15 -o "$A" -w '%{http_code}' -H "x-auth-token: $CM_TOKEN" "$base/api/v3/builds/$id/actions")
+          if [[ "$status" != 200 ]]; then cp "$B" "$A"; fi
+          python3 - "$A" <<'PY'
+          import json,re,sys
+          root=json.load(open(sys.argv[1]))
+          safe=("Vérifier Xcode et la branche","Vérifier les voix natives, les commandes, les gestes et la reprise Watch","Vérifier les secrets Apple","Vérifier le pont vocal du site déjà présent dans le code","Préparer les profils iPhone, Watch et widget avant compilation","Build or restore llama.cpp v0.4.1 XCFramework","Build or restore Whisper XCFramework","Integrate CocoaPods dependencies (Google ML Kit, minimum iOS 15.5)","Numéro de build","Compiler l'app iPhone + Watch","Whisper multilingue vérifié, licences et catalogue","Ajouter frameworks, Whisper et licences","Signer iPhone, Watch et widget (certificat Distribution)","Envoyer à TestFlight")
+          def walk(x):
+              if isinstance(x,list):
+                  for z in x: walk(z)
+              elif isinstance(x,dict):
+                  name=x.get("name")
+                  flag=str(x.get("status",x.get("state",""))).lower()
+                  if name in safe and re.fullmatch(r"[a-z_]{1,35}",flag): print(f"Étape {flag} : {name}")
+                  for k,v in x.items():
+                      if k not in ("logs","log","logUrl","artifacts","environment"): walk(v)
+          walk(root)
+          PY
