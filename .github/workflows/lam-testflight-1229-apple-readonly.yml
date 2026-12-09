@@ -18,8 +18,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 -m pip --quiet install 'PyJWT[crypto]==2.10.1' 'requests==2.32.3'
-          python3 - <<'PY'
+          python3 -m venv "$RUNNER_TEMP/lam-asc-check"
+          "$RUNNER_TEMP/lam-asc-check/bin/python" -m pip --quiet install 'PyJWT[crypto]==2.10.1' 'requests==2.32.3'
+          "$RUNNER_TEMP/lam-asc-check/bin/python" - <<'PY'
           from __future__ import annotations
           import base64, os, re, time
           import jwt, requests
