@@ -48,7 +48,7 @@ jobs:
   monitor:
     needs: handoff
     runs-on: ubuntu-latest
-    timeout-minutes: 105
+    timeout-minutes: 137
     steps:
       - name: Observer Codemagic sans compiler sur GitHub
         env:
@@ -60,7 +60,7 @@ jobs:
           RESP=$(mktemp)
           trap 'rm -f "$RESP"' EXIT
           URL="https://api.codemagic.io/builds/$CM_BUILD_ID"
-          for _ in $(seq 1 98); do
+          for _ in $(seq 1 128); do
             CODE=$(curl -sS --max-time 15 -o "$RESP" -w '%{http_code}' "$URL" -H "x-auth-token: $CM_TOKEN") || CODE=000
             if [[ "$CODE" == 404 || "$CODE" == 410 ]]; then
               URL="https://api.codemagic.io/api/v3/builds/$CM_BUILD_ID"
