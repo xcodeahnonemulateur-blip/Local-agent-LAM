@@ -107,6 +107,13 @@ jobs:
                           # Output only tool progress words or dates, never raw metadata or arguments.
                           tokens=re.findall(r"\b(?:altool|uploading|uploaded|upload|verifying|signed|authentication|failed|cancelled|canceled|successful(?:ly)?|error|warning|pending|delivery|started|processing|transport|retry|timeout)\b",safe,re.I)
                           if tokens: print("upload log event", " ".join(tokens[:16]))
+                          err=re.search(r"(?i)(?:\*{3} )?\berror\b\s*[:=]\s*([^{}\r\n]{3,170})",safe)
+                          if err:
+                              msg=err[1]
+                              msg=re.sub(r"(?:https?://\S+|\S+@\S+|(?:~|/)[^\s,;]+|[A-Za-z0-9_-]{10,})",lambda x:x[0] if x[0].isalpha() and x[0].lower()==x[0] else "[redacted]",msg)
+                              if re.fullmatch(r"""[a-zA-Z0-9 \[\]\(\)'"!?.,:;_-]{3,170}""",msg) and re.search(r"(?i)(?:unable|failed|cannot|could not|invalid|missing|required|unsupported|session|network|server|internal)",msg): print("Apple tool error",msg)
+                          for msg in ("Asset validation failed","Unable to authenticate","Unable to locate","Unable to process","Failed to create","failed to initialize","failed to load","no such file","No suitable application records","Invalid API Key","could not connect","Xcode installation","Unable to locate executable","Error Domain","transport","JSON","incomplete","timed out","Server returned","operation","Request failed","--upload-app","NSURLErrorDomain","NSCocoaErrorDomain","Cannot parse","keychain","password","transporter","retrying","private key","API key","software version","unable to read"):
+                              if msg.lower() in safe.lower(): print("Apple diagnostic phrase",msg)
                   for marker in ["** BUILD SUCCEEDED **","** BUILD FAILED **","SwiftCompile","SwiftEmitModule","WholeModuleOptimization","-whole-module-optimization","Build target","CompileC","Run script build phase","CodeSign","** ARCHIVE","No such module","ITMS-","CM_BRANCH","uname -m","xcodebuild","xcrun","CM_BUILD_DIR","command not found","not supported","not found","pipefail","no such file","syntax error","Permission denied","Traceback","AssertionError","Exit status","minimum deployment","failed to fetch","No space left"]:
                       print("step marker",marker,"found" if marker.lower() in s.lower() else "absent")
                   for line in s.splitlines()[-1200:]:
