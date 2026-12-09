@@ -112,11 +112,21 @@ jobs:
           maestro --version
           python3 .github/scripts/lam_qa_1232.py test
 
+      - name: Préparer une archive des diagnostics synthétiques
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -d "$LAM_SIM_ARTIFACTS" ]]; then
+            tar -C "$LAM_SIM_ARTIFACTS" -czf "$RUNNER_TEMP/lam-qa-diagnostics.tar.gz" .
+            tar -tzf "$RUNNER_TEMP/lam-qa-diagnostics.tar.gz" > /dev/null
+          fi
+
       - name: Résultats et captures synthétiques seulement
         uses: actions/upload-artifact@v4
         if: always()
         with:
           name: lam-1232-audit-simulateur
-          path: ui-audit-artifacts/
+          path: ${{ runner.temp }}/lam-qa-diagnostics.tar.gz
           if-no-files-found: warn
           retention-days: 7
