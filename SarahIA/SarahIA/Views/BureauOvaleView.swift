@@ -110,6 +110,15 @@ final class OfficeDirector {
     private let cameraTilt = SCNNode()
     private let cameraNode = SCNNode()
     private let raphaelDeskCamera = SCNNode()
+    private let yohanDeskCamera = SCNNode()
+    private weak var yohanMonitor: SCNNode?
+    private weak var yohanScreenMaterial: SCNMaterial?
+    private var yohanDesktopImage: UIImage?
+    private var yohanSequenceID: UUID?
+    private var yohanFocusID: UUID?
+    private var yohanRenderedStage: ChatViewModel.BureauAgentCall.Stage?
+    private var isYohanScreenZoomed = false
+    private let officeAccessibilityLabel = "Bureau ovale : table ronde à cinq places, quatre postes et aquarium au fond"
     private weak var renderedOffice: SCNView?
     private weak var raphaelMonitor: SCNNode?
     private weak var raphaelScreenMaterial: SCNMaterial?
@@ -166,7 +175,7 @@ final class OfficeDirector {
         // Caché au départ : la scène ne s'anime (30 images/s) que lorsque le bureau est affiché.
         view.isPlaying = false
         view.preferredFramesPerSecond = 30
-        view.accessibilityLabel = "Bureau ovale : table ronde à cinq places, quatre postes et aquarium au fond"
+        view.accessibilityLabel = officeAccessibilityLabel
 
         // Caméra sur un « bras » : rig (rotation gauche/droite) > tilt (hauteur) > caméra.
         cameraNode.camera = SCNCamera()
@@ -183,6 +192,10 @@ final class OfficeDirector {
         raphaelDeskCamera.camera?.usesOrthographicProjection = true
         raphaelDeskCamera.camera?.zFar = 200
         scene.rootNode.addChildNode(raphaelDeskCamera)
+        yohanDeskCamera.camera = SCNCamera()
+        yohanDeskCamera.camera?.usesOrthographicProjection = true
+        yohanDeskCamera.camera?.zFar = 200
+        scene.rootNode.addChildNode(yohanDeskCamera)
         applyCamera()
         installGestures(on: view)
         (view as? OfficeViewport)?.onLayout = { [weak self] size in
@@ -190,6 +203,9 @@ final class OfficeDirector {
             // Échelle qui fait tenir tout le bureau à l'écran, quel que soit le format.
             self.fitScale = max(8.4, 10.4 * Double(size.height / size.width) * 0.82)
             self.applyCamera()
+            if self.isYohanScreenZoomed, let view = self.renderedOffice {
+                self.yohanDeskCamera.camera?.orthographicScale = self.yohanScreenScale(in: view)
+            }
         }
 
         // Construction juste après le premier affichage de l'app, pour ne pas retarder son ouverture,
@@ -248,6 +264,81 @@ final class OfficeDirector {
         }
     }
 
+    private func yohanScreenScale(in view: SCNView) -> Double {
+        let aspect = Double(view.bounds.width / max(1, view.bounds.height))
+        return max(0.65, 0.62 / max(0.40, aspect))
+    }
+
+    private func revealYohanMonitor(for id: UUID) {
+        guard isVisible, yohanSequenceID == id, yohanFocusID == nil,
+              let call = model.activeYohanDeskCall, call.id == id,
+              let view = renderedOffice, let monitor = yohanMonitor else { return }
+        yohanFocusID = id
+        yohanRenderedStage = nil
+        renderYohanTranslation(call)
+        SCNTransaction.begin()
+        SCNTransaction.disableActions = true
+        yohanDeskCamera.setWorldTransform(cameraNode.presentation.worldTransform)
+        yohanDeskCamera.camera?.orthographicScale = cameraNode.camera?.orthographicScale ?? fitScale
+        view.pointOfView = yohanDeskCamera
+        SCNTransaction.commit()
+
+        let reduceMotion = UIAccessibility.isReduceMotionEnabled
+        // Premier cadrage à hauteur du siège, avant de rapprocher le moniteur.
+        let seatTravel: TimeInterval = reduceMotion ? 0 : 0.62
+        SCNTransaction.begin()
+        SCNTransaction.disableActions = reduceMotion
+        SCNTransaction.animationDuration = seatTravel
+        yohanDeskCamera.worldPosition = monitor.convertPosition(SCNVector3(0, -0.035, 1.29), to: nil)
+        yohanDeskCamera.worldOrientation = monitor.worldOrientation
+        yohanDeskCamera.camera?.orthographicScale = yohanScreenScale(in: view) * 1.65
+        SCNTransaction.commit()
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0 : seatTravel + 0.24)) { [weak self] in
+            guard let self, self.isVisible, self.yohanFocusID == id,
+                  self.model.activeYohanDeskCall?.id == id,
+                  let view = self.renderedOffice, let monitor = self.yohanMonitor else { return }
+            self.isYohanScreenZoomed = true
+            SCNTransaction.begin()
+            SCNTransaction.disableActions = reduceMotion
+            SCNTransaction.animationDuration = reduceMotion ? 0 : 0.53
+            self.yohanDeskCamera.worldPosition = monitor.convertPosition(SCNVector3(0, 0, 0.59), to: nil)
+            self.yohanDeskCamera.camera?.orthographicScale = self.yohanScreenScale(in: view)
+            SCNTransaction.commit()
+        }
+    }
+
+    private func renderYohanTranslation(_ call: ChatViewModel.BureauAgentCall) {
+        guard yohanRenderedStage != call.stage, let input = call.deskInput else { return }
+        yohanRenderedStage = call.stage
+        let image = makeYohanTranslationScreen(input: input, output: call.deskDisplay,
+                                               waiting: call.deskOutput == nil)
+        yohanScreenMaterial?.diffuse.contents = image
+        renderedOffice?.accessibilityLabel = "Traduction par Yoann"
+        renderedOffice?.accessibilityValue = input + " : " + call.deskDisplay
+    }
+
+    private func restoreYohanDesk() {
+        guard yohanSequenceID != nil || yohanFocusID != nil else { return }
+        if yohanFocusID != nil {
+            renderedOffice?.pointOfView = cameraNode
+            renderedOffice?.accessibilityLabel = officeAccessibilityLabel
+            renderedOffice?.accessibilityValue = nil
+            if let image = yohanDesktopImage { yohanScreenMaterial?.diffuse.contents = image }
+        }
+        if let actor = actors[.yohan], let home = homes[.yohan], scheduledAbsentAgent != .yohan {
+            actor.removeAction(forKey: "visit")
+            actor.childNode(withName: "speech", recursively: false)?.removeFromParentNode()
+            actor.position = home
+            actor.eulerAngles = SCNVector3(0, homeYaw[.yohan] ?? 0, 0)
+            setSeated(.yohan, true)
+        }
+        yohanSequenceID = nil
+        yohanFocusID = nil
+        yohanRenderedStage = nil
+        isYohanScreenZoomed = false
+    }
+
     private func restoreOfficeCamera() {
         guard raphaelFocusID != nil else { return }
         raphaelFocusID = nil
@@ -256,7 +347,7 @@ final class OfficeDirector {
     }
 
     private func resetCamera() {
-        guard raphaelFocusID == nil else { return }
+        guard raphaelFocusID == nil, yohanFocusID == nil else { return }
         yaw = defaultYaw
         pitch = defaultPitch
         zoom = 1.0
@@ -324,14 +415,14 @@ final class OfficeDirector {
                 self.panOrigin = nil
                 if gesture.state != .ended { return }
             }
-            guard self.raphaelFocusID == nil else { return }
+            guard self.raphaelFocusID == nil, self.yohanFocusID == nil else { return }
             self.yaw = origin.yaw - Float(move.x) * 0.008
             self.pitch = min(self.pitchRange.upperBound, max(self.pitchRange.lowerBound, origin.pitch + Float(move.y) * 0.004))
             self.applyCamera()
         }
         gestures.onPinch = { [weak self] gesture in
             guard let self = self else { return }
-            guard self.raphaelFocusID == nil else { return }
+            guard self.raphaelFocusID == nil, self.yohanFocusID == nil else { return }
             self.zoom = min(self.zoomRange.upperBound, max(self.zoomRange.lowerBound, self.zoom / Double(gesture.scale)))
             gesture.scale = 1
             self.applyCamera()
@@ -917,6 +1008,12 @@ final class OfficeDirector {
         if agent == .ethel {
             installAgentChatIcon(on: screen, width: 1.00, height: 0.563, owner: .ethel)
         }
+        if agent == .yohan {
+            monitor.name = "yohan.workstation.mac"
+            yohanMonitor = monitor
+            yohanScreenMaterial = screen.geometry?.firstMaterial
+            yohanDesktopImage = desktop
+        }
         if isRaphael {
             monitor.name = "raphael.workstation.mac"
             raphaelMonitor = monitor
@@ -1125,6 +1222,7 @@ final class OfficeDirector {
         aquarium.isPaused = !visible
         if !visible {
             restoreOfficeCamera()
+            restoreYohanDesk()
             displayedAgentCall = nil
             displayedAgentCallStage = nil
             stop()
@@ -1155,6 +1253,9 @@ final class OfficeDirector {
         if let focusID = raphaelFocusID,
            !model.isShowingWebsiteBuilder && model.bureauWebsiteRequest?.messageID != focusID {
             restoreOfficeCamera()
+        }
+        if model.activeYohanDeskCall?.id != yohanSequenceID || scheduledAbsentAgent == .yohan {
+            restoreYohanDesk()
         }
         if updateAgentCall() { return }
         let busyWithWebsite = model.bureauWebsiteRequest != nil
@@ -1306,6 +1407,14 @@ final class OfficeDirector {
         if case let .answered(replyID, _) = call.stage { lastMessage = replyID }
         guard isVisible else { return true }
 
+        // Le trajet est indépendant du calcul : un résultat rapide attend sur le vrai écran.
+        if !call.remote, scheduledAbsentAgent != .yohan, call.deskInput != nil {
+            if let deskCall = model.activeYohanDeskCall {
+                updateYohanDeskSequence(deskCall, actor: yohan, sarah: sarah, home: home)
+            }
+            return true
+        }
+
         if displayedAgentCall != call.id {
             if let previous = thinkingAgent { actors[previous]?.childNode(withName: "thinking", recursively: false)?.removeFromParentNode() }
             thinkingAgent = nil
@@ -1366,6 +1475,86 @@ final class OfficeDirector {
             label(shortText(answer, 160), on: yohan, name: "speech", height: 2.25)
         }
         return true
+    }
+
+    private func updateYohanDeskSequence(_ call: ChatViewModel.BureauAgentCall,
+                                         actor: SCNNode, sarah: SCNNode, home: SCNVector3) {
+        if yohanSequenceID == call.id {
+            if yohanFocusID == call.id { renderYohanTranslation(call) }
+            return
+        }
+        yohanSequenceID = call.id
+        guard let input = call.deskInput else { return }
+        let id = call.id
+        let arrive: () -> Void = { [weak self] in
+            guard let self else { return }
+            self.revealYohanMonitor(for: id)
+        }
+        let inboundAlreadyStarted = displayedAgentCall == id
+        displayedAgentCall = id
+        displayedAgentCallWasVisit = false
+        if let previous = thinkingAgent { actors[previous]?.childNode(withName: "thinking", recursively: false)?.removeFromParentNode() }
+        thinkingAgent = nil
+        if UIAccessibility.isReduceMotionEnabled || !call.visitsSarah {
+            actor.removeAction(forKey: "visit")
+            actor.position = home
+            actor.eulerAngles = SCNVector3(0, homeYaw[.yohan] ?? 0, 0)
+            setSeated(.yohan, true)
+            arrive()
+        } else if inboundAlreadyStarted {
+            actor.removeAction(forKey: "visit")
+            label("Yoann, traduis « " + shortText(input, 85) + " ».",
+                  on: sarah, name: "speech", height: 2.25)
+            let spot = spotNearSarah(for: .yohan)
+            let outbound = Array(pathToTable(from: .yohan, to: spot).reversed().dropFirst()) + [home]
+            let yaw = homeYaw[.yohan] ?? 0
+            actor.runAction(.sequence([
+                .wait(duration: 0.5), walk(along: outbound),
+                .run { [weak self] node in
+                    DispatchQueue.main.async {
+                        guard let self, self.yohanSequenceID == id else { return }
+                        node.eulerAngles = SCNVector3(0, yaw, 0)
+                        self.setSeated(.yohan, true)
+                        arrive()
+                    }
+                }
+            ]), forKey: "visit")
+        } else {
+            visitSarah(agent: .yohan, sarahLines: ["Yoann, viens me voir.", "Traduis « " + shortText(input, 85) + " »."],
+                       reply: "D’accord, j’ouvre la traduction sur mon ordinateur.",
+                       onReply: nil, onReturn: { arrive() })
+        }
+    }
+
+    private func makeYohanTranslationScreen(input: String, output: String, waiting: Bool) -> UIImage {
+        let size = CGSize(width: 720, height: 405)
+        let background = UIColor(red: 0.06, green: 0.08, blue: 0.13, alpha: 1)
+        let panel = UIColor(red: 0.11, green: 0.15, blue: 0.22, alpha: 1)
+        let accent = UIColor(red: 0.59, green: 0.84, blue: 1, alpha: 1)
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            background.setFill()
+            UIBezierPath(rect: CGRect(origin: .zero, size: size)).fill()
+            drawScreenText("YOANN  /  TRADUCTION", x: 34, y: 30, size: 29, color: accent)
+            drawScreenText("POSTE DE TRADUCTION", x: 35, y: 72, size: 15, color: .white)
+            for x: CGFloat in [32, 370] {
+                panel.setFill()
+                UIBezierPath(roundedRect: CGRect(x: x, y: 112, width: 318, height: 246), cornerRadius: 19).fill()
+            }
+            drawScreenText("ORIGINAL", x: 51, y: 137, size: 17, color: accent)
+            drawScreenText("TRADUCTION", x: 391, y: 137, size: 17, color: accent)
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.lineBreakMode = .byTruncatingTail
+            paragraph.alignment = .natural
+            func drawValue(_ value: String, x: CGFloat, color: UIColor) {
+                let font = UIFont.systemFont(ofSize: value.count > 42 ? 27 : 36, weight: .semibold)
+                NSAttributedString(string: value, attributes: [.font: font, .foregroundColor: color,
+                                                               .paragraphStyle: paragraph])
+                    .draw(with: CGRect(x: x, y: 182, width: 278, height: 146),
+                          options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
+            }
+            drawValue(input, x: 51, color: .white)
+            drawValue(output, x: 391, color: waiting ? accent : .white)
+        }
     }
 
     private func shortText(_ text: String, _ limit: Int) -> String {

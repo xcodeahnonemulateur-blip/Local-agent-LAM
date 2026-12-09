@@ -139,6 +139,24 @@ public struct ChatScreenView: View {
                     websiteWorkspace(compact: true) {
                         websiteActivityWindow(activity)
                     }
+                } else if let call = viewModel.activeYohanDeskCall {
+                    HStack {
+                        Button {
+                            viewModel.closeYohanDesk()
+                        } label: {
+                            Label("Retour au bureau", systemImage: "chevron.left")
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 44)
+                                .background(LAMInterfaceColors.surface, in: Capsule())
+                                .foregroundColor(LAMInterfaceColors.ink)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("sarah.vision.yohan.close")
+                        Spacer()
+                    }
+                    .padding(.horizontal, 12)
+                    .accessibilityValue(call.deskDisplay)
                 } else if !viewModel.isShowingBureau {
                     MessageList(
                         messages: viewModel.messages,
@@ -231,6 +249,9 @@ public struct ChatScreenView: View {
             }
         }
         .onChange(of: viewModel.bureauWebsiteRequest?.messageID) { id in
+            if id != nil { keyboard.dismiss() }
+        }
+        .onChange(of: viewModel.activeYohanDeskCall?.id) { id in
             if id != nil { keyboard.dismiss() }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in

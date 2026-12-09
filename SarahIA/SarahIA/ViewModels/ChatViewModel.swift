@@ -337,8 +337,24 @@ public final class ChatViewModel: ObservableObject {
         let remote: Bool
         let preferredTarget: BureauAgentCallCommand.PointTranslation.Target?
         var stage: Stage
+        var deskInput: String? = nil
+        var deskOutput: String? = nil
+        var deskDisplay: String { deskOutput ?? "Traduction en cours…" }
     }
     @Published private(set) var bureauAgentCall: BureauAgentCall?
+    @Published private var dismissedYohanDeskID: UUID?
+
+    var activeYohanDeskCall: BureauAgentCall? {
+        guard isShowingBureau, !isShowingWebsiteBuilder, bureauWebsiteRequest == nil,
+              let call = bureauAgentCall, !call.remote, call.id != dismissedYohanDeskID,
+              call.deskInput != nil else { return nil }
+        return call
+    }
+
+    func closeYohanDesk() {
+        dismissedYohanDeskID = bureauAgentCall?.id
+    }
+
     func officeEvent(for agent: AgentType, at date: Date = Date()) -> BureauOfficeDaySchedule.Event? {
         guard let event = BureauOfficeDaySchedule.event(at: date) else { return nil }
         switch (event.staff, agent) {
@@ -1552,6 +1568,7 @@ public final class ChatViewModel: ObservableObject {
             return false
         }
         let bare = payload.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        call.deskInput = bare
         call.stage = .translating(bare)
         bureauAgentCall = call
         isTyping = true
@@ -1572,6 +1589,7 @@ public final class ChatViewModel: ObservableObject {
                   var current = self.bureauAgentCall, current.id == callID else { return }
             let reply = Message(content: result.display + result.attribution,
                                 isFromUser: false, agentID: AgentType.yohan.rawValue)
+            current.deskOutput = result.spoken
             current.stage = .answered(replyID: reply.id, text: result.display)
             self.bureauAgentCall = current
             self.appendMessage(reply)
