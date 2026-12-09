@@ -70,7 +70,37 @@ jobs:
               STATUS=$(jq -r '(.build.status // .data.status // .status // "unknown") | ascii_downcase' "$RESP")
               case "$STATUS" in
                 finished|success|succeeded) echo 'Codemagic : build et envoi TestFlight terminés.'; exit 0 ;;
-                failed|canceled|cancelled|aborted|timed_out|timeout|skipped) echo "::error::Codemagic a terminé avec le statut $STATUS."; exit 1 ;;
+                failed|canceled|cancelled|aborted|timed_out|timeout|skipped)
+          python3 - "$RESP" "$CM_BUILD_ID" <<'PY' || true
+          import json,os,pathlib,re,subprocess,sys,tempfile
+          p,bid=sys.argv[1:]
+          if not re.fullmatch(r"[a-f0-9]{24}",bid): sys.exit(0)
+          b=json.loads(pathlib.Path(p).read_text())
+          b=b.get("build",b)
+          allowed=("Vérifier Xcode et la branche","Vérifier les voix natives, les commandes, les gestes et la reprise Watch","Vérifier les secrets Apple","Vérifier le pont vocal du site déjà présent dans le code","Préparer les profils iPhone, Watch et widget avant compilation","Build or restore llama.cpp v0.4.1 XCFramework","Build or restore Whisper XCFramework","Integrate CocoaPods dependencies (Google ML Kit, minimum iOS 15.5)","Numéro de build","Compiler l'app iPhone + Watch","Whisper multilingue vérifié, licences et catalogue","Ajouter frameworks, Whisper et licences","Signer iPhone, Watch et widget (certificat Distribution)","Envoyer à TestFlight")
+          for s in b.get("buildActions", b.get("actions",[])):
+              if str(s.get("status",s.get("state",""))).lower()!="failed": continue
+              name=s.get("name")
+              if name in allowed: print("Étape Codemagic en échec :",name)
+              sid=s.get("_id") or s.get("id")
+              if not isinstance(sid,str) or not re.fullmatch(r"[a-f0-9]{24}",sid): continue
+              url=f"https://api.codemagic.io/builds/{bid}/step/{sid}"
+              with tempfile.NamedTemporaryFile() as f:
+                  result=subprocess.run(["curl","-sS","--max-time","20","-H","x-auth-token: "+os.environ["CM_TOKEN"],"-o",f.name,"-w","%{http_code}",url],capture_output=True,text=True)
+                  if result.stdout!="200": continue
+                  lines=pathlib.Path(f.name).read_text(errors="replace").splitlines()
+                  for line in lines:
+                      m=re.search(r"\b([A-Za-z][A-Za-z0-9_]+\.swift:\d+:\d+):\s*error:\s*(.+)",line)
+                      if m:
+                          msg=m[2].replace("‘","'").replace("’","'").replace("“",'"').replace("”",'"').strip()
+                          if re.fullmatch(r"""[a-zA-Z0-9 !'"()\[\]<>:;?.,_@=+&*\-]{1,250}""",msg):
+                              print("Erreur Swift :",m[1],msg)
+                      if re.search(r"\b(no space left|not enough disk space)\b",line,re.I): print("Cause Codemagic : stockage local saturé")
+                      if re.search(r"error:.*(?:signing|provisioning|certificate)",line,re.I): print("Cause Codemagic : erreur de signature")
+                      if re.search(r"\b(?:ITMS|STATE_ERROR)[-_ ]?\d{4,6}\b",line): print("Validation Apple :",re.search(r"\b(?:ITMS|STATE_ERROR)[-_ ]?\d{4,6}\b",line)[0])
+          PY
+                  echo "::error::Codemagic a terminé avec le statut $STATUS."
+                  exit 1 ;;
                 initializing|waiting|queued|fetching|preparing|building|testing|publishing|finishing|running|pending|created) echo "Codemagic : $STATUS" ;;
                 *) echo 'Codemagic : statut non final non reconnu.' ;;
               esac
