@@ -1,3 +1,4 @@
+import AVFoundation
 import Combine
 import Foundation
 import SceneKit
@@ -21,6 +22,7 @@ struct LAMLegacyHomeView: View {
     @State private var presentedSheet: MenuSheet?
     @State private var chatIdentity = UUID()
     @State private var drawerOpen = false
+    @State private var chatAgent: AgentType = .sarah
     @StateObject private var history = LegacyConversationHistory()
     @State private var historyQuery = ""
     @State private var showingArchives = false
@@ -33,21 +35,26 @@ struct LAMLegacyHomeView: View {
             ZStack(alignment: .leading) {
                 LegacyAppearance.background.ignoresSafeArea()
 
-                ZStack(alignment: .top) {
+                ZStack(alignment: .bottom) {
                     if visionOpened {
                         studio
                             .opacity(tab == .studio ? 1 : 0)
                             .allowsHitTesting(tab == .studio)
                             .accessibilityHidden(tab != .studio)
                     }
-                    // Preserve in-memory chat and real live translation state across navigation.
-                    LegacyBundledChatView(history: history, conversationID: chatIdentity)
-                        .id(chatIdentity)
-                        .opacity(tab == .chat ? 1 : 0)
-                        .allowsHitTesting(tab == .chat)
-                        .accessibilityHidden(tab != .chat)
-                        .padding(.top, 56)
-                        .environment(\.colorScheme, .dark) // Fixed dark conversation backdrop only.
+                    // Keep the exact same composer and local thread in Chat and Vision.
+                    LegacyBundledChatView(
+                        history: history, conversationID: chatIdentity, activeAgent: $chatAgent,
+                        showsHistory: tab == .chat, useVisionPalette: tab == .studio,
+                        isVisible: tab != .translate && !drawerOpen && presentedSheet == nil,
+                        openTools: { present(.skills) }
+                    )
+                    .id(chatIdentity)
+                    .opacity(tab == .translate ? 0 : 1)
+                    .allowsHitTesting(tab != .translate && !drawerOpen)
+                    .accessibilityHidden(tab == .translate)
+                    .padding(.top, tab == .chat ? 56 : 0)
+                    .environment(\.colorScheme, .dark)
                     if translationOpened {
                         LegacyTranslateLiveView()
                             .opacity(tab == .translate ? 1 : 0)
@@ -56,7 +63,7 @@ struct LAMLegacyHomeView: View {
                             .padding(.top, 56)
                             .environment(\.colorScheme, .dark)
                     }
-                    topBar
+                    topBar.frame(maxHeight: .infinity, alignment: .top)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityHidden(drawerOpen)
@@ -82,6 +89,9 @@ struct LAMLegacyHomeView: View {
             Button("Annuler", role: .cancel) { pendingDeletion = nil }
         }
         .onAppear(perform: presentPendingEngineProgress)
+        .onChange(of: agent) { selected in
+            chatAgent = selected == .raphael ? .raphael : (AgentType(rawValue: selected.label) ?? .sarah)
+        }
         .onReceive(NotificationCenter.default.publisher(for: AppDelegate.engineProgressNotification)) { _ in
             presentPendingEngineProgress()
         }
@@ -375,7 +385,7 @@ struct LAMLegacyHomeView: View {
             .accessibilityValue(agent.label)
             .accessibilityIdentifier("legacy.vision.agent-picker")
             .padding(.horizontal, 12)
-            .padding(.bottom, 8)
+            .padding(.bottom, 70)
         }
         .accessibilityIdentifier("legacy.vision.bureau")
     }
@@ -556,7 +566,7 @@ private struct LiteOfficeScene: UIViewRepresentable {
         view.scene = nil
     }
 
-    final class Director: NSObject {
+    final class Director: NSObject, UIGestureRecognizerDelegate {
         private weak var view: SCNView?
         private let scene = SCNScene()
         private let camera = SCNNode()
@@ -564,17 +574,22 @@ private struct LiteOfficeScene: UIViewRepresentable {
         private var agentModels: [LiteOfficeAgent: SCNNode] = [:]
         private var visibleSelection: LiteOfficeAgent?
         private var cameraYaw: Float = 0.48
-        private var cameraHeight: Float = 8.2
+        private var cameraHeight: Float = 6.7
+        private var cameraTarget = SCNVector3(0, 0.45, 0)
         private var panOrigin: (yaw: Float, height: Float)?
         private var zoomOrigin = 1.0
+        private var zoomTargetOrigin = SCNVector3Zero
+        private var zoomAnchor: SCNVector3?
+        private weak var orbitGesture: UIPanGestureRecognizer?
+        private weak var zoomGesture: UIPinchGestureRecognizer?
         private static let selectableMask = 1 << 8
         var onSelection: ((LiteOfficeAgent) -> Void)?
 
         func configure(_ view: SCNView) {
             self.view = view
             let root = scene.rootNode
-            let walls = matte(UIColor(red: 0.40, green: 0.34, blue: 0.47, alpha: 1))
-            let floor = matte(UIColor(red: 0.39, green: 0.30, blue: 0.43, alpha: 1))
+            let walls = matte(UIColor(red: 0.27, green: 0.25, blue: 0.36, alpha: 1))
+            let floor = matte(UIColor(red: 0.25, green: 0.20, blue: 0.32, alpha: 1))
             let table = matte(UIColor(red: 0.84, green: 0.67, blue: 0.53, alpha: 1))
             let casing = matte(UIColor(red: 0.12, green: 0.16, blue: 0.20, alpha: 1))
             let teal = matte(UIColor(red: 0.54, green: 0.73, blue: 0.78, alpha: 1))
@@ -681,7 +696,7 @@ private struct LiteOfficeScene: UIViewRepresentable {
             let optics = SCNCamera()
             optics.usesOrthographicProjection = true
             optics.projectionDirection = .horizontal
-            optics.orthographicScale = 7.55
+            optics.orthographicScale = LiteOfficeViewport.baseScale
             optics.wantsHDR = false
             optics.zFar = 45
             camera.camera = optics
@@ -692,9 +707,14 @@ private struct LiteOfficeScene: UIViewRepresentable {
             view.setNeedsLayout()
             let pan = UIPanGestureRecognizer(target: self, action: #selector(orbitDragged(_:)))
             pan.maximumNumberOfTouches = 1
+            pan.delegate = self
+            orbitGesture = pan
             let pinch = UIPinchGestureRecognizer(target: self, action: #selector(officePinched(_:)))
+            pinch.delegate = self
+            zoomGesture = pinch
             let tap = UITapGestureRecognizer(target: self, action: #selector(deskTapped(_:)))
             tap.require(toFail: pan)
+            tap.require(toFail: pinch)
             view.addGestureRecognizer(pan)
             view.addGestureRecognizer(pinch)
             view.addGestureRecognizer(tap)
@@ -715,11 +735,22 @@ private struct LiteOfficeScene: UIViewRepresentable {
         }
 
         private func updateCamera() {
-            camera.position = SCNVector3(sin(cameraYaw) * 10.7, cameraHeight, cos(cameraYaw) * 10.7)
-            camera.look(at: SCNVector3(0, 0.35, 0))
+            camera.position = SCNVector3(cameraTarget.x + sin(cameraYaw) * 10.7, cameraHeight,
+                                        cameraTarget.z + cos(cameraYaw) * 10.7)
+            camera.look(at: cameraTarget)
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            (gestureRecognizer === orbitGesture && other === zoomGesture)
+                || (gestureRecognizer === zoomGesture && other === orbitGesture)
         }
 
         @objc private func orbitDragged(_ gesture: UIPanGestureRecognizer) {
+            guard zoomGesture?.state != .began, zoomGesture?.state != .changed else {
+                panOrigin = nil
+                return
+            }
             switch gesture.state {
             case .began:
                 panOrigin = (cameraYaw, cameraHeight)
@@ -727,7 +758,7 @@ private struct LiteOfficeScene: UIViewRepresentable {
                 guard let start = panOrigin else { return }
                 let delta = gesture.translation(in: gesture.view)
                 cameraYaw = start.yaw - Float(delta.x) * 0.009
-                cameraHeight = min(11.8, max(5.2, start.height + Float(delta.y) * 0.025))
+                cameraHeight = min(11.8, max(4.0, start.height + Float(delta.y) * 0.025))
                 updateCamera()
             default:
                 panOrigin = nil
@@ -736,9 +767,31 @@ private struct LiteOfficeScene: UIViewRepresentable {
 
         @objc private func officePinched(_ gesture: UIPinchGestureRecognizer) {
             guard let viewport = view as? LiteOfficeViewport else { return }
-            if gesture.state == .began { zoomOrigin = viewport.zoomFactor }
-            if gesture.state == .changed {
-                viewport.zoomFactor = min(1.0, max(0.65, zoomOrigin / Double(max(0.01, gesture.scale))))
+            switch gesture.state {
+            case .began:
+                panOrigin = nil
+                zoomOrigin = viewport.zoomFactor
+                zoomTargetOrigin = cameraTarget
+                // Anchor zoom to the furniture or character under the user's fingertips.
+                zoomAnchor = viewport.hitTest(gesture.location(in: viewport), options: [
+                    .searchMode: SCNHitTestSearchMode.closest.rawValue
+                ]).first?.worldCoordinates
+            case .changed:
+                let fraction = zoomOrigin / Double(max(0.01, gesture.scale))
+                let zoom = min(1.35, max(0.20, fraction))
+                viewport.zoomFactor = zoom
+                let anchoredProgress = Float(max(0, min(0.90, 1 - zoom / zoomOrigin)))
+                if zoom < zoomOrigin, let zoomAnchor {
+                    cameraTarget.x = zoomTargetOrigin.x + (zoomAnchor.x - zoomTargetOrigin.x) * anchoredProgress
+                    cameraTarget.z = zoomTargetOrigin.z + (zoomAnchor.z - zoomTargetOrigin.z) * anchoredProgress
+                } else {
+                    let recenter = Float(max(0, 1 - (zoom - zoomOrigin) / 0.45))
+                    cameraTarget.x = zoomTargetOrigin.x * recenter
+                    cameraTarget.z = zoomTargetOrigin.z * recenter
+                }
+                updateCamera()
+            default:
+                zoomAnchor = nil
             }
         }
 
@@ -775,14 +828,19 @@ private struct LiteOfficeScene: UIViewRepresentable {
 }
 
 private final class LiteOfficeViewport: SCNView {
-    var zoomFactor = 1.0 { didSet { setNeedsLayout() } }
+    static let baseScale = 4.65
+    var zoomFactor = 1.0 { didSet { updateProjection() } }
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        updateProjection()
+    }
+
+    private func updateProjection() {
         guard bounds.width > 0, bounds.height > 0, let camera = pointOfView?.camera else { return }
         let aspect = Double(bounds.width / bounds.height)
-        let scale = max(7.55, aspect * 5.7) * zoomFactor
-        if abs(camera.orthographicScale - scale) > 0.01 { camera.orthographicScale = scale }
+        let scale = max(Self.baseScale, aspect * 4.4) * zoomFactor
+        if abs(camera.orthographicScale - scale) > 0.0005 { camera.orthographicScale = scale }
     }
 }
 
@@ -881,22 +939,82 @@ private final class LegacyConversationHistory: ObservableObject {
 private struct LegacyBundledChatView: View {
     @ObservedObject var history: LegacyConversationHistory
     let conversationID: UUID
+    @Binding var activeAgent: AgentType
+    let showsHistory: Bool
+    let useVisionPalette: Bool
+    let isVisible: Bool
+    let openTools: () -> Void
     private var turns: [LegacyChatTurn] { history.turns(for: conversationID) }
+    @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject private var whisper = WhisperService.shared
+    @ObservedObject private var translator = LiveTranslationSession.shared
     @State private var input = ""
     @State private var didCheck = false
     @State private var model: URL?
-    @State private var busy = false
+    @State private var activeTurn: UUID?
     @State private var status = ""
-    @FocusState private var composing: Bool
+    @State private var showsVoice = false
+    @State private var voiceGeneration = UUID()
+    @State private var voiceStarted = false
+    @State private var voiceProcessing = false
+    @State private var voiceNotice = ""
+    @State private var speaker = AVSpeechSynthesizer()
 
-    init(history: LegacyConversationHistory, conversationID: UUID) {
+    private var busy: Bool { activeTurn != nil }
+
+    init(history: LegacyConversationHistory, conversationID: UUID, activeAgent: Binding<AgentType>,
+         showsHistory: Bool, useVisionPalette: Bool, isVisible: Bool, openTools: @escaping () -> Void) {
         self.history = history
         self.conversationID = conversationID
+        self._activeAgent = activeAgent
+        self.showsHistory = showsHistory
+        self.useVisionPalette = useVisionPalette
+        self.isVisible = isVisible
+        self.openTools = openTools
     }
 
     var body: some View {
-        VStack(spacing: 10) {
-            ScrollViewReader { reader in
+        VStack(spacing: 4) {
+            if showsHistory { conversation }
+            if isVisible {
+                MessageBar(
+                    text: $input, activeAgent: $activeAgent, isRecording: whisper.isRecording,
+                    isProcessing: busy, usesVisionPalette: useVisionPalette,
+                    onSend: { ask($0) },
+                    onCancel: cancelReply,
+                    onToggleMic: beginVoice,
+                    onOpenVoiceOrb: beginVoice,
+                    onOpenVAICoding: {},
+                    onOpenTools: openTools,
+                    offersAttachments: false,
+                    offersCodingShortcut: false,
+                    allowsDictation: !translator.isActive
+                )
+            }
+        }
+        .onAppear(perform: checkBundle)
+        .onDisappear(perform: stopVoice)
+        .onChange(of: isVisible) { if !$0 { closeVoice() } }
+        .onChange(of: scenePhase) { if $0 == .background { closeVoice() } }
+        .onChange(of: translator.isActive) { if $0 { closeVoice() } }
+        .onChange(of: whisper.isRecording) { listening in
+            guard listening, voiceStarted, showsVoice else { return }
+            let generation = voiceGeneration
+            DispatchQueue.main.asyncAfter(deadline: .now() + 18) {
+                guard generation == voiceGeneration, showsVoice, voiceStarted, whisper.isRecording else { return }
+                finishVoice()
+            }
+        }
+        .onChange(of: whisper.lastError) { message in
+            guard showsVoice, voiceStarted, let message else { return }
+            voiceStarted = false
+            voiceNotice = message
+        }
+        .fullScreenCover(isPresented: $showsVoice, onDismiss: stopVoice) { voicePanel }
+    }
+
+    private var conversation: some View {
+        ScrollViewReader { reader in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 14) {
                         if turns.isEmpty {
@@ -952,29 +1070,139 @@ private struct LegacyBundledChatView: View {
                 .onChange(of: turns.last?.id) { _ in reader.scrollTo("legacy.chat.latest", anchor: .bottom) }
                 .onChange(of: turns.last?.answer) { _ in reader.scrollTo("legacy.chat.latest", anchor: .bottom) }
             }
-            HStack(spacing: 8) {
-                TextField("Ta question…", text: $input)
-                    .focused($composing)
-                    .submitLabel(.send).onSubmit(ask)
-                    .disabled(busy)
-                    .padding(.leading, 14)
-                Button(action: ask) {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(LegacyAppearance.deepPlum)
-                        .frame(width: 44, height: 44)
-                        .background(LegacyAppearance.powderRose, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Envoyer")
-                .disabled(busy || input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
+
+    private var voicePanel: some View {
+        VStack(spacing: 20) {
+            HStack {
+                Spacer()
+                Button("Terminé", action: closeVoice)
+                    .accessibilityIdentifier("legacy.voice.close")
             }
-            .padding(4)
-            .background(.ultraThinMaterial, in: Capsule())
-            .padding(.horizontal, 12)
-            .padding(.bottom, 8)
+            Spacer()
+            Text("Mode vocal").font(.title2.bold())
+            Text("Discute avec \(activeAgent.displayName) hors ligne.")
+                .font(.subheadline)
+                .foregroundColor(.secondary)
+            ZStack {
+                Circle().fill(
+                    RadialGradient(colors: [.white.opacity(0.82), activeAgent.themeColor],
+                                   center: .topLeading, startRadius: 4, endRadius: 130)
+                )
+                Image(systemName: whisper.isRecording ? "waveform" : "mic.fill")
+                    .font(.system(size: 45, weight: .semibold))
+                    .foregroundColor(.white)
+            }
+            .frame(width: 132, height: 132)
+            .accessibilityHidden(true)
+            Text(voiceState).font(.body.weight(.medium)).multilineTextAlignment(.center)
+                .accessibilityIdentifier("legacy.voice.status")
+            if whisper.isRecording {
+                Button(action: finishVoice) {
+                    Label("Terminer et envoyer", systemImage: "arrow.up")
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("legacy.voice.send")
+            } else if !voiceStarted && !voiceProcessing && !busy {
+                Button(action: startVoiceRecording) {
+                    Label("Parler", systemImage: "mic.fill")
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("legacy.voice.record")
+            } else {
+                ProgressView()
+            }
+            Spacer()
         }
-        .onAppear(perform: checkBundle)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(LegacyAppearance.background.ignoresSafeArea())
+        .environment(\.colorScheme, .dark)
+    }
+
+    private var voiceState: String {
+        if whisper.isRecording { return "Je t’écoute…" }
+        if voiceProcessing { return "Transcription sur cet iPhone…" }
+        if busy { return "Préparation de la réponse…" }
+        if voiceStarted { return "Préparation du microphone…" }
+        return voiceNotice.isEmpty ? "Touche Parler pour activer le micro." : voiceNotice
+    }
+
+    private func beginVoice() {
+        guard isVisible, !busy else { return }
+        voiceNotice = ""
+        showsVoice = true
+    }
+
+    private func startVoiceRecording() {
+        guard showsVoice, isVisible, scenePhase == .active, !voiceStarted, !voiceProcessing, !busy else { return }
+        guard !translator.isActive else {
+            voiceNotice = "Arrête Translate Live pour utiliser le microphone ici."
+            return
+        }
+        guard !whisper.isTranscribing else {
+            voiceNotice = "Attends la fin de la transcription en cours."
+            return
+        }
+        speaker.stopSpeaking(at: .immediate)
+        voiceNotice = ""
+        if AVAudioSession.sharedInstance().recordPermission == .denied {
+            voiceNotice = "Autorise le microphone dans les réglages de l’iPhone."
+            return
+        }
+        voiceGeneration = UUID()
+        voiceStarted = true
+        whisper.startRecording(autoFinalizeOnSilence: false)
+    }
+
+    private func finishVoice() {
+        guard showsVoice, whisper.isRecording, !voiceProcessing else { return }
+        let generation = voiceGeneration
+        voiceProcessing = true
+        whisper.stopRecordingAndTranscribe { text in
+            guard generation == voiceGeneration, showsVoice else { return }
+            voiceStarted = false
+            voiceProcessing = false
+            guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                voiceNotice = "Je n’ai pas entendu de phrase. Réessaie."
+                return
+            }
+            ask(text, spokenSession: generation)
+        }
+    }
+
+    private func closeVoice() {
+        stopVoice()
+        showsVoice = false
+    }
+
+    private func stopVoice() {
+        voiceGeneration = UUID()
+        if voiceStarted { whisper.stopRecordingWithoutTranscription() }
+        voiceStarted = false
+        voiceProcessing = false
+        speaker.stopSpeaking(at: .immediate)
+    }
+
+    private func readVoiceReply(_ text: String, as agent: AgentType, session: UUID?, language: String? = nil) {
+        guard let session, session == voiceGeneration, showsVoice, scenePhase == .active else { return }
+        let utterance = AVSpeechUtterance(string: text)
+        if let language {
+            utterance.voice = AVSpeechSynthesisVoice(language: language)
+        } else {
+            utterance.voice = agent.preferredSpeechVoiceIdentifiers.compactMap { AVSpeechSynthesisVoice(identifier: $0) }.first
+                ?? AVSpeechSynthesisVoice(language: agent.localeCode)
+        }
+        speaker.usesApplicationAudioSession = false
+        speaker.speak(utterance)
+        voiceNotice = "Réponse lue. Touche Parler pour continuer."
+    }
+
+    private func cancelReply() {
+        guard let turn = activeTurn else { return }
+        activeTurn = nil
+        history.answer("Réponse interrompue.", to: turn, in: conversationID)
+        status = ""
     }
 
     private func checkBundle() {
@@ -990,11 +1218,13 @@ private struct LegacyBundledChatView: View {
         }
     }
 
-    private func ask() {
-        let clean = input.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func ask(_ typed: String, spokenSession: UUID? = nil) {
+        let clean = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        let replyingAgent = activeAgent
         guard !busy, !clean.isEmpty else { return }
         guard clean.utf8.count <= 320 else {
             status = "Écris une question plus courte."
+            if spokenSession != nil { voiceNotice = "La phrase est trop longue. Essaie une question plus courte." }
             return
         }
         if let request = BureauAgentCallCommand.pointTranslation(clean), let word = request.word {
@@ -1002,53 +1232,61 @@ private struct LegacyBundledChatView: View {
             let target = request.target.flatMap { TranslationEngine.TargetLanguage(rawValue: $0.rawValue) }
             history.append(turn, to: conversationID)
             input = ""
-            composing = false
-            busy = true
+            activeTurn = turn.id
             status = "Yohan traduit…"
             Task { @MainActor in
                 let result = await BureauAgentChatLocal.translate(
                     word, preferredTarget: target, preferredSource: request.source?.rawValue
                 )
+                guard activeTurn == turn.id else { return }
                 history.answer(result.display + result.attribution, to: turn.id, in: conversationID, agentName: "Yohan")
-                busy = false
+                activeTurn = nil
                 status = ""
+                // Point translation replies can be in Hebrew; only use French voice for ordinary chat.
+                let code = request.target?.rawValue
+                readVoiceReply(result.display, as: .yohan, session: spokenSession,
+                               language: code == "he" ? "he-IL" : (code == "en" ? "en-US" : nil))
             }
             return
         }
         guard let model else {
             status = "Cette version ne contient pas un modèle local utilisable."
+            if spokenSession != nil { voiceNotice = status }
             return
         }
         let safe = clean.replacingOccurrences(of: "<|", with: "")
             .replacingOccurrences(of: "|>", with: "")
         let turn = LegacyChatTurn(question: clean, answer: nil)
         history.append(turn, to: conversationID)
-        busy = true
-        status = "Sarah prépare une réponse…"
+        activeTurn = turn.id
+        status = "\(replyingAgent.displayName) prépare une réponse…"
         input = ""
-        composing = false
         QwenLocalCodeRuntime.shared.generate(
             modelURL: model,
-            system: "Tu es Sarah. Réponds clairement en français, en deux phrases au maximum.",
+            system: "Tu es \(replyingAgent.displayName), un assistant local. Réponds clairement en français, en deux phrases, sans prétendre avoir utilisé des outils.",
             user: safe,
             maxTokens: 72,
             compact: true
         ) { result in
             // The runtime's public completion is delivered on the main queue.
-            busy = false
+            guard activeTurn == turn.id else { return }
+            activeTurn = nil
             switch result {
             case .success(let response) where !response.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty:
-                history.answer(response, to: turn.id, in: conversationID)
+                history.answer(response, to: turn.id, in: conversationID, agentName: replyingAgent.displayName)
                 status = ""
+                readVoiceReply(response, as: replyingAgent, session: spokenSession)
             case .success:
                 history.answer("Le moteur local n’a produit aucun texte.", to: turn.id, in: conversationID)
                 if input.isEmpty { input = clean }
                 status = "Tu peux renvoyer la question."
+                if spokenSession != nil { voiceNotice = "Le moteur local n’a produit aucun texte. Réessaie." }
             case .failure(let error):
                 // Keep the attempted turn and its real failure instead of leaving a blank chat.
                 history.answer(error.localizedDescription, to: turn.id, in: conversationID)
                 if input.isEmpty { input = clean }
                 status = "Tu peux renvoyer la question."
+                if spokenSession != nil { voiceNotice = error.localizedDescription }
             }
         }
     }
