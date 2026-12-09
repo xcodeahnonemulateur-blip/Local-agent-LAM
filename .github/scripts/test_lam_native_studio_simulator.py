@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""Studio simulator route parity and safe live code exchange checks."""
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+IOS = ROOT / "SarahIA"
+STUDIO = (IOS / "SarahIA/Views/LAMAppStudioView.swift").read_text()
+SIM = (IOS / "SarahIA/Views/LAMNativePhoneSimulator.swift").read_text()
+PBX = (IOS / "SarahIA.xcodeproj/project.pbxproj").read_text()
+ORIGINAL_ROUTES = {
+    "safari", "shortcuts", "phone", "clock", "appstore", "youtube", "instagram",
+    "game2048", "imessage", "contacts", "music", "settings", "camera", "maps", "galerie",
+    "wallet", "intelligence",
+}
+
+class StudioSimulator(unittest.TestCase):
+    def test_registered_and_reachable_from_studio(self):
+        self.assertIn("LAMNativePhoneSimulator.swift in Sources", PBX)
+        self.assertIn(".fullScreenCover(isPresented: $simulatorOpen)", STUDIO)
+        self.assertIn("LAMNativePhoneSimulator()", STUDIO)
+        self.assertIn('accessibilityIdentifier("lam.app-studio.simulator")', STUDIO)
+        self.assertIn("@available(iOS 15.0, *)", SIM)
+
+    def test_all_original_routes_have_distinct_native_views(self):
+        routes = SIM.split("private var content: some View", 1)[1].split("private func bodyScroll", 1)[0]
+        self.assertEqual(set(re.findall(r"case \.(\w+):", routes)), ORIGINAL_ROUTES)
+        self.assertEqual(len(re.findall(r"case \.\w+: (\w+)", routes)), len(ORIGINAL_ROUTES))
+        for forbidden in ("WKWebView", "SafariServices", "AVCaptureDevice", "CNContactStore", "UIApplication.shared", "URLSession"):
+            self.assertNotIn(forbidden, SIM)
+
+    def test_code_commit_is_shared_and_guards_dirty_draft(self):
+        for phrase in ('.onChange(of: project)', "if codeDraft == cleanCode { refreshCode() }",
+                       "guard project == codeBase else", "project = try StudioProjectCode.apply",
+                       "workspace.run(request, project: project, screenID: screen.id)",
+                       "decoded.id = previous.id", 'modeButton("View"', 'modeButton("Code"'):
+            self.assertIn(phrase, STUDIO)
+
+    def test_native_domain_logic_when_swift_is_available(self):
+        swift = shutil.which("swift")
+        if not swift:
+            self.skipTest("portable Swift runtime is not installed")
+        core = SIM.split("private extension LAMSimApp", 1)[0]
+        core = "\n".join(l for l in core.splitlines() if l not in ("import SwiftUI", "import AVFoundation"))
+        model = STUDIO.split("private struct StudioProject:", 1)[1].split("private struct StudioJSONDocument", 1)[0]
+        code = STUDIO.split("private enum StudioProjectCode", 1)[1].split("private enum StudioTheme", 1)[0]
+        suite = r'''
+precondition(LAMSimApp.stock.count == 14)
+var simulator = LAMSimData()
+precondition(simulator.install(.game2048) && !simulator.install(.game2048))
+precondition(simulator.remove(.game2048) && !simulator.remove(.settings))
+simulator.send("Message", to: "camille")
+precondition(simulator.threads["camille"] == ["Message"])
+simulator.settings.toggleAirplane()
+precondition(simulator.settings.airplane && !simulator.settings.wifi)
+let first = [2,2,2,2]
+let collapsed = LAMSim2048.collapse(first)
+precondition(collapsed.line == [4,4,0,0] && collapsed.points == 8)
+var game = LAMSim2048()
+game.board[0] = 2; game.board[4] = 2
+precondition(game.shifted(.up).board[0] == 4 && game.shifted(.down).board[12] == 4)
+precondition(LAMSimLocalText.transform("  salut   yoel  ", mode: 0) == "Salut yoel.")
+var project = StudioProject()
+var firstLayer = StudioLayer(kind: .rect)
+firstLayer.imageJPEG = Data([1, 2, 3])
+project.screens[0].elements = [firstLayer]
+project.screens.append(StudioScreen(name: "Écran 2"))
+let code = try StudioProjectCode.display(project)
+precondition(!code.contains("imageJPEG") && code.contains("Écran 2"))
+let renamed = try StudioProjectCode.apply(code.replacingOccurrences(of: "Écran 2", with: "Écran corrigé"), to: project)
+precondition(renamed.id == project.id && renamed.screens[0].elements[0].imageJPEG == firstLayer.imageJPEG)
+precondition(renamed.screens[1].name == "Écran corrigé")
+precondition((try? StudioProjectCode.apply("[]", to: project)) == nil)
+print("Studio native domain checks passed")
+'''
+        with tempfile.TemporaryDirectory() as working_dir:
+            script = Path(working_dir) / "main.swift"
+            source = core + "\nprivate struct StudioProject:" + model + "\nprivate enum StudioProjectCode" + code + suite
+            script.write_text(source)
+            subprocess.run([swift, "-module-cache-path", str(script.parent / "cache"), str(script)], check=True)
+
+if __name__ == "__main__":
+    unittest.main()

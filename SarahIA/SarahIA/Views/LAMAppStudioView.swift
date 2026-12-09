@@ -612,6 +612,69 @@ private enum StudioAgentContext {
     }
 }
 
+
+private enum StudioProjectCode {
+    enum Invalid: LocalizedError {
+        case format, limits, layer, link
+        var errorDescription: String? {
+            switch self {
+            case .format: return "JSON invalide. Vérifie les guillemets, virgules et le format lam-studio-1."
+            case .limits: return "Il faut un projet nommé, de 1 à 40 écrans, avec des dimensions et identifiants valides."
+            case .layer: return "Un élément est hors de son écran, a une couleur invalide ou un identifiant répété."
+            case .link: return "La destination d’un bouton doit être l’identifiant d’un autre écran."
+            }
+        }
+    }
+
+    static func display(_ project: StudioProject) throws -> String {
+        var visible = project
+        for i in visible.screens.indices {
+            for j in visible.screens[i].elements.indices { visible.screens[i].elements[j].imageJPEG = nil }
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return String(decoding: try encoder.encode(visible), as: UTF8.self)
+    }
+
+    static func apply(_ value: String, to previous: StudioProject) throws -> StudioProject {
+        guard value.utf8.count <= 4_000_000,
+              var decoded = try? JSONDecoder().decode(StudioProject.self, from: Data(value.utf8)),
+              decoded.schema == "lam-studio-1" else { throw Invalid.format }
+        func validName(_ s: String) -> Bool { !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && s.count <= 160 }
+        func validID(_ s: String) -> Bool { !s.isEmpty && s.count <= 120 }
+        func color(_ s: String) -> Bool {
+            s.utf8.count == 7 && s.first == "#" && s.utf8.dropFirst().allSatisfy {
+                (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0)
+            }
+        }
+        decoded.id = previous.id
+        guard validName(decoded.name), (1...40).contains(decoded.screens.count) else { throw Invalid.limits }
+        let ids = Set(decoded.screens.map(\.id))
+        guard ids.count == decoded.screens.count else { throw Invalid.limits }
+        let originals = Dictionary(previous.screens.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for i in decoded.screens.indices {
+            let screen = decoded.screens[i]
+            guard validID(screen.id), validName(screen.name), color(screen.bg),
+                  (200...1920).contains(screen.w), (260...2400).contains(screen.h),
+                  screen.elements.count <= 160 else { throw Invalid.limits }
+            guard Set(screen.elements.map(\.id)).count == screen.elements.count else { throw Invalid.layer }
+            let old = Dictionary((originals[screen.id]?.elements ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            for j in screen.elements.indices {
+                let layer = screen.elements[j]
+                guard validID(layer.id), color(layer.color), color(layer.ink), layer.text.count <= 3000,
+                      (8...screen.w).contains(layer.w), (8...screen.h).contains(layer.h),
+                      (0...max(0, screen.w - layer.w)).contains(layer.x),
+                      (0...max(0, screen.h - layer.h)).contains(layer.y), (8...100).contains(layer.font),
+                      layer.imageJPEG == nil else { throw Invalid.layer }
+                guard layer.to.isEmpty || (layer.kind == .button && layer.to != screen.id && ids.contains(layer.to))
+                else { throw Invalid.link }
+                if layer.kind == .rect { decoded.screens[i].elements[j].imageJPEG = old[layer.id]?.imageJPEG }
+            }
+        }
+        return decoded
+    }
+}
+
 private enum StudioTheme {
     static let base = LAMInterfaceColors.background
     static let paper = LAMInterfaceColors.card
@@ -644,6 +707,7 @@ struct LAMAppStudioView: View {
     @State private var route: Route = .editor
     @State private var agentScreenID: String?
     @State private var importOpen = false
+    @State private var simulatorOpen = false
     @State private var errorText: String?
 
     var body: some View {
@@ -692,6 +756,7 @@ struct LAMAppStudioView: View {
         } message: { project in
             Text("« \(project.name) », ses écrans et sa discussion liée seront supprimés définitivement.")
         }
+        .fullScreenCover(isPresented: $simulatorOpen) { LAMNativePhoneSimulator() }
         .fileImporter(isPresented: $importOpen, allowedContentTypes: [.json]) { result in
             do {
                 let url = try result.get()
@@ -767,6 +832,9 @@ struct LAMAppStudioView: View {
                         }
                     }
                 }
+                Button { simulatorOpen = true } label: {
+                    Label("Simulateur iPhone", systemImage: "iphone")
+                }.buttonStyle(.bordered).accessibilityIdentifier("lam.app-studio.simulator")
                 Button("Importer un projet JSON") { importOpen = true }.font(.subheadline)
             }.padding(20)
         }
@@ -927,12 +995,119 @@ private struct StudioNativeEditor: View {
     @State private var inspector: Inspector?
     @State private var confirmScreenDeletion = false
     @State private var zoom: CGFloat = 1
+    @State private var codeMode = false
+    @State private var codeDraft = ""
+    @State private var codeBase: StudioProject?
+    @State private var codeNotice: String?
+    @State private var cleanCode = ""
+    @State private var codeRequest = ""
 
     private var position: Int { project.screens.firstIndex { $0.id == screenID } ?? 0 }
     private var screen: StudioScreen { project.screens[position] }
     private var layer: StudioLayer? { screen.elements.first { $0.id == layerID } }
 
     var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                modeButton("View", symbol: "rectangle.on.rectangle", code: false)
+                modeButton("Code", symbol: "chevron.left.forwardslash.chevron.right", code: true)
+            }.padding(4).background(StudioTheme.grid, in: RoundedRectangle(cornerRadius: 10))
+             .padding(.horizontal, 12).padding(.bottom, 5)
+            if codeMode { codePane } else { visualPane }
+        }
+        .background(StudioTheme.base)
+        .onAppear { if screenID == nil { screenID = initialScreen } }
+        .onChange(of: project) { updated in
+            guard let baseline = codeBase, updated != baseline else { return }
+            if codeDraft == cleanCode { refreshCode() }
+            else { codeNotice = "Le projet a changé. Ton brouillon est conservé ; recharge la dernière version pour l’appliquer." }
+        }
+    }
+
+    private func modeButton(_ label: String, symbol: String, code: Bool) -> some View {
+        Button {
+            if code && !codeMode && codeBase == nil { refreshCode() }
+            codeMode = code
+        } label: {
+            Label(label, systemImage: symbol)
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: 34)
+                .background(codeMode == code ? StudioTheme.paper : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 8))
+        }.buttonStyle(.plain)
+         .accessibilityAddTraits(codeMode == code ? .isSelected : [])
+         .accessibilityIdentifier(code ? "lam.app-studio.code-tab" : "lam.app-studio.view-tab")
+    }
+
+    private var codePane: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Code de la maquette").font(.headline)
+            Text("Modifie le document LAM JSON. Appliquer met à jour le dessin. Ce code décrit les écrans et leurs liens ; il n’exécute pas de Swift.")
+                .font(.caption).foregroundStyle(.secondary)
+            TextEditor(text: $codeDraft)
+                .font(.system(.footnote, design: .monospaced))
+                .textInputAutocapitalization(.never).disableAutocorrection(true)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .accessibilityIdentifier("lam.app-studio.code-editor")
+            if let codeNotice { Text(codeNotice).font(.footnote).foregroundStyle(StudioTheme.rose) }
+            HStack {
+                TextField("Consigne pour Raphaël…", text: $codeRequest)
+                    .textFieldStyle(.roundedBorder).font(.caption)
+                    .accessibilityIdentifier("lam.app-studio.code-agent-prompt")
+                if workspace.isApplyingResult(to: project.id) {
+                    ProgressView().accessibilityLabel("Raphaël travaille")
+                    Button("Arrêter") { workspace.cancel(projectID: project.id) }.font(.caption)
+                } else {
+                    Button(action: askAgentInCode) {
+                        Label("Demander à Raphaël", systemImage: "sparkles").labelStyle(.iconOnly)
+                    }.buttonStyle(.bordered)
+                     .disabled(codeRequest.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || workspace.busyProject != nil)
+                     .accessibilityIdentifier("lam.app-studio.code-agent-send")
+                }
+            }
+            if let status = workspace.statuses[project.id] {
+                Label(status, systemImage: workspace.isApplyingResult(to: project.id) ? "sparkles" : "checkmark.bubble")
+                    .font(.caption).lineLimit(2).foregroundStyle(StudioTheme.rose)
+                    .accessibilityIdentifier("lam.app-studio.code-agent-status")
+            }
+            HStack {
+                Button("Recharger depuis View") { refreshCode() }.buttonStyle(.bordered)
+                Spacer()
+                Button("Appliquer", action: applyCode).buttonStyle(.borderedProminent).tint(StudioTheme.rose)
+                    .accessibilityIdentifier("lam.app-studio.apply-code")
+            }
+        }.padding(12)
+    }
+
+    private func refreshCode() {
+        do {
+            codeDraft = try StudioProjectCode.display(project)
+            cleanCode = codeDraft
+            codeBase = project
+            codeNotice = nil
+        } catch { codeNotice = "Impossible d’afficher le code de ce projet." }
+    }
+
+    private func askAgentInCode() {
+        let request = codeRequest.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !request.isEmpty, workspace.busyProject == nil else { return }
+        workspace.run(request, project: project, screenID: screen.id)
+        codeRequest = ""
+    }
+
+    private func applyCode() {
+        guard project == codeBase else {
+            codeNotice = "Le projet a changé depuis l’ouverture de ce code. Recharge la version actuelle avant d’appliquer."
+            return
+        }
+        do {
+            project = try StudioProjectCode.apply(codeDraft, to: project)
+            refreshCode()
+            codeMode = false
+        } catch { codeNotice = error.localizedDescription }
+    }
+
+    private var visualPane: some View {
         VStack(spacing: 0) {
             HStack {
                 Text(screen.name).lineLimit(1).font(.caption.bold())
@@ -944,8 +1119,9 @@ private struct StudioNativeEditor: View {
             }.padding(.horizontal, 12).padding(.vertical, 6)
              .background(StudioTheme.paper)
             GeometryReader { geo in
-                let maxHeight = max(120, geo.size.height - 46) * zoom
-                let fittedWidth = min(geo.size.width - 35, maxHeight * CGFloat(screen.w / screen.h))
+                let ratio = CGFloat(screen.w / screen.h)
+                let cap = max(1, min(geo.size.width - 38, max(1, geo.size.height - 32) * ratio))
+                let fittedWidth = cap * zoom
                 ZStack {
                     Canvas { ctx, size in
                         for x in stride(from: 6.0, to: size.width, by: 13) {
@@ -957,10 +1133,19 @@ private struct StudioNativeEditor: View {
                     }.background(StudioTheme.grid)
                     StudioCanvas(board: screen, selectedID: layerID, onSelect: { layerID = $0 }, onDrag: move)
                         .id(screen.id)
-                        .frame(width: max(45, fittedWidth), height: max(45, fittedWidth) * CGFloat(screen.h / screen.w))
+                        .frame(width: fittedWidth, height: fittedWidth / ratio)
                         .background(StudioTheme.paper)
+                        .overlay(alignment: .top) {
+                            Capsule().fill(StudioTheme.ink).frame(width: fittedWidth * 0.24, height: max(3, fittedWidth * 0.05))
+                                .padding(.top, 4).allowsHitTesting(false)
+                        }
+                        .overlay(alignment: .bottom) {
+                            Capsule().fill(StudioTheme.ink.opacity(0.82)).frame(width: fittedWidth * 0.30, height: 2)
+                                .padding(.bottom, 4).allowsHitTesting(false)
+                        }
                         .clipShape(RoundedRectangle(cornerRadius: 19))
                         .padding(4).background(StudioTheme.ink, in: RoundedRectangle(cornerRadius: 23))
+                        .accessibilityIdentifier("lam.app-studio.phone-canvas")
                         .shadow(color: StudioTheme.ink.opacity(0.22), radius: 11, y: 7)
                     VStack {
                         HStack {
