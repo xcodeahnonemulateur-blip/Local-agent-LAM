@@ -57,6 +57,7 @@ struct LAMLegacyHomeView: View {
                     topBar
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .environment(\.colorScheme, .dark) // The existing Vision and Chat surface is deliberately dark.
                 .accessibilityHidden(drawerOpen)
 
                 if drawerOpen {
@@ -69,8 +70,7 @@ struct LAMLegacyHomeView: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
-        .sheet(item: $presentedSheet, content: menuSheet)
+        .fullScreenCover(item: $presentedSheet, content: menuSheet)
         .confirmationDialog("Supprimer cette discussion ?", isPresented: $confirmDeletion, titleVisibility: .visible) {
             Button("Supprimer", role: .destructive) {
                 guard let id = pendingDeletion else { return }
@@ -159,7 +159,6 @@ struct LAMLegacyHomeView: View {
             drawerContent
         }
         .background(LegacyAppearance.drawerBackground.ignoresSafeArea())
-        .environment(\.colorScheme, .light)
         .accessibilityIdentifier("legacy.drawer")
     }
 
@@ -219,7 +218,7 @@ struct LAMLegacyHomeView: View {
                 .accessibilityIdentifier("legacy.history.search")
         }
         .padding(10)
-        .background(.white.opacity(0.75), in: RoundedRectangle(cornerRadius: 10))
+        .background(LAMInterfaceColors.card, in: RoundedRectangle(cornerRadius: 10))
     }
 
     private var discussionHistory: some View {
@@ -284,7 +283,6 @@ struct LAMLegacyHomeView: View {
         case .apps:
             NavigationView { LAMAppsHubView().toolbar { closeCatalogToolbar } }
                 .navigationViewStyle(.stack)
-                .preferredColorScheme(.light)
         case .connections:
             NavigationView { ConnectionsSettingsView().toolbar { closeCatalogToolbar } }
                 .navigationViewStyle(.stack)
@@ -295,7 +293,7 @@ struct LAMLegacyHomeView: View {
                         presentedSheet = nil
                         open(.translate)
                     } label: { Label("Translate Live", systemImage: "waveform") }
-                    NavigationLink(destination: LAMAppsHubView().preferredColorScheme(.light)) {
+                    NavigationLink(destination: LAMAppsHubView()) {
                         Label("Create App", systemImage: "square.grid.2x2")
                     }
                     NavigationLink(destination: SarahEngineInstallerView(engine: SarahEnginePackInstaller.shared)) {
@@ -394,9 +392,9 @@ private enum LegacyAppearance {
     static let powderRose = Color(red: 0.83, green: 0.59, blue: 0.65)
     static let roseMuted = Color(red: 0.75, green: 0.58, blue: 0.63)
     static let deepPlum = Color(red: 0.22, green: 0.12, blue: 0.19)
-    static let drawerBackground = Color(red: 0.965, green: 0.953, blue: 0.965)
-    static let drawerInk = Color(red: 0.145, green: 0.137, blue: 0.161)
-    static let drawerSelection = Color(red: 0.937, green: 0.871, blue: 0.914)
+    static let drawerBackground = LAMInterfaceColors.background
+    static let drawerInk = LAMInterfaceColors.ink
+    static let drawerSelection = LAMInterfaceColors.rose
     static let officeBackground = UIColor(red: 0.09, green: 0.06, blue: 0.11, alpha: 1)
     static let background = RadialGradient(
         colors: [Color(red: 0.15, green: 0.09, blue: 0.15), .black],

@@ -613,12 +613,12 @@ private enum StudioAgentContext {
 }
 
 private enum StudioTheme {
-    static let base = Color(red: 0.973, green: 0.965, blue: 0.969)
-    static let paper = Color(red: 0.992, green: 0.984, blue: 0.992)
-    static let ink = Color(red: 0.16, green: 0.14, blue: 0.18)
-    static let rose = Color(red: 0.42, green: 0.28, blue: 0.37)
-    static let pink = Color(red: 0.94, green: 0.88, blue: 0.92)
-    static let grid = Color(red: 0.933, green: 0.916, blue: 0.941)
+    static let base = LAMInterfaceColors.background
+    static let paper = LAMInterfaceColors.card
+    static let ink = LAMInterfaceColors.ink
+    static let rose = LAMInterfaceColors.accent
+    static let pink = LAMInterfaceColors.rose
+    static let grid = LAMInterfaceColors.surface
     static func fill(_ hex: String) -> Color {
         let n = UInt32(hex.dropFirst(), radix: 16) ?? 0x261f34
         return Color(red: Double((n >> 16) & 255) / 255, green: Double((n >> 8) & 255) / 255, blue: Double(n & 255) / 255)
@@ -664,7 +664,6 @@ struct LAMAppStudioView: View {
         }
         .background(StudioTheme.base.ignoresSafeArea())
         .foregroundStyle(StudioTheme.ink)
-        .preferredColorScheme(.light)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if selectedProject != nil {
@@ -1024,13 +1023,13 @@ private struct StudioNativeEditor: View {
         }
         .background(StudioTheme.base)
         .onAppear { if screenID == nil { screenID = initialScreen } }
-        .sheet(item: $inspector) { kind in
+        .fullScreenCover(item: $inspector) { kind in
             NavigationView { inspectorContents(kind)
                 .navigationTitle(kind == .layers ? "Calques" : "Propriétés").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("OK") { inspector = nil } } }
-            }.navigationViewStyle(.stack).preferredColorScheme(.light)
+            }.navigationViewStyle(.stack)
         }
-        .sheet(isPresented: $previewOpen) {
+        .fullScreenCover(isPresented: $previewOpen) {
             let item = project.screens.first { $0.id == previewScreenID } ?? screen
             VStack {
                 HStack { Text(item.name).font(.headline); Spacer(); Button("Fermer") { previewOpen = false } }.padding()
@@ -1041,7 +1040,7 @@ private struct StudioNativeEditor: View {
                         .clipShape(RoundedRectangle(cornerRadius: 20))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-            }.background(StudioTheme.base).preferredColorScheme(.light)
+            }.background(StudioTheme.base.ignoresSafeArea())
         }
         .fileExporter(isPresented: $exportOpen, document: exportDocument, contentType: .json, defaultFilename: "maquette-lam") { _ in }
         .fileImporter(isPresented: $imageOpen, allowedContentTypes: [.image]) { result in

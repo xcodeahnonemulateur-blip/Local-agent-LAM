@@ -1,14 +1,37 @@
 import Foundation
 import SwiftUI
+import UIKit
+
+// Dynamic chrome only: document/canvas colors stay exactly as the author saved them.
+enum LAMInterfaceColors {
+    static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
+        Color(uiColor: UIColor { traits in
+            let rgb = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: CGFloat((rgb >> 16) & 255) / 255,
+                           green: CGFloat((rgb >> 8) & 255) / 255,
+                           blue: CGFloat(rgb & 255) / 255,
+                           alpha: 1)
+        })
+    }
+
+    static let background = adaptive(0xF6F3F7, 0x121015)
+    static let card = adaptive(0xFFFCFF, 0x231F27)
+    static let ink = adaptive(0x29232E, 0xF1EAF1)
+    static let muted = adaptive(0x6B6470, 0xBDB0BE)
+    static let rose = adaptive(0xF0E0EB, 0x483143)
+    static let accent = adaptive(0x66475C, 0xE6B9D2)
+    static let surface = adaptive(0xEDE8EE, 0x302A34)
+    static let error = adaptive(0x942F42, 0xFFB7C0)
+}
 
 // Shared visual language from the approved discussions drawer.
 private enum LAMDrawerPalette {
-    static let paper = Color(red: 0.966, green: 0.953, blue: 0.968)
-    static let ink = Color(red: 0.16, green: 0.14, blue: 0.18)
-    static let muted = Color(red: 0.42, green: 0.39, blue: 0.44)
-    static let rose = Color(red: 0.94, green: 0.88, blue: 0.92)
-    static let accent = Color(red: 0.40, green: 0.28, blue: 0.36)
-    static let surface = Color(red: 0.93, green: 0.91, blue: 0.94)
+    static let paper = LAMInterfaceColors.background
+    static let ink = LAMInterfaceColors.ink
+    static let muted = LAMInterfaceColors.muted
+    static let rose = LAMInterfaceColors.rose
+    static let accent = LAMInterfaceColors.accent
+    static let surface = LAMInterfaceColors.surface
 }
 
 /// Menu latéral principal de Sarah.
@@ -98,9 +121,8 @@ public struct SidebarView: View {
                 )
             }
         }
-        .environment(\.colorScheme, .light)
         .accessibilityIdentifier("sarah.sidebar")
-        .sheet(item: $catalog, onDismiss: openPendingSkill) { selected in
+        .fullScreenCover(item: $catalog, onDismiss: openPendingSkill) { selected in
             NavigationView {
                 Group {
                     switch selected {
@@ -122,7 +144,6 @@ public struct SidebarView: View {
                 }
             }
             .navigationViewStyle(.stack)
-            .preferredColorScheme(selected == .apps ? .light : .dark)
         }
         .confirmationDialog(
             "Supprimer cette discussion ?",
@@ -652,10 +673,10 @@ private extension View {
 @available(iOS 15.0, *)
 @MainActor
 struct LAMAppsHubView: View {
-    private let paper = Color(red: 0.966, green: 0.953, blue: 0.968)
-    private let ink = Color(red: 0.16, green: 0.14, blue: 0.18)
-    private let accent = Color(red: 0.40, green: 0.28, blue: 0.36)
-    private let rose = Color(red: 0.94, green: 0.88, blue: 0.92)
+    private let paper = LAMInterfaceColors.background
+    private let ink = LAMInterfaceColors.ink
+    private let accent = LAMInterfaceColors.accent
+    private let rose = LAMInterfaceColors.rose
 
     var body: some View {
         ScrollView {
@@ -689,7 +710,7 @@ struct LAMAppsHubView: View {
                         .padding(16)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.white.opacity(0.82), in: RoundedRectangle(cornerRadius: 22))
+                    .background(LAMInterfaceColors.card, in: RoundedRectangle(cornerRadius: 22))
                     .clipShape(RoundedRectangle(cornerRadius: 22))
                     .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(ink.opacity(0.07), lineWidth: 1))
                 }
@@ -712,7 +733,7 @@ struct LAMAppsHubView: View {
                     Spacer(minLength: 0)
                 }
                 .padding(12)
-                .background(Color.white.opacity(0.47), in: RoundedRectangle(cornerRadius: 15))
+                .background(LAMInterfaceColors.card, in: RoundedRectangle(cornerRadius: 15))
             }
             .padding(.horizontal, 22).padding(.vertical, 16)
             .frame(maxWidth: 480).frame(maxWidth: .infinity)
@@ -726,7 +747,7 @@ struct LAMAppsHubView: View {
 
     private var cover: some View {
         ZStack(alignment: .bottomTrailing) {
-            LinearGradient(colors: [Color(red: 0.90, green: 0.86, blue: 0.94), rose],
+            LinearGradient(colors: [LAMInterfaceColors.surface, rose],
                            startPoint: .topLeading, endPoint: .bottomTrailing)
             ZStack {
                 sketch("Accueil").rotationEffect(.degrees(-11)).offset(x: -31, y: -3)
@@ -735,7 +756,7 @@ struct LAMAppsHubView: View {
             Text("Aperçu du studio").tracking(0.5).textCase(.uppercase)
                 .font(.system(size: 9, weight: .semibold)).foregroundStyle(accent)
                 .padding(.vertical, 5).padding(.horizontal, 7)
-                .background(Color.white.opacity(0.72), in: Capsule())
+                .background(LAMInterfaceColors.card, in: Capsule())
                 .padding(12)
         }
         .frame(height: 164)
@@ -757,7 +778,7 @@ struct LAMAppsHubView: View {
         }
         .padding(9)
         .frame(width: 94)
-        .background(Color.white, in: RoundedRectangle(cornerRadius: 13))
+        .background(LAMInterfaceColors.card, in: RoundedRectangle(cornerRadius: 13))
         .shadow(color: accent.opacity(0.20), radius: 8, y: 4)
     }
 }

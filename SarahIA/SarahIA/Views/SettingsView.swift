@@ -36,7 +36,7 @@ public struct SettingsView: View {
     public var body: some View {
         NavigationView {
             ZStack {
-                Color.black
+                LAMInterfaceColors.background
                     .ignoresSafeArea()
 
                 ScrollView(.vertical, showsIndicators: false) {
@@ -45,7 +45,7 @@ public struct SettingsView: View {
 
                         Text("RÉGLAGES")
                             .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(Color.white.opacity(0.42))
+                            .foregroundColor(LAMInterfaceColors.muted)
                             .padding(.horizontal, 4)
 
                         VStack(spacing: 0) {
@@ -93,7 +93,7 @@ public struct SettingsView: View {
                             Button { showsAccessibleAssistance = true } label: {
                                 Label {
                                     VStack(alignment: .leading, spacing: 3) {
-                                        Text("Accessibilité et assistance").font(.body).foregroundColor(.white)
+                                        Text("Accessibilité et assistance").font(.body).foregroundColor(LAMInterfaceColors.ink)
                                         Text("Réveil, appels et messages avec validation").font(.footnote).foregroundColor(.secondary)
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -188,11 +188,11 @@ public struct SettingsView: View {
                         }
                         .background(
                             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                                .fill(Color.white.opacity(0.085))
+                                .fill(LAMInterfaceColors.card)
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                                .stroke(Color.white.opacity(0.06), lineWidth: 1)
+                                .stroke(LAMInterfaceColors.surface, lineWidth: 1)
                         )
                     }
                     .padding(.horizontal, 18)
@@ -212,9 +212,8 @@ public struct SettingsView: View {
             }
         }
         .navigationViewStyle(.stack)
-        .preferredColorScheme(.dark)
         .onAppear(perform: loadVoiceSettings)
-        .sheet(isPresented: $showsAccessibleAssistance) {
+        .fullScreenCover(isPresented: $showsAccessibleAssistance) {
             AssistedActionsView(onEmergencyStop: { viewModel.stopAssistance() })
         }
     }
@@ -234,11 +233,11 @@ public struct SettingsView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Sarah Engine")
                     .font(.system(size: 17, weight: .bold))
-                    .foregroundColor(.white)
+                    .foregroundColor(LAMInterfaceColors.ink)
 
                 Text("Agents, voix et modèles locaux")
                     .font(.system(size: 14))
-                    .foregroundColor(Color.white.opacity(0.52))
+                    .foregroundColor(LAMInterfaceColors.muted)
             }
 
             Spacer(minLength: 8)
@@ -250,17 +249,17 @@ public struct SettingsView: View {
         .padding(16)
         .background(
             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(Color.white.opacity(0.085))
+                .fill(LAMInterfaceColors.card)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(Color.white.opacity(0.06), lineWidth: 1)
+                .stroke(LAMInterfaceColors.surface, lineWidth: 1)
         )
     }
 
     private var settingsDivider: some View {
         Rectangle()
-            .fill(Color.white.opacity(0.065))
+            .fill(LAMInterfaceColors.surface)
             .frame(height: 1)
             .padding(.leading, 62)
     }
@@ -286,11 +285,11 @@ public struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title)
                         .font(.system(size: 17, weight: .regular))
-                        .foregroundColor(.white)
+                        .foregroundColor(LAMInterfaceColors.ink)
 
                     Text(detail)
                         .font(.system(size: 13))
-                        .foregroundColor(Color.white.opacity(0.46))
+                        .foregroundColor(LAMInterfaceColors.muted)
                         .lineLimit(1)
                 }
 
@@ -298,7 +297,7 @@ public struct SettingsView: View {
 
                 Image(systemName: "chevron.right")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(Color.white.opacity(0.30))
+                    .foregroundColor(LAMInterfaceColors.muted)
             }
             .padding(.horizontal, 14)
             .frame(minHeight: 68)
@@ -927,7 +926,7 @@ private struct SettingsCapabilityGrid<Content: View>: View {
             .frame(maxWidth: 700)
             .frame(maxWidth: .infinity)
         }
-        .background(Color.black.ignoresSafeArea())
+        .background(LAMInterfaceColors.background.ignoresSafeArea())
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -968,10 +967,10 @@ private struct SettingsCapabilityTile: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, minHeight: 117, alignment: .topLeading)
-        .background(Color.white.opacity(0.075), in: RoundedRectangle(cornerRadius: 16))
+        .background(LAMInterfaceColors.card, in: RoundedRectangle(cornerRadius: 16))
         .overlay {
             RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+                .strokeBorder(LAMInterfaceColors.surface, lineWidth: 1)
         }
         .contentShape(RoundedRectangle(cornerRadius: 16))
         .accessibilityElement(children: .combine)
@@ -1109,10 +1108,10 @@ struct SkillsSettingsView: View {
                 .accessibilityIdentifier("lam.skills.localCreation")
             }
         }
-        .sheet(isPresented: $showsVideoSaver) {
+        .fullScreenCover(isPresented: $showsVideoSaver) {
             if #available(iOS 16.0, *) { VideoLinkSaverView(initialLink: "") }
         }
-        .sheet(isPresented: $showsMotionDesign) {
+        .fullScreenCover(isPresented: $showsMotionDesign) {
             if #available(iOS 16.0, *) { MotionDesignStudioView() }
         }
     }
@@ -1411,7 +1410,7 @@ private struct LocalGenerationSettingsView: View {
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            LAMInterfaceColors.background.ignoresSafeArea()
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 18) {
@@ -1438,20 +1437,20 @@ private struct LocalGenerationSettingsView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Label("Sélection automatique", systemImage: "cpu")
                             .font(.headline)
-                            .foregroundColor(.white)
+                            .foregroundColor(LAMInterfaceColors.ink)
 
                         Text("Sarah choisit le profil selon la RAM et la version d’iOS. Un futur iPhone plus puissant basculera automatiquement vers un profil plus lourd sans modifier l’interface.")
                             .font(.footnote)
-                            .foregroundColor(Color.white.opacity(0.54))
+                            .foregroundColor(LAMInterfaceColors.muted)
 
                         Text(String(format: "RAM détectée : %.1f Go • iOS %d", SarahGenerativeModelCatalog.physicalRAMGB, SarahGenerativeModelCatalog.iosMajor))
                             .font(.caption.monospaced())
-                            .foregroundColor(Color.white.opacity(0.38))
+                            .foregroundColor(LAMInterfaceColors.muted)
                     }
                     .padding(16)
                     .background(
                         RoundedRectangle(cornerRadius: 20, style: .continuous)
-                            .fill(Color.white.opacity(0.075))
+                            .fill(LAMInterfaceColors.card)
                     )
 
                     VStack(alignment: .leading, spacing: 12) {
@@ -1459,11 +1458,11 @@ private struct LocalGenerationSettingsView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Fallback réseau")
                                     .font(.headline)
-                                    .foregroundColor(.white)
+                                    .foregroundColor(LAMInterfaceColors.ink)
 
                                 Text("Utiliser un service distant seulement si le modèle local est indisponible.")
                                     .font(.footnote)
-                                    .foregroundColor(Color.white.opacity(0.54))
+                                    .foregroundColor(LAMInterfaceColors.muted)
                             }
                         }
                         .tint(.purple)
@@ -1477,7 +1476,7 @@ private struct LocalGenerationSettingsView: View {
                     .padding(16)
                     .background(
                         RoundedRectangle(cornerRadius: 20, style: .continuous)
-                            .fill(Color.white.opacity(0.075))
+                            .fill(LAMInterfaceColors.card)
                     )
 
                     VStack(alignment: .leading, spacing: 10) {
@@ -1487,12 +1486,12 @@ private struct LocalGenerationSettingsView: View {
 
                         Text("Sarah n’affiche « local » que si les poids et l’inférence s’exécutent réellement sur l’iPhone. Un service distant doit être annoncé comme tel et reste désactivé par défaut pour les fonctions génératives.")
                             .font(.footnote)
-                            .foregroundColor(Color.white.opacity(0.54))
+                            .foregroundColor(LAMInterfaceColors.muted)
                     }
                     .padding(16)
                     .background(
                         RoundedRectangle(cornerRadius: 20, style: .continuous)
-                            .fill(Color.white.opacity(0.075))
+                            .fill(LAMInterfaceColors.card)
                     )
                 }
                 .padding(18)
@@ -1501,7 +1500,6 @@ private struct LocalGenerationSettingsView: View {
         }
         .navigationTitle("Création locale")
         .navigationBarTitleDisplayMode(.inline)
-        .preferredColorScheme(.dark)
     }
 
     private var musicCapabilityCard: some View {
@@ -1519,11 +1517,11 @@ private struct LocalGenerationSettingsView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Musique / instrumental")
                         .font(.caption.weight(.semibold))
-                        .foregroundColor(Color.white.opacity(0.46))
+                        .foregroundColor(LAMInterfaceColors.muted)
 
                     Text(musicProfile.displayName)
                         .font(.headline)
-                        .foregroundColor(.white)
+                        .foregroundColor(LAMInterfaceColors.ink)
                 }
 
                 Spacer(minLength: 8)
@@ -1537,7 +1535,7 @@ private struct LocalGenerationSettingsView: View {
 
             Text(musicProfile.note)
                 .font(.footnote)
-                .foregroundColor(Color.white.opacity(0.54))
+                .foregroundColor(LAMInterfaceColors.muted)
                 .fixedSize(horizontal: false, vertical: true)
 
             if isPreparingMusic {
@@ -1576,7 +1574,7 @@ private struct LocalGenerationSettingsView: View {
                 Text(musicStatus)
                     .font(.caption)
                     .foregroundColor(
-                        musicStatus.contains("prêt") ? .green : Color.white.opacity(0.48)
+                        musicStatus.contains("prêt") ? .green : LAMInterfaceColors.muted
                     )
             }
 
@@ -1591,11 +1589,11 @@ private struct LocalGenerationSettingsView: View {
         .padding(16)
         .background(
             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(Color.white.opacity(0.085))
+                .fill(LAMInterfaceColors.card)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(Color.white.opacity(0.06), lineWidth: 1)
+                .stroke(LAMInterfaceColors.surface, lineWidth: 1)
         )
     }
 
@@ -1614,11 +1612,11 @@ private struct LocalGenerationSettingsView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Chanson avec paroles")
                         .font(.caption.weight(.semibold))
-                        .foregroundColor(Color.white.opacity(0.46))
+                        .foregroundColor(LAMInterfaceColors.muted)
 
                     Text(vocalSongProfile.displayName)
                         .font(.headline)
-                        .foregroundColor(.white)
+                        .foregroundColor(LAMInterfaceColors.ink)
                 }
 
                 Spacer(minLength: 8)
@@ -1632,7 +1630,7 @@ private struct LocalGenerationSettingsView: View {
 
             Text(vocalSongProfile.note)
                 .font(.footnote)
-                .foregroundColor(Color.white.opacity(0.54))
+                .foregroundColor(LAMInterfaceColors.muted)
                 .fixedSize(horizontal: false, vertical: true)
 
             Text("Français et anglais prévus. L'option reste verrouillée tant qu'un runtime iPhone réellement local n'a pas été validé.")
@@ -1650,11 +1648,11 @@ private struct LocalGenerationSettingsView: View {
         .padding(16)
         .background(
             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(Color.white.opacity(0.085))
+                .fill(LAMInterfaceColors.card)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(Color.white.opacity(0.06), lineWidth: 1)
+                .stroke(LAMInterfaceColors.surface, lineWidth: 1)
         )
     }
 
@@ -1707,11 +1705,11 @@ private struct LocalGenerationSettingsView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title)
                         .font(.caption.weight(.semibold))
-                        .foregroundColor(Color.white.opacity(0.46))
+                        .foregroundColor(LAMInterfaceColors.muted)
 
                     Text(profile.displayName)
                         .font(.headline)
-                        .foregroundColor(.white)
+                        .foregroundColor(LAMInterfaceColors.ink)
                 }
 
                 Spacer(minLength: 8)
@@ -1730,7 +1728,7 @@ private struct LocalGenerationSettingsView: View {
 
             Text(profile.note)
                 .font(.footnote)
-                .foregroundColor(Color.white.opacity(0.54))
+                .foregroundColor(LAMInterfaceColors.muted)
                 .fixedSize(horizontal: false, vertical: true)
 
             modelInstallControls(profile: profile, kind: kind, tint: tint)
@@ -1749,11 +1747,11 @@ private struct LocalGenerationSettingsView: View {
         .padding(16)
         .background(
             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(Color.white.opacity(0.085))
+                .fill(LAMInterfaceColors.card)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(Color.white.opacity(0.06), lineWidth: 1)
+                .stroke(LAMInterfaceColors.surface, lineWidth: 1)
         )
     }
 
@@ -1831,7 +1829,7 @@ private struct LocalGenerationSettingsView: View {
            downloader.activeKind == nil {
             Text(downloader.statusText)
                 .font(.caption)
-                .foregroundColor(Color.white.opacity(0.48))
+                .foregroundColor(LAMInterfaceColors.muted)
         }
     }
 
@@ -1841,7 +1839,7 @@ private struct LocalGenerationSettingsView: View {
             .foregroundColor(Color.white.opacity(0.72))
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
-            .background(Capsule().fill(Color.white.opacity(0.08)))
+            .background(Capsule().fill(LAMInterfaceColors.surface))
     }
 
     private func statusBadge(_ state: SarahGenerativeRuntimeState) -> some View {
@@ -1937,7 +1935,7 @@ private struct SarahEngineSettingsView: View {
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            LAMInterfaceColors.background.ignoresSafeArea()
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 16) {
@@ -1947,9 +1945,10 @@ private struct SarahEngineSettingsView: View {
                         Label(engineInstaller.isInstalled ? "Sarah Engine installé" : "Installer le modèle", systemImage: "arrow.down.circle.fill")
                             .font(.headline)
                             .frame(maxWidth: .infinity, minHeight: 50)
-                            .background(Color.blue, in: RoundedRectangle(cornerRadius: 16))
+                            .foregroundStyle(.white)
+                            .background(Color(red: 0.15, green: 0.31, blue: 0.71), in: RoundedRectangle(cornerRadius: 16))
                     }.buttonStyle(.plain)
-                    .sheet(isPresented: $showInstaller) { SarahEngineInstallerView(engine: engineInstaller) }
+                    .fullScreenCover(isPresented: $showInstaller) { SarahEngineInstallerView(engine: engineInstaller) }
 
                     engineCard(
                         icon: "cpu.fill",
@@ -2032,13 +2031,13 @@ private struct SarahEngineSettingsView: View {
                             Spacer()
                             Image(systemName: "chevron.right")
                                 .font(.caption.weight(.bold))
-                                .foregroundColor(Color.white.opacity(0.36))
+                                .foregroundColor(LAMInterfaceColors.muted)
                         }
-                        .foregroundColor(.white)
+                        .foregroundColor(LAMInterfaceColors.ink)
                         .padding(16)
                         .background(
                             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                .fill(Color.white.opacity(0.085))
+                                .fill(LAMInterfaceColors.card)
                         )
                     }
                     .buttonStyle(PlainButtonStyle())
@@ -2049,7 +2048,6 @@ private struct SarahEngineSettingsView: View {
         }
         .navigationTitle("Sarah Engine")
         .navigationBarTitleDisplayMode(.inline)
-        .preferredColorScheme(.dark)
     }
 
     private func engineCard(
@@ -2072,15 +2070,15 @@ private struct SarahEngineSettingsView: View {
             VStack(alignment: .leading, spacing: 5) {
                 Text(title)
                     .font(.caption.weight(.semibold))
-                    .foregroundColor(Color.white.opacity(0.48))
+                    .foregroundColor(LAMInterfaceColors.muted)
 
                 Text(value)
                     .font(.headline)
-                    .foregroundColor(.white)
+                    .foregroundColor(LAMInterfaceColors.ink)
 
                 Text(detail)
                     .font(.footnote)
-                    .foregroundColor(Color.white.opacity(0.52))
+                    .foregroundColor(LAMInterfaceColors.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -2089,7 +2087,7 @@ private struct SarahEngineSettingsView: View {
         .padding(16)
         .background(
             RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(Color.white.opacity(0.075))
+                .fill(LAMInterfaceColors.card)
         )
     }
 }

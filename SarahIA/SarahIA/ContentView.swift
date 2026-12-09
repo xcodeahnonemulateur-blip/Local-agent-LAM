@@ -105,7 +105,7 @@ public struct ContentView: View {
         .sheet(isPresented: $viewModel.isShowingVoiceOrbModal) {
             voiceSheetContent
         }
-        .sheet(isPresented: $isShowingSettings, onDismiss: {
+        .fullScreenCover(isPresented: $isShowingSettings, onDismiss: {
             guard didRequestVoiceTestFromSettings else { return }
             didRequestVoiceTestFromSettings = false
             viewModel.requestVoiceModeFromButton()
@@ -115,7 +115,7 @@ public struct ContentView: View {
                 isShowingSettings = false
             })
         }
-        .sheet(isPresented: $showEngineInstaller) {
+        .fullScreenCover(isPresented: $showEngineInstaller) {
             SarahEngineInstallerView(engine: engine)
         }
         .onReceive(NotificationCenter.default.publisher(for: AppDelegate.engineProgressNotification)) { _ in
@@ -1493,8 +1493,8 @@ struct SarahEngineInstallerView: View {
     private var percentLabel: String {
         percent == 0 && engine.transferredBytes > 0 ? "< 1 %" : "\(percent) %"
     }
-    private var ink: Color { Color(red: 0.17, green: 0.12, blue: 0.17) }
-    private var pink: Color { Color(red: 0.93, green: 0.85, blue: 0.90) }
+    private var ink: Color { LAMInterfaceColors.ink }
+    private var pink: Color { LAMInterfaceColors.rose }
     private var text: String {
         if engine.isInstalled { return "Installé" }
         if engine.isInstalling { return "Chargement" }
@@ -1512,7 +1512,7 @@ struct SarahEngineInstallerView: View {
                         Image(systemName: "xmark")
                             .font(.system(size: 14, weight: .semibold))
                             .frame(width: 44, height: 44)
-                            .background(.white.opacity(0.65), in: Circle())
+                            .background(LAMInterfaceColors.card, in: Circle())
                     }
                     .accessibilityLabel("Fermer")
                 }
@@ -1539,7 +1539,7 @@ struct SarahEngineInstallerView: View {
                 }
                 .padding(15)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.white.opacity(0.69), in: RoundedRectangle(cornerRadius: 16))
+                .background(LAMInterfaceColors.card, in: RoundedRectangle(cornerRadius: 16))
 
                 if engine.isInstalling {
                     Button { dismiss() } label: { action("Continuer en arrière-plan", icon: "arrow.down.circle") }
@@ -1557,7 +1557,7 @@ struct SarahEngineInstallerView: View {
                     }
                 }
                 if let error = engine.error {
-                    Text(error).font(.footnote).foregroundStyle(Color(red: 0.58, green: 0.21, blue: 0.24))
+                    Text(error).font(.footnote).foregroundStyle(LAMInterfaceColors.error)
                         .multilineTextAlignment(.center)
                 }
                 if !engine.isInstalled {
@@ -1572,9 +1572,8 @@ struct SarahEngineInstallerView: View {
             .padding(.horizontal, 22).padding(.top, 11).padding(.bottom, 24)
             .frame(maxWidth: 480).frame(maxWidth: .infinity)
         }
-        .background(Color(red: 0.96, green: 0.93, blue: 0.95).ignoresSafeArea())
+        .background(LAMInterfaceColors.background.ignoresSafeArea())
         .foregroundStyle(ink)
-        .preferredColorScheme(.light)
         .accessibilityIdentifier("lam.engine.installer")
     }
 
