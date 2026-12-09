@@ -1,4 +1,4 @@
-"""Prove the iOS 15 compatibility entry point uses the shared pack screen."""
+"""Check shared iOS 15 routes and native full-screen, theme-aware presentation."""
 from pathlib import Path
 import unittest
 
@@ -14,7 +14,8 @@ class LegacyPackEntry(unittest.TestCase):
         self.assertIn("UIHostingController(rootView: LAMLegacyHomeView())", app)
         self.assertIn('drawerRow("Sarah Engine", icon: "cpu", selected: false) { present(.engine) }', legacy)
         self.assertIn('.accessibilityIdentifier("legacy.sarah-engine.open")', legacy)
-        self.assertIn(".sheet(item: $presentedSheet, content: menuSheet)", legacy)
+        self.assertIn(".fullScreenCover(item: $presentedSheet, content: menuSheet)", legacy)
+        self.assertNotIn(".sheet(item: $presentedSheet", legacy)
         self.assertIn("case .engine:\n            SarahEngineInstallerView(engine: SarahEnginePackInstaller.shared)", legacy)
         self.assertIn("SarahEngineInstallerView(engine: engine)", content)
         self.assertIn("@StateObject private var engine = SarahEnginePackInstaller.shared", content)
@@ -82,7 +83,8 @@ class LegacyPackEntry(unittest.TestCase):
         apps = legacy.split("        case .apps:", 1)[1].split("        case .connections:", 1)[0]
         self.assertIn("NavigationView { LAMAppsHubView().toolbar { closeCatalogToolbar } }", apps)
         self.assertIn(".navigationViewStyle(.stack)", apps)
-        self.assertIn(".preferredColorScheme(.light)", apps)
+        self.assertNotIn(".preferredColorScheme(", apps)
+        self.assertNotIn(r".environment(\.colorScheme,", apps)
         self.assertIn("NavigationView { ConnectionsSettingsView().toolbar { closeCatalogToolbar } }", legacy)
         self.assertIn('drawerRow("Skills",', legacy)
         self.assertIn('drawerRow("Réglages",', legacy)
