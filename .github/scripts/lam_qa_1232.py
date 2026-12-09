@@ -89,8 +89,12 @@ def test():
               "Whisper et le petit modèle Qwen sont réels. Cette compilation sans Pods ne certifie pas ML Kit.",
               "Aucun test physique micro/Watch, pincement à deux doigts ou transfert en arrière-plan.", ""]
     failures = 0
+    marker = ROOT / ".github/workflows/lam-qa-1232-trigger"
+    focused = marker.read_text().strip() == "audit 1232 - focused modern studio and translation"
+    if focused:
+        report += ["Contrôle ciblé : Studio et Translate Live sur iPhone moderne.", ""]
 
-    for size in ("standard", "compact"):
+    for size in (("standard",) if focused else ("standard", "compact")):
         choice = None
         if size == "compact" and old:
             choice = select(size, ["iPhone 7"], old, devices, "vrai runtime iOS 15 dans Simulator")
@@ -116,6 +120,8 @@ def test():
                 flows += [("voice", "legacy-voice.yaml")]
             else:
                 flows += [("yohan", "yohan.yaml"), ("camera", "camera.yaml")]
+            if focused:
+                flows = [(label, flow) for label, flow in flows if label in {"studio", "translate"}]
             group = REPORT / size
             group.mkdir(exist_ok=True)
             for label, flow in flows:
