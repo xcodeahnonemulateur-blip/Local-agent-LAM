@@ -45,9 +45,9 @@ class DeviceModelSelection(unittest.TestCase):
         self.assertIn('compact: useCompactRuntime', runtime)
 
     def test_legacy_question_is_visible_before_inference_and_failure_is_visible(self):
-        ask = legacy.split("private func ask()", 1)[1]
+        ask = legacy.split("private func ask(", 1)[1].split("guard let model else", 1)[1]
         self.assertLess(ask.index("history.append(turn, to: conversationID)"), ask.index("QwenLocalCodeRuntime.shared.generate("))
-        self.assertIn("history.answer(response, to: turn.id, in: conversationID)", ask)
+        self.assertIn("history.answer(response, to: turn.id, in: conversationID, agentName: replyingAgent.displayName)", ask)
         self.assertIn("history.answer(error.localizedDescription, to: turn.id, in: conversationID)", ask)
         self.assertNotIn('"Modèle prêt"', legacy)
 

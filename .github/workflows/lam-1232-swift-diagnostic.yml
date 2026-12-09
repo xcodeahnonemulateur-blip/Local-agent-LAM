@@ -19,6 +19,7 @@ jobs:
         run: |
           set -uo pipefail
           swift --version
+          swiftc -frontend -parse SarahIA/SarahIA/Views/ChatScreenView.swift SarahIA/SarahIA/Views/VoiceOrbModalView.swift
           failures=0
           files=$(awk '/Vérifier les voix natives/{f=1; next} /Vérifier les secrets Apple/{f=0} f && /python3 .github\/scripts\//{print $2}' codemagic.yaml | sort -u)
           test -n "$files" || exit 1

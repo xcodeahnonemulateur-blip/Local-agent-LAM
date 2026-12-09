@@ -71,6 +71,7 @@ workflows:
           python3 .github/scripts/test_chat_vision_swipe.py
           python3 .github/scripts/test_raphael_website_pov.py
           python3 .github/scripts/test_yohan_monitor_pov.py
+          python3 .github/scripts/test_lam_camera_availability.py
           python3 .github/scripts/test_lam_native_studio_simulator.py
           xcrun swiftc -frontend -parse SarahIA/SarahIA/Views/LAMNativePhoneSimulator.swift SarahIA/SarahIA/Views/MessageBar.swift
           xcrun swiftc -frontend -parse SarahIA/SarahIA/Views/BureauOvaleView.swift

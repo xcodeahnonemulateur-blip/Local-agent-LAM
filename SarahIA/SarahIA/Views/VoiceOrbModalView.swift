@@ -17,6 +17,8 @@ public struct VoiceOrbModalView: View {
     @State private var isShowingPhotoPicker = false
     @State private var selectedPhotoItem: PhotosPickerItem? = nil
     @State private var isShowingCamera = false
+    @State private var cameraNotice = ""
+    @State private var showsCameraNotice = false
     @State private var isShowingFileImporter = false
 
     public init(
@@ -108,11 +110,14 @@ public struct VoiceOrbModalView: View {
             analyzeSelectedPhoto(item)
         }
         .sheet(isPresented: $isShowingCamera) {
-            VoiceCameraPicker { image in
+            LAMCameraPicker { image in
                 isShowingCamera = false
                 if let image { analyzeCameraImage(image) }
             }
         }
+        .alert("Caméra indisponible", isPresented: $showsCameraNotice) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(cameraNotice) }
         .fileImporter(
             isPresented: $isShowingFileImporter,
             allowedContentTypes: [.item],
@@ -419,7 +424,12 @@ public struct VoiceOrbModalView: View {
 
                 Button {
                     HapticService.shared.buttonTap()
-                    isShowingCamera = true
+                    if let notice = LAMCameraAvailability.problem() {
+                        cameraNotice = notice
+                        showsCameraNotice = true
+                    } else {
+                        isShowingCamera = true
+                    }
                 } label: {
                     Label("Appareil photo", systemImage: "camera")
                 }
@@ -525,44 +535,5 @@ public struct VoiceOrbModalView: View {
             }
         }
         .buttonStyle(PlainButtonStyle())
-    }
-}
-
-@available(iOS 15.0, *)
-private struct VoiceCameraPicker: UIViewControllerRepresentable {
-    let onImage: (UIImage?) -> Void
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(onImage: onImage)
-    }
-
-    func makeUIViewController(context: Context) -> UIImagePickerController {
-        let picker = UIImagePickerController()
-        picker.sourceType = .camera
-        picker.delegate = context.coordinator
-        return picker
-    }
-
-    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
-
-    final class Coordinator: NSObject, UINavigationControllerDelegate, UIImagePickerControllerDelegate {
-        let onImage: (UIImage?) -> Void
-
-        init(onImage: @escaping (UIImage?) -> Void) {
-            self.onImage = onImage
-        }
-
-        func imagePickerController(
-            _ picker: UIImagePickerController,
-            didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey : Any]
-        ) {
-            onImage(info[.originalImage] as? UIImage)
-            picker.dismiss(animated: true)
-        }
-
-        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
-            onImage(nil)
-            picker.dismiss(animated: true)
-        }
     }
 }
