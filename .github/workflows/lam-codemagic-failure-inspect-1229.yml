@@ -99,12 +99,12 @@ jobs:
                       matches=re.findall(r"\b(?:test_[a-z0-9_]+\.py|[A-Za-z][A-Za-z0-9_]+\.swift)(?::\d+(?::\d+)?)?",line)
                       if matches and re.search(r"fail|error|assert|cannot|traceback",line,re.I):
                           print("diagnostic files:",", ".join(matches[:4]))
-              m=re.search(r"\b([A-Za-z][A-Za-z0-9_]+\.swift:\d+:\d+):\s*error:\s*(.+)",line)
-              if m and m[1].split(".swift:",1)[0] in {"TranslationEngine","SidebarView","LAMAppStudioView","AssistedActionsView","LiveSpeechTranslationPipeline","SarahPackActivityAttributes","SarahPackLiveActivityWidget","ChatScreenView","LAMLegacyHomeView"}:
-                  msg=m[2]
-                  if re.fullmatch(r"[a-zA-Z0-9 !\x27\x22()\[\]<>:;?.,_@=+&*\-]{1,250}",msg): print("swift error",m[1],msg)
-              match=re.search(r"(?:error: |fatal error: )([^\r\n]{1,200})$",line)
-              if match and not m:
-                  for hint in ("linker command failed","Undefined symbols","framework not found","library not found","unable to load","no such module","BUILD FAILED"):
-                      if hint.lower() in line.lower(): print("compiler marker",hint)
+                      m=re.search(r"\b([A-Za-z][A-Za-z0-9_]+\.swift:\d+:\d+):\s*error:\s*(.+)",line)
+                      if m and m[1].split(".swift:",1)[0] in {"TranslationEngine","SidebarView","LAMAppStudioView","AssistedActionsView","LiveSpeechTranslationPipeline","SarahPackActivityAttributes","SarahPackLiveActivityWidget","ChatScreenView","LAMLegacyHomeView"}:
+                          msg=m[2].replace('‘', chr(39)).replace('’', chr(39)).replace('“', chr(34)).replace('”', chr(34)).strip()
+                          if re.fullmatch(r"[a-zA-Z0-9 !\x27\x22()\[\]<>:;?.,_@=+&*\-]{1,250}",msg): print("swift error",m[1],msg)
+                      match=re.search(r"(?:error: |fatal error: )([^\r\n]{1,200})$",line)
+                      if match and not m:
+                          for hint in ("linker command failed","Undefined symbols","framework not found","library not found","unable to load","no such module","BUILD FAILED"):
+                              if hint.lower() in line.lower(): print("compiler marker",hint)
           PY
