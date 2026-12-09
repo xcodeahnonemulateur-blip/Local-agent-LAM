@@ -103,4 +103,8 @@ jobs:
                   attrb=attr(build)
                   print("Candidate",EXPECTED_PRE,EXPECTED_BUILD,state(attrb.get("processingState")),
                         "expirée",attrb.get("expired"),"chiffrement déclaré",attrb.get("usesNonExemptEncryption") is not None)
+          subs=read(f"/v1/apps/{APP}/reviewSubmissions",{"filter[platform]":"IOS","limit":10})
+          for sub in rows(subs):
+              a=attr(sub)
+              print("App Review iOS :",state(a.get("state")),"date de soumission :",bool(a.get("submittedDate")))
           PY
