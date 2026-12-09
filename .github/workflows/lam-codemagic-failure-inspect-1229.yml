@@ -19,7 +19,7 @@ jobs:
           umask 077
           dir=$(mktemp -d)
           trap 'rm -rf "$dir"' EXIT
-          id=6b18783684d90a3fc5a951b0
+          id=6b1880d2f044e3fc60d2c6ec
           urls=("https://api.codemagic.io/builds/$id" "https://codemagic.io/api/v3/builds/$id/actions")
           for i in 0 1; do
             status=$(curl -sS --max-time 25 -H "x-auth-token: $CM_TOKEN" -w '%{http_code}' -o "$dir/$i.json" "${urls[$i]}") || status=000
@@ -62,7 +62,7 @@ jobs:
           python3 - "$dir" <<'PY'
           import json,os,pathlib,re,subprocess,sys,urllib.parse
           root=pathlib.Path(sys.argv[1])
-          bid="6b18783684d90a3fc5a951b0"
+          bid="6b1880d2f044e3fc60d2c6ec"
           def visit(o):
               if isinstance(o,list):
                   for v in o: yield from visit(v)
@@ -99,4 +99,6 @@ jobs:
                       matches=re.findall(r"\b(?:test_[a-z0-9_]+\.py|[A-Za-z][A-Za-z0-9_]+\.swift)(?::\d+(?::\d+)?)?",line)
                       if matches and re.search(r"fail|error|assert|cannot|traceback",line,re.I):
                           print("diagnostic files:",", ".join(matches[:4]))
+              for kind,rx in {"SWIFT":r"error:.*(?:cannot|has no member|unavailable|ambiguous|inaccessible|does not conform|extra argument|missing argument|type-check)","SWIFT_SYNTAX":r"error:.*(?:expected|consecutive statements|extraneous|unterminated)","SIGNING":r"error:.*(?:signing|provisioning|certificate)|not authorized to|insufficient (?:scope|permission)","MISSING":r"no such file|file not found|cannot open|can.t open|could not read","TEST":r"^FAILED|AssertionError|^FAIL:","HTTP":r"HTTP(?: Error)?[ :]+[45][0-9][0-9]|returned error: [45][0-9][0-9]"}.items():
+                  if re.search(rx,line,re.I): print("category",kind)
           PY
