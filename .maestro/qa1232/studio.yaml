@@ -30,7 +30,15 @@ name: "Studio : projet multipage et simulateur natif"
 
 - tapOn:
     id: "${QA_PREFIX}.menu.button"
-- tapOn: "^Apps$"
+- waitForAnimationToEnd:
+    timeout: 5000
+- tapOn:
+    text: "^Apps$"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: lam.apps.create-app
+    timeout: 20000
 - tapOn:
     id: lam.apps.create-app
 - assertVisible:
