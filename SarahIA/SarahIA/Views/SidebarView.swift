@@ -222,7 +222,7 @@ public struct SidebarView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
                 if !isShowingArchives {
-                    Text("Local Agent LAM").textCase(.uppercase).tracking(0.9)
+                    Text("Local Agent LAM").tracking(0.9).textCase(.uppercase)
                         .font(.system(size: 9, weight: .semibold)).foregroundStyle(LAMDrawerPalette.muted)
                 }
             }
@@ -661,7 +661,7 @@ struct LAMAppsHubView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 7) {
-                    Text("Outils de création").textCase(.uppercase).tracking(1.4)
+                    Text("Outils de création").tracking(1.4).textCase(.uppercase)
                         .font(.caption2.weight(.bold)).foregroundStyle(accent)
                     Text("Apps").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                     Text("Tes outils pour passer d’une idée à une maquette.")
@@ -732,7 +732,7 @@ struct LAMAppsHubView: View {
                 sketch("Accueil").rotationEffect(.degrees(-11)).offset(x: -31, y: -3)
                 sketch("Activité").rotationEffect(.degrees(11)).offset(x: 34, y: 8)
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            Text("Aperçu du studio").textCase(.uppercase).tracking(0.5)
+            Text("Aperçu du studio").tracking(0.5).textCase(.uppercase)
                 .font(.system(size: 9, weight: .semibold)).foregroundStyle(accent)
                 .padding(.vertical, 5).padding(.horizontal, 7)
                 .background(Color.white.opacity(0.72), in: Capsule())
