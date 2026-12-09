@@ -22,6 +22,8 @@ public struct ChatScreenView: View {
     @State private var isShowingPhotoPicker = false
     @State private var selectedPhotoItem: PhotosPickerItem? = nil
     @State private var isShowingCamera = false
+    @State private var cameraNotice = ""
+    @State private var showsCameraNotice = false
     @State private var isShowingFileImporter = false
     @State private var isShowingAirPodsTranslationOffer = false
     @State private var lastDetectedAirPods: String?
@@ -205,11 +207,14 @@ public struct ChatScreenView: View {
             analyzeSelectedPhoto(item)
         }
         .sheet(isPresented: $isShowingCamera) {
-            SarahCameraPicker { image in
+            LAMCameraPicker { image in
                 isShowingCamera = false
                 if let image { handleCameraImage(image) }
             }
         }
+        .alert("Caméra indisponible", isPresented: $showsCameraNotice) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(cameraNotice) }
         .fileImporter(
             isPresented: $isShowingFileImporter,
             allowedContentTypes: [.item],
@@ -421,7 +426,12 @@ public struct ChatScreenView: View {
             },
             onOpenCamera: {
                 keyboard.dismiss()
-                isShowingCamera = true
+                if let notice = LAMCameraAvailability.problem() {
+                    cameraNotice = notice
+                    showsCameraNotice = true
+                } else {
+                    isShowingCamera = true
+                }
             },
             onOpenFile: {
                 keyboard.dismiss()
@@ -1836,23 +1846,53 @@ private struct WebsiteSecondaryButtonStyle: ButtonStyle {
     }
 }
 
-/// Sélecteur UIKit minimal utilisé par le bouton appareil photo.
+/// Vérification partagée par le chat et l’orbe vocal, avant de présenter la caméra.
+@MainActor
+enum LAMCameraAvailability {
+    static func problem() -> String? {
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+            return "La caméra n’est pas disponible sur cet appareil ou est déjà utilisée. Tu peux choisir Photos séparément."
+        }
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .denied:
+            return "L’accès à la caméra est désactivé pour Local Agent. Tu peux l’autoriser dans les Réglages de l’iPhone."
+        case .restricted:
+            return "L’accès à la caméra est limité par les réglages de cet appareil."
+        case .authorized, .notDetermined:
+            return nil
+        @unknown default:
+            return "L’accès à la caméra n’est pas disponible."
+        }
+    }
+}
+
+/// Sélecteur UIKit partagé, sans basculer dans Photos si la caméra disparaît.
 @available(iOS 15.0, *)
-private struct SarahCameraPicker: UIViewControllerRepresentable {
+struct LAMCameraPicker: UIViewControllerRepresentable {
     let onImage: (UIImage?) -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(onImage: onImage)
     }
 
-    func makeUIViewController(context: Context) -> UIImagePickerController {
+    func makeUIViewController(context: Context) -> UIViewController {
+        if let message = LAMCameraAvailability.problem() {
+            return UIHostingController(rootView:
+                VStack(spacing: 16) {
+                    Text("Caméra indisponible").font(.headline)
+                    Text(message).multilineTextAlignment(.center)
+                    Button("Fermer") { onImage(nil) }
+                }
+                .padding()
+            )
+        }
         let picker = UIImagePickerController()
-        picker.sourceType = UIImagePickerController.isSourceTypeAvailable(.camera) ? .camera : .photoLibrary
+        picker.sourceType = .camera
         picker.delegate = context.coordinator
         return picker
     }
 
-    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+    func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
 
     final class Coordinator: NSObject, UINavigationControllerDelegate, UIImagePickerControllerDelegate {
         private let onImage: (UIImage?) -> Void
