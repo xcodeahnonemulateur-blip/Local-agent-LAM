@@ -1,3 +1,4 @@
+# Relance 1230 : les contrôles iOS 15 vérifient le plein écran et le thème système.
 name: LAM 1230 - démarrer uniquement Codemagic
 on:
   push:
