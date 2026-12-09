@@ -715,7 +715,8 @@ struct LAMAppStudioView: View {
             if let id = selectedProject, let project = workspace.projects.first(where: { $0.id == id }) {
                 if route == .editor {
                     StudioNativeEditor(project: binding(project), workspace: workspace, initialScreen: agentScreenID,
-                                       onAgent: { agentScreenID = $0; route = .agent })
+                                       onAgent: { agentScreenID = $0; route = .agent },
+                                       onSimulator: { simulatorOpen = true })
                         .id(id).navigationTitle(project.name)
                 } else {
                     StudioAgentThread(project: project, workspace: workspace, screenID: agentScreenID,
@@ -983,6 +984,7 @@ private struct StudioNativeEditor: View {
     @ObservedObject var workspace: StudioWorkspace
     let initialScreen: String?
     var onAgent: (String) -> Void
+    var onSimulator: () -> Void
     @State private var screenID: String?
     @State private var layerID: String?
     @State private var previewOpen = false
@@ -1041,7 +1043,27 @@ private struct StudioNativeEditor: View {
 
     private var codePane: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Code de la maquette").font(.headline)
+            HStack {
+                Text("Code de la maquette").font(.headline)
+                Spacer(minLength: 4)
+                Menu {
+                    ForEach(project.screens) { item in
+                        Button {
+                            screenID = item.id
+                            layerID = nil
+                        } label: {
+                            if item.id == screen.id { Label(item.name, systemImage: "checkmark") }
+                            else { Text(item.name) }
+                        }
+                    }
+                } label: {
+                    Label(screen.name, systemImage: "chevron.down")
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                }
+                .accessibilityLabel("Page active : " + screen.name)
+                .accessibilityIdentifier("lam.app-studio.code-page")
+            }
             Text("Modifie le document LAM JSON. Appliquer met à jour le dessin. Ce code décrit les écrans et leurs liens ; il n’exécute pas de Swift.")
                 .font(.caption).foregroundStyle(.secondary)
             TextEditor(text: $codeDraft)
@@ -1113,9 +1135,18 @@ private struct StudioNativeEditor: View {
                 Text(screen.name).lineLimit(1).font(.caption.bold())
                 Spacer()
                 Text("\(Int(screen.w)) × \(Int(screen.h))").font(.caption.monospacedDigit())
-                Button { previewScreenID = screen.id; previewOpen = true } label: {
+                Menu {
+                    Button { previewScreenID = screen.id; previewOpen = true } label: {
+                        Label("Tester la maquette", systemImage: "play.fill")
+                    }
+                    .accessibilityIdentifier("lam.app-studio.preview")
+                    Button(action: onSimulator) {
+                        Label("Simulateur iPhone", systemImage: "iphone")
+                    }
+                    .accessibilityIdentifier("lam.app-studio.project-simulator")
+                } label: {
                     Label("Aperçu", systemImage: "play.fill").font(.caption.bold())
-                }.buttonStyle(.bordered).tint(StudioTheme.rose).accessibilityIdentifier("lam.app-studio.preview")
+                }.buttonStyle(.bordered).tint(StudioTheme.rose)
             }.padding(.horizontal, 12).padding(.vertical, 6)
              .background(StudioTheme.paper)
             GeometryReader { geo in

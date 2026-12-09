@@ -259,9 +259,8 @@ struct LAMNativePhoneSimulator: View {
                     .accessibilityIdentifier("lam.sim.phone")
             }
         }
-        .background(Color(red: 0.96, green: 0.94, blue: 0.96).ignoresSafeArea())
-        .foregroundStyle(Color.black)
-        .environment(\.colorScheme, .light)
+        .background(LAMInterfaceColors.background.ignoresSafeArea())
+        .foregroundStyle(LAMInterfaceColors.ink)
         .onAppear {
             guard !loaded else { return }
             if let restored = try? JSONDecoder().decode(LAMSimData.self, from: saved) { data = restored }
@@ -301,10 +300,12 @@ struct LAMNativePhoneSimulator: View {
         .padding(7).background(Color(red: 0.12, green: 0.10, blue: 0.15), in: RoundedRectangle(cornerRadius: 57))
         .frame(width: 390, height: 844)
         .shadow(color: .black.opacity(0.24), radius: 16, y: 7)
-        .environment(\.colorScheme, data.settings.dark && app == nil ? .dark : .light)
+        .environment(\.colorScheme, data.settings.dark ? .dark : .light)
     }
 
-    private var textColor: Color { app != nil ? Color(red: 0.14, green: 0.10, blue: 0.16) : .white }
+    private var textColor: Color {
+        app == nil ? .white : Color(uiColor: .label)
+    }
     private var wallpaper: some View {
         let options: [[Color]] = [[.indigo, .purple, .pink], [.blue, .cyan, .indigo], [.pink, .orange, .purple]]
         let colors = options[min(max(0, data.settings.wallpaper), options.count - 1)]
@@ -339,7 +340,7 @@ struct LAMNativePhoneSimulator: View {
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 23).padding(.top, 9).frame(height: 52)
-        .background(app == nil ? Color.clear : Color(white: 0.97))
+        .background(app == nil ? Color.clear : Color(uiColor: .systemBackground))
         .gesture(DragGesture(minimumDistance: 24).onEnded {
             if $0.translation.height > 15 { open($0.startLocation.x > 190 ? .control : .activity) }
         })
@@ -430,7 +431,7 @@ struct LAMNativePhoneSimulator: View {
                 Image(systemName: editIcons ? "checkmark" : "square.grid.2x2").frame(width: 34, height: 36)
             }.accessibilityLabel(editIcons ? "Terminer le rangement" : "Gérer les applications")
         }.padding(.horizontal, 13).font(.system(size: 14, weight: .semibold)).buttonStyle(.plain)
-            .background(app == nil ? Color.clear : Color(white: 0.97))
+            .background(app == nil ? Color.clear : Color(uiColor: .systemBackground))
     }
 
     private var controls: some View {
@@ -573,7 +574,7 @@ private struct LAMSimAppHost: View {
             Divider()
             content
         }.foregroundStyle(Color(red: 0.14, green: 0.10, blue: 0.16))
-            .background(Color(white: 0.97))
+            .background(Color(uiColor: .systemBackground))
             .onDisappear { music.stop() }
             .animation(.easeInOut(duration: 0.18), value: area)
     }
@@ -609,7 +610,7 @@ private struct LAMSimAppHost: View {
         Button(action: work) {
             Label(text, systemImage: symbol).frame(maxWidth: .infinity, alignment: .leading)
                 .font(.subheadline.weight(.semibold)).padding(11)
-                .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
         }.buttonStyle(.plain)
     }
     private func tabs(_ labels: [String]) -> some View {
@@ -680,7 +681,7 @@ private struct LAMSimAppHost: View {
                         Button(data.apps.contains(item) ? "Ouvrir" : "Obtenir") {
                             if data.apps.contains(item) { open(item) } else { data.install(item) }
                         }.buttonStyle(.bordered).accessibilityIdentifier("lam.sim.store.\(item.rawValue)")
-                    }.padding(9).background(.white, in: RoundedRectangle(cornerRadius: 12))
+                    }.padding(9).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
                 }
             }
         }
@@ -725,7 +726,7 @@ private struct LAMSimAppHost: View {
                                     Text(last).font(.caption).lineLimit(1).foregroundStyle(.secondary)
                                 }
                             }.padding(11).frame(maxWidth: .infinity, alignment: .leading)
-                                .background(.white, in: RoundedRectangle(cornerRadius: 13))
+                                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 13))
                         }.buttonStyle(.plain)
                     }
                 }
@@ -780,7 +781,7 @@ private struct LAMSimAppHost: View {
                         ForEach(["1","2","3","4","5","6","7","8","9","*","0","#"], id: \.self) { digit in
                             Button(digit) { if entry.count < 26 { entry += digit } }
                                 .font(.title2).frame(maxWidth: .infinity, minHeight: 40)
-                                .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
                         }
                     }
                     HStack {
@@ -816,7 +817,7 @@ private struct LAMSimAppHost: View {
                         HStack {
                             Text(location.0).font(.headline); Spacer()
                             Text(worldTime(context.date, zone: location.1)).font(.title3.monospacedDigit())
-                        }.padding(12).background(.white, in: RoundedRectangle(cornerRadius: 12))
+                        }.padding(12).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
                     }
                 }
             } else if area == 1 {
@@ -1053,7 +1054,7 @@ private struct LAMSimAppHost: View {
             }
             if !result.isEmpty {
                 title("Résultat")
-                Text(result).textSelection(.enabled).padding(11).background(.white, in: RoundedRectangle(cornerRadius: 12))
+                Text(result).textSelection(.enabled).padding(11).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
             }
         }
     }
@@ -1160,7 +1161,7 @@ private struct LAMSimAppHost: View {
                     Label("studio.maquettes", systemImage: "person.crop.circle").font(.caption.bold())
                     LAMSimScene(snapshot: LAMSimSnapshot(scene: i)).frame(height: 130).clipShape(RoundedRectangle(cornerRadius: 10))
                     HStack { Text(name).font(.subheadline.bold()); Spacer(); likeButton("photo\(i)") }
-                }.padding(8).background(.white, in: RoundedRectangle(cornerRadius: 12))
+                }.padding(8).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
             }
         }
     }

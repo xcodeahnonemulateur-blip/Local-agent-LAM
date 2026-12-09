@@ -25,6 +25,11 @@ class StudioSimulator(unittest.TestCase):
         self.assertIn("LAMNativePhoneSimulator()", STUDIO)
         self.assertIn('accessibilityIdentifier("lam.app-studio.simulator")', STUDIO)
         self.assertIn("@available(iOS 15.0, *)", SIM)
+        self.assertIn('accessibilityIdentifier("lam.app-studio.project-simulator")', STUDIO)
+        self.assertIn('onSimulator: { simulatorOpen = true }', STUDIO)
+        self.assertIn('accessibilityIdentifier("lam.app-studio.code-page")', STUDIO)
+        self.assertIn(".background(LAMInterfaceColors.background.ignoresSafeArea())", SIM)
+        self.assertNotIn(r".environment(\.colorScheme, .light)", SIM)
 
     def test_all_original_routes_have_distinct_native_views(self):
         routes = SIM.split("private var content: some View", 1)[1].split("private func bodyScroll", 1)[0]
