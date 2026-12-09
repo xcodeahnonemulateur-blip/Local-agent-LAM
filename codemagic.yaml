@@ -5,7 +5,7 @@ workflows:
   ios-testflight-1229:
     name: LAM 1229 - iPhone et Watch vers TestFlight
     instance_type: mac_mini_m2
-    max_build_duration: 90
+    max_build_duration: 120
     environment:
       xcode: "27.2"
       cocoapods: default
@@ -337,10 +337,36 @@ workflows:
           else
             printf %s "$APP_STORE_CONNECT_PRIVATE_KEY" | base64 -D > "$KEY_FILE"
           fi
-          xcrun altool --upload-app --type ios \
-            --file "$CM_BUILD_DIR/dist/LocalAgentLLM-TestFlight.ipa" \
-            --apiKey "$APP_STORE_CONNECT_KEY_ID" --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID"
-          echo "Build $LAM_BUILD_NUMBER envoyé à App Store Connect."
+          python3 - <<'PY'
+          import os, re, subprocess, time
+          env = os.environ
+          command = ["xcrun", "altool", "--upload-app", "--type", "ios",
+                     "--file", env["CM_BUILD_DIR"] + "/dist/LocalAgentLLM-TestFlight.ipa",
+                     "--apiKey", env["APP_STORE_CONNECT_KEY_ID"], "--apiIssuer", env["APP_STORE_CONNECT_ISSUER_ID"]]
+          for attempt in (1, 2):
+              try:
+                  result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                          text=True, errors="replace", timeout=18*60)
+                  output, code = result.stdout, result.returncode
+              except subprocess.TimeoutExpired as e:
+                  output = e.stdout or ""
+                  if isinstance(output, bytes): output = output.decode(errors="replace")
+                  code = 124
+              for key in ("APP_STORE_CONNECT_KEY_ID", "APP_STORE_CONNECT_ISSUER_ID"):
+                  output = output.replace(env[key], "[redacted]")
+              print(output, end="" if output.endswith("\n") else "\n", flush=True)
+              if code == 0:
+                  print("Build 1229 envoyé à App Store Connect.", flush=True)
+                  break
+              transient_preupload = re.search(r"GET APP SETTINGS[^\n]{0,180}\b500\b", output, re.I)
+              may_have_uploaded = re.search(r"delivery id|no errors uploading|upload(?:ing)? (?:the |app|package|success)|\buploaded\b|\b100%\b", output, re.I)
+              if attempt == 1 and transient_preupload and not may_have_uploaded:
+                  print("Apple a renvoyé HTTP 500 avant transfert. Un seul nouvel essai du même envoi.", flush=True)
+                  time.sleep(45)
+                  continue
+              print("Envoi non confirmé : aucun nouvel essai automatique.", flush=True)
+              raise SystemExit(code if 1 <= code <= 125 else 1)
+          PY
       - name: Nettoyer les éléments locaux de signature
         script: |
           #!/bin/bash
