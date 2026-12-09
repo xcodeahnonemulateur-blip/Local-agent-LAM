@@ -23,6 +23,9 @@ public struct MessageBar: View {
     var onOpenVoiceOrb: () -> Void
     var onOpenVAICoding: () -> Void
     var onOpenTools: () -> Void
+    var offersAttachments: Bool
+    var offersCodingShortcut: Bool
+    var allowsDictation: Bool
 
     @State private var isDictating = false
     @State private var textBeforeDictation = ""
@@ -43,7 +46,10 @@ public struct MessageBar: View {
         onToggleMic: @escaping () -> Void,
         onOpenVoiceOrb: @escaping () -> Void,
         onOpenVAICoding: @escaping () -> Void,
-        onOpenTools: @escaping () -> Void = {}
+        onOpenTools: @escaping () -> Void = {},
+        offersAttachments: Bool = true,
+        offersCodingShortcut: Bool = true,
+        allowsDictation: Bool = true
     ) {
         self._text = text
         self._activeAgent = activeAgent
@@ -59,6 +65,9 @@ public struct MessageBar: View {
         self.onOpenVoiceOrb = onOpenVoiceOrb
         self.onOpenVAICoding = onOpenVAICoding
         self.onOpenTools = onOpenTools
+        self.offersAttachments = offersAttachments
+        self.offersCodingShortcut = offersCodingShortcut
+        self.allowsDictation = allowsDictation
     }
 
     public var body: some View {
@@ -98,6 +107,9 @@ public struct MessageBar: View {
                 text = textBeforeDictation
             }
         }
+        .onChange(of: allowsDictation) { allowed in
+            if !allowed, isDictating { cancelDictation() }
+        }
         .onDisappear {
             if isDictating {
                 WhisperSpeechRecognizer.shared.stopListening()
@@ -126,7 +138,7 @@ public struct MessageBar: View {
                 .frame(maxWidth: .infinity, minHeight: 52, maxHeight: 52)
 
                 HStack(spacing: 2) {
-                    if activeAgent == .esther {
+                    if activeAgent == .esther && offersCodingShortcut {
                         Button {
                             guard !isProcessing else { return }
                             HapticService.shared.buttonTap()
@@ -152,6 +164,7 @@ public struct MessageBar: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(PlainButtonStyle())
+                    .disabled(!allowsDictation)
                     .accessibilityLabel("Dicter un message")
                     .accessibilityIdentifier("sarah.dictation.button")
                 }
@@ -190,30 +203,32 @@ public struct MessageBar: View {
                 Label("Outils et fonctionnalités", systemImage: "square.grid.2x2")
             }
 
-            Divider()
+            if offersAttachments {
+                Divider()
 
-            Button {
-                HapticService.shared.buttonTap()
-                dismissKeyboard()
-                onOpenPhotoLibrary()
-            } label: {
-                Label("Photos", systemImage: "photo.on.rectangle.angled")
-            }
+                Button {
+                    HapticService.shared.buttonTap()
+                    dismissKeyboard()
+                    onOpenPhotoLibrary()
+                } label: {
+                    Label("Photos", systemImage: "photo.on.rectangle.angled")
+                }
 
-            Button {
-                HapticService.shared.buttonTap()
-                dismissKeyboard()
-                onOpenCamera()
-            } label: {
-                Label("Appareil photo", systemImage: "camera")
-            }
+                Button {
+                    HapticService.shared.buttonTap()
+                    dismissKeyboard()
+                    onOpenCamera()
+                } label: {
+                    Label("Appareil photo", systemImage: "camera")
+                }
 
-            Button {
-                HapticService.shared.buttonTap()
-                dismissKeyboard()
-                onOpenFile()
-            } label: {
-                Label("Fichier", systemImage: "doc")
+                Button {
+                    HapticService.shared.buttonTap()
+                    dismissKeyboard()
+                    onOpenFile()
+                } label: {
+                    Label("Fichier", systemImage: "doc")
+                }
             }
         } label: {
             ZStack {
@@ -227,7 +242,7 @@ public struct MessageBar: View {
             .contentShape(Circle())
         }
         .buttonStyle(PlainButtonStyle())
-        .accessibilityLabel("Ajouter un fichier, choisir un agent ou ouvrir les outils")
+        .accessibilityLabel(offersAttachments ? "Ajouter un fichier, choisir un agent ou ouvrir les outils" : "Choisir un agent ou ouvrir les outils")
         .accessibilityIdentifier("sarah.attachment.menu")
     }
 
@@ -324,6 +339,7 @@ public struct MessageBar: View {
     }
 
     private func startDictation() {
+        guard allowsDictation else { return }
         if isProcessing { onCancel() }
         HapticService.shared.buttonTap()
         dismissKeyboard()
