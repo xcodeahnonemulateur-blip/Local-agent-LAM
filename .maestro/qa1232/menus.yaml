@@ -12,10 +12,21 @@ name: "Navigation, réglages et contrôles visibles"
     timeout: 3500
 - runFlow:
     when:
-      visible:
-        id: lam.engine.installer
+      true: ${QA_LEGACY == 'false'}
     commands:
-      - tapOn: Fermer
+      - extendedWaitUntil:
+          visible:
+            id: lam.engine.installer
+          timeout: 35000
+      - tapOn: "^Fermer$"
+      - extendedWaitUntil:
+          notVisible:
+            id: lam.engine.installer
+          timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: "${QA_PREFIX}.menu.button"
+    timeout: 15000
 
 - assertVisible:
     id: sarah.composer.action
@@ -32,7 +43,6 @@ name: "Navigation, réglages et contrôles visibles"
     id: "${QA_PREFIX}.menu.button"
 - assertVisible: "^Apps$"
 - takeScreenshot: 02-menu-sombre
-- tapOn:
-    id: "sarah.settings.button|legacy.menu.settings"
+- tapOn: "^Réglages$"
 - assertVisible: "^Réglages$"
 - takeScreenshot: 03-reglages-sombres
