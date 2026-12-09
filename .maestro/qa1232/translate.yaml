@@ -37,6 +37,12 @@ name: "Translate Live : accès et commandes sans activation du micro"
     commands:
       - tapOn:
           id: lam.skills.translate
+      - extendedWaitUntil:
+          visible: "^Sarahia$"
+          timeout: 20000
+      - setOrientation: LANDSCAPE_LEFT
+      - waitForAnimationToEnd:
+          timeout: 5000
 - runFlow:
     when:
       true: ${QA_LEGACY == 'true'}
