@@ -711,28 +711,13 @@ struct LAMAppStudioView: View {
     @State private var errorText: String?
 
     var body: some View {
-        Group {
-            if let id = selectedProject, let project = workspace.projects.first(where: { $0.id == id }) {
-                if route == .editor {
-                    StudioNativeEditor(project: binding(project), workspace: workspace, initialScreen: agentScreenID,
-                                       onAgent: { agentScreenID = $0; route = .agent },
-                                       onSimulator: { simulatorOpen = true })
-                        .id(id).navigationTitle(project.name)
-                } else {
-                    StudioAgentThread(project: project, workspace: workspace, screenID: agentScreenID,
-                                      onEditor: { route = .editor })
-                        .id(id).navigationTitle("Raphaël")
-                }
-            } else {
-                projectList.navigationTitle("Create App")
-            }
-        }
+        projectContent
         .background(StudioTheme.base.ignoresSafeArea())
         .foregroundStyle(StudioTheme.ink)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if selectedProject != nil {
-                ToolbarItem(placement: .navigationBarLeading) {
+            ToolbarItem(placement: .navigationBarLeading) {
+                if selectedProject != nil {
                     Button { selectedProject = nil; agentScreenID = nil } label: {
                         Label("Mes projets", systemImage: "chevron.left")
                     }.font(.subheadline)
@@ -764,6 +749,52 @@ struct LAMAppStudioView: View {
         .alert("Studio Maquettes", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
             Button("OK") { errorText = nil }
         } message: { Text(errorText ?? "") }
+    }
+
+    private var currentProject: StudioProject? {
+        guard let id = selectedProject else { return nil }
+        return workspace.projects.first { $0.id == id }
+    }
+
+    @ViewBuilder
+    private var projectContent: some View {
+        if let project = currentProject {
+            if route == .editor {
+                editor(for: project)
+                    .id(project.id)
+                    .navigationTitle(project.name)
+            } else {
+                agentThread(for: project)
+                    .id(project.id)
+                    .navigationTitle("Raphaël")
+            }
+        } else {
+            projectList.navigationTitle("Create App")
+        }
+    }
+
+    private func editor(for project: StudioProject) -> StudioNativeEditor {
+        StudioNativeEditor(project: binding(project), workspace: workspace,
+                           initialScreen: agentScreenID, onAgent: showAgent,
+                           onSimulator: showSimulator)
+    }
+
+    private func agentThread(for project: StudioProject) -> StudioAgentThread {
+        StudioAgentThread(project: project, workspace: workspace, screenID: agentScreenID,
+                          onEditor: showEditor)
+    }
+
+    private func showAgent(_ screenID: String) {
+        agentScreenID = screenID
+        route = Route.agent
+    }
+
+    private func showEditor() {
+        route = Route.editor
+    }
+
+    private func showSimulator() {
+        simulatorOpen = true
     }
 
     private func importProject(_ result: Result<URL, Error>) {
