@@ -1,0 +1,27 @@
+appId: com.localagentllm.apple
+name: "Caméra refusée ou indisponible : message et retour au chat"
+---
+- launchApp:
+    clearState: true
+    permissions:
+      all: deny
+    arguments:
+      lamQALegacy: "${QA_LEGACY}"
+      AppleLanguages: "(fr)"
+- waitForAnimationToEnd:
+    timeout: 3500
+- runFlow:
+    when:
+      visible:
+        id: lam.engine.installer
+    commands:
+      - tapOn: Fermer
+
+- tapOn:
+    id: sarah.attachment.menu
+- tapOn: "^Appareil photo$"
+- assertVisible: "^Caméra indisponible$"
+- takeScreenshot: 01-camera-indisponible
+- tapOn: "^OK$"
+- assertVisible:
+    id: sarah.composer.field
