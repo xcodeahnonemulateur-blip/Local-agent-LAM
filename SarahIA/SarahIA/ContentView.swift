@@ -639,6 +639,25 @@ private struct SarahStartupAnimationView: View {
 
 // Sarah Engine v0.1.1: only model data is downloaded. All native runtime code stays in the signed app.
 // Keep the retry policy independent of the UI and URLSession delegate ordering.
+private enum SarahPackCopy {
+    private static var selectedLocale: Locale {
+        let selection = UserDefaults.standard.string(forKey: LAMAppLanguage.storageKey) ?? LAMAppLanguage.system.rawValue
+        if let identifier = LAMAppLanguage(rawValue: selection)?.localization { return Locale(identifier: identifier) }
+        return Locale(identifier: Bundle.main.preferredLocalizations.first ?? Locale.current.identifier)
+    }
+
+    static func text(_ key: String, locale: Locale? = nil) -> String {
+        let lookup = "pack." + key
+        let localized = LAMAppLanguage.text(lookup, locale: locale ?? selectedLocale)
+        return localized == lookup ? key : localized
+    }
+
+    static func format(_ key: String, _ arguments: CVarArg...) -> String {
+        let locale = selectedLocale
+        return String(format: text(key, locale: locale), locale: locale, arguments: arguments)
+    }
+}
+
 private enum SarahPackRetry {
     enum Next: Equatable { case freshURL, onReturn, showError }
 
@@ -672,25 +691,6 @@ private enum SarahPackRetry {
     static func hasHTTPFailure(_ status: Int?) -> Bool {
         guard let status else { return false }
         return !(200...299).contains(status)
-    }
-}
-
-private enum SarahPackCopy {
-    private static var selectedLocale: Locale {
-        let selection = UserDefaults.standard.string(forKey: LAMAppLanguage.storageKey) ?? LAMAppLanguage.system.rawValue
-        if let identifier = LAMAppLanguage(rawValue: selection)?.localization { return Locale(identifier: identifier) }
-        return Locale(identifier: Bundle.main.preferredLocalizations.first ?? Locale.current.identifier)
-    }
-
-    static func text(_ key: String, locale: Locale? = nil) -> String {
-        let lookup = "pack." + key
-        let localized = LAMAppLanguage.text(lookup, locale: locale ?? selectedLocale)
-        return localized == lookup ? key : localized
-    }
-
-    static func format(_ key: String, _ arguments: CVarArg...) -> String {
-        let locale = selectedLocale
-        return String(format: text(key, locale: locale), locale: locale, arguments: arguments)
     }
 }
 
