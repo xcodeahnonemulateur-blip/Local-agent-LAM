@@ -1,0 +1,123 @@
+name: LAM - Captures localisées sur simulateur iPhone
+
+on:
+  push:
+    branches: [feat/lam-ios-storefront-localized-surfaces]
+    paths: [.github/workflows/lam-ios-localized-captures.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lam-ios-localized-captures-one-run
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: macos-26
+    timeout-minutes: 65
+    env:
+      LAM_SIM_ARTIFACTS: simulator-diagnostics
+      QWEN_FILE: qwen2.5-0.5b-instruct-q2_k.gguf
+      QWEN_SHA: 9ee36184e616dfc76df4f5dd66f908dbde6979524ae36e6cefb67f532f798cb8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+          persist-credentials: false
+
+      - name: Inventaire Xcode et test de l’accès standard
+        run: |
+          set -euo pipefail
+          mkdir -p "$LAM_SIM_ARTIFACTS"
+          [[ "$GITHUB_REF_NAME" == feat/lam-ios-storefront-localized-surfaces ]]
+          xcodebuild -version | tee "$LAM_SIM_ARTIFACTS/xcode.txt"
+          xcrun simctl list -j runtimes | tee "$LAM_SIM_ARTIFACTS/runtimes.json"
+          python3 .github/scripts/validate_ios_storefront_localization.py
+          git apply .github/scripts/localized-capture-xcode-compat.patch
+
+      - name: Compiler les bibliothèques natives pour simulateur
+        run: |
+          set -euo pipefail
+          LLAMA="$RUNNER_TEMP/lam-llama-sim"
+          WHISPER="$RUNNER_TEMP/lam-whisper-sim"
+          git clone --depth 1 --branch v0.4.1 https://github.com/ggml-org/llama.cpp.git "$LLAMA"
+          git clone --depth 1 --branch v1.9.4 https://github.com/ggml-org/whisper.cpp.git "$WHISPER"
+          (
+            cd "$LLAMA"
+            python3 "$GITHUB_WORKSPACE/.github/scripts/configure_ios15_ggml_build.py" \
+              llama-v0.4.1 build-xcframework.sh build-xcframework.ios15.sh
+            bash ./build-xcframework.ios15.sh ios-sim
+          ) 2>&1 | tee "$LAM_SIM_ARTIFACTS/llama-build.txt"
+          (
+            cd "$WHISPER"
+            python3 "$GITHUB_WORKSPACE/.github/scripts/configure_ios15_ggml_build.py" \
+              whisper-v1.9.4 build-xcframework.sh build-xcframework.ios15.sh
+            python3 - <<'PY'
+          from pathlib import Path
+          script = Path("build-xcframework.ios15.sh").read_text()
+          stop = 'echo "Building for iOS devices..."'
+          assert script.count(stop) == 1
+          sim_only = script.split(stop,1)[0].rstrip() + """
+          setup_framework_structure build-ios-sim "$IOS_MIN_OS_VERSION" ios
+          combine_static_libraries build-ios-sim Release-iphonesimulator ios true
+          """
+          Path("build-xcframework.only-sim.sh").write_text(sim_only)
+          PY
+            bash ./build-xcframework.only-sim.sh
+          ) 2>&1 | tee "$LAM_SIM_ARTIFACTS/whisper-build.txt"
+          for entry in "LLAMA_ROOT=$LLAMA" "WHISPER_ROOT=$WHISPER"; do echo "$entry" >> "$GITHUB_ENV"; done
+          test -f "$LLAMA/build-ios-sim/framework/llama.framework/llama"
+          test -f "$WHISPER/build-ios-sim/framework/whisper.framework/whisper"
+
+      - name: Compiler une app de test non signée, sans App Store Connect
+        run: |
+          set -euo pipefail
+          xcodebuild -project SarahIA/SarahIA.xcodeproj -scheme SarahIA \
+            -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/lam-qa-derived" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO \
+            FRAMEWORK_SEARCH_PATHS="\$(inherited) $LLAMA_ROOT/build-ios-sim/framework $WHISPER_ROOT/build-ios-sim/framework" \
+            LD_RUNPATH_SEARCH_PATHS='$(inherited) @executable_path/Frameworks' \
+            build 2>&1 | tee "$LAM_SIM_ARTIFACTS/xcode-build.txt"
+          APP="$RUNNER_TEMP/lam-qa-derived/Build/Products/Debug-iphonesimulator/SarahIA.app"
+          test -d "$APP"
+          mkdir -p "$APP/Frameworks" "$APP/LegacyModels" "$APP/WhisperModels"
+          for F in "$LLAMA_ROOT/build-ios-sim/framework/llama.framework" "$WHISPER_ROOT/build-ios-sim/framework/whisper.framework"; do
+            cp -R "$F" "$APP/Frameworks/"
+          done
+          curl -fL --retry 3 --max-time 300 "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/6dd44a1fb35d11b5d1b28902876ce3cc9e882d0e/$QWEN_FILE" -o "$APP/LegacyModels/$QWEN_FILE"
+          printf '%s  %s\n' "$QWEN_SHA" "$APP/LegacyModels/$QWEN_FILE" | shasum -a 256 -c
+          curl -fL --retry 3 --max-time 180 'https://huggingface.co/ggerganov/whisper.cpp/resolve/f281eb45af861ab5e5297d23694b7d46e090c02c/ggml-base-q5_1.bin' -o "$APP/WhisperModels/ggml-base.bin"
+          printf '%s  %s\n' '422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898' "$APP/WhisperModels/ggml-base.bin" | shasum -a 256 -c
+          otool -L "$APP/SarahIA" > "$LAM_SIM_ARTIFACTS/native-links.txt"
+          echo "APP_PATH=$APP" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Installer Maestro (CLI open source)
+        run: |
+          set -euo pipefail
+          installer="$RUNNER_TEMP/install-maestro"
+          curl -fLsS --retry 3 --max-time 60 https://get.maestro.mobile.dev -o "$installer"
+          bash "$installer"
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+
+      - name: Capturer les cinq écrans dans les cinq langues
+        run: |
+          set -euo pipefail
+          export MAESTRO_DRIVER_STARTUP_TIMEOUT=240000
+          python3 .github/scripts/capture_ios_localized_surfaces.py
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lam-ios-localized-captures
+          path: |
+            localized-captures/
+            simulator-diagnostics/
+          if-no-files-found: warn
+          retention-days: 7

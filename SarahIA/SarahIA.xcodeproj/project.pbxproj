@@ -130,6 +130,7 @@ D1000000000000000000000D /* PBXContainerItemProxy */ = {isa = PBXContainerItemPr
 		E60000000000000000000010 /* PBXContainerItemProxy */ = {isa = PBXContainerItemProxy; containerPortal = A1B2C3D40006000100000001; proxyType = 1; remoteGlobalIDString = E6000000000000000000000E; remoteInfo = SarahPackActivity; };
 /* End PBXContainerItemProxy section */
 /* Begin PBXFileReference section */
+		10CA1100B1A20261210E0000 /* ur */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ur; path = ur.lproj/Localizable.strings; sourceTree = "<group>"; };
 		10CA1100B1A20261210A0000 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/Localizable.strings; sourceTree = "<group>"; };
 		10CA1100B1A20261210B0000 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
 		10CA1100B1A20261210C0000 /* he */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = he; path = he.lproj/Localizable.strings; sourceTree = "<group>"; };
@@ -483,6 +484,7 @@ D10000000000000000000008 /* SarahiaWatch */ = {isa = PBXNativeTarget; buildConfi
 				fr,
 				he,
 				es,
+				ur,
 				Base,
 			);
 			mainGroup = A1B2C3D40004000100000001;
@@ -526,6 +528,7 @@ D1000000000000000000000C /* Resources Watch */ = {isa = PBXResourcesBuildPhase; 
 				10CA1100B1A20261210B0000 /* en */,
 				10CA1100B1A20261210C0000 /* he */,
 				10CA1100B1A20261210D0000 /* es */,
+				10CA1100B1A20261210E0000 /* ur */,
 			);
 			name = Localizable.strings;
 			sourceTree = "<group>";

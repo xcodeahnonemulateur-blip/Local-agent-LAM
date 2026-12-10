@@ -5,7 +5,7 @@ import re
 root = Path(__file__).resolve().parents[2] / "SarahIA"
 keys = None
 ids = set()
-for locale in ("fr", "en", "he", "es"):
+for locale in ("fr", "en", "he", "es", "ur"):
     file = root / "SarahIA" / (locale + ".lproj") / "Localizable.strings"
     raw = file.read_text(encoding="utf-8")
     rows = [re.fullmatch(r'("(?:[^"\\]|\\.)*")\s*=\s*("(?:[^"\\]|\\.)*");', line) for line in raw.splitlines() if line.strip()]
@@ -18,11 +18,11 @@ for locale in ("fr", "en", "he", "es"):
     assert all(k.count("%@") == v.count("%@") for k,v in table.items())
     if locale == "he":
         assert re.search(r"[א-ת]",table["Réglages"])
-    assert table["Réglages"] == {"fr":"Réglages","en":"Settings","he":"הגדרות","es":"Ajustes"}[locale]
+    assert table["Réglages"] == {"fr":"Réglages","en":"Settings","he":"הגדרות","es":"Ajustes","ur":"ترتیبات"}[locale]
     project = (root / "SarahIA.xcodeproj" / "project.pbxproj").read_text()
     match = re.search(r'([A-F0-9]{24}) /\* '+locale+r' \*/ = \{isa = PBXFileReference;[^\n]*path = '+locale+r'\.lproj/Localizable.strings;',project)
     assert match, locale
     ids.add(match[1])
     assert project.count(match[1]) == 2, locale
-assert len(ids) == 4 and project.count("Localizable.strings in Resources") == 2
-print("Four iPhone locales, 74 keys each, matched placeholders and Xcode resources.")
+assert len(ids) == 5 and project.count("Localizable.strings in Resources") == 2
+print("Five iPhone locales, 74 keys each, matched placeholders and Xcode resources.")

@@ -1,0 +1,169 @@
+diff --git a/SarahIA/SarahIA/Views/AssistedActionsView.swift b/SarahIA/SarahIA/Views/AssistedActionsView.swift
+--- a/SarahIA/SarahIA/Views/AssistedActionsView.swift
++++ b/SarahIA/SarahIA/Views/AssistedActionsView.swift
+@@ -108,8 +108,8 @@ struct AssistedActionsView: View {
+             }
+             .navigationTitle(action.title)
+             .toolbar {
+-                if let onEmergencyStop {
+-                    ToolbarItem(placement: .cancellationAction) {
++                ToolbarItem(placement: .cancellationAction) {
++                    if let onEmergencyStop {
+                         Button {
+                             alarmTask?.cancel()
+                             review = nil
+diff --git a/SarahIA/SarahIA/Views/LAMAppStudioView.swift b/SarahIA/SarahIA/Views/LAMAppStudioView.swift
+--- a/SarahIA/SarahIA/Views/LAMAppStudioView.swift
++++ b/SarahIA/SarahIA/Views/LAMAppStudioView.swift
+@@ -711,28 +711,13 @@ struct LAMAppStudioView: View {
+     @State private var errorText: String?
+ 
+     var body: some View {
+-        Group {
+-            if let id = selectedProject, let project = workspace.projects.first(where: { $0.id == id }) {
+-                if route == .editor {
+-                    StudioNativeEditor(project: binding(project), workspace: workspace, initialScreen: agentScreenID,
+-                                       onAgent: { agentScreenID = $0; route = .agent },
+-                                       onSimulator: { simulatorOpen = true })
+-                        .id(id).navigationTitle(project.name)
+-                } else {
+-                    StudioAgentThread(project: project, workspace: workspace, screenID: agentScreenID,
+-                                      onEditor: { route = .editor })
+-                        .id(id).navigationTitle("Raphaël")
+-                }
+-            } else {
+-                projectList.navigationTitle("Create App")
+-            }
+-        }
++        projectContent
+         .background(StudioTheme.base.ignoresSafeArea())
+         .foregroundStyle(StudioTheme.ink)
+         .navigationBarTitleDisplayMode(.inline)
+         .toolbar {
+-            if selectedProject != nil {
+-                ToolbarItem(placement: .navigationBarLeading) {
++            ToolbarItem(placement: .navigationBarLeading) {
++                if selectedProject != nil {
+                     Button { selectedProject = nil; agentScreenID = nil } label: {
+                         Label("Mes projets", systemImage: "chevron.left")
+                     }.font(.subheadline)
+@@ -759,31 +744,100 @@ struct LAMAppStudioView: View {
+         }
+         .fullScreenCover(isPresented: $simulatorOpen) { LAMNativePhoneSimulator() }
+         .fileImporter(isPresented: $importOpen, allowedContentTypes: [.json]) { result in
+-            do {
+-                let url = try result.get()
+-                let scoped = url.startAccessingSecurityScopedResource()
+-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+-                let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+-                guard size <= 8_000_000, workspace.projects.count < 30 else { throw CocoaError(.fileReadTooLarge) }
+-                var item = try JSONDecoder().decode(StudioProject.self, from: Data(contentsOf: url))
+-                guard item.schema == "lam-studio-1", !item.screens.isEmpty, item.screens.count <= 40,
+-                      Set(item.screens.map(\.id)).count == item.screens.count,
+-                      item.screens.allSatisfy({ (200...1920).contains($0.w) && (260...2400).contains($0.h) &&
+-                        $0.elements.count <= 160 && Set($0.elements.map(\.id)).count == $0.elements.count &&
+-                        $0.elements.allSatisfy({ [ $0.x, $0.y, $0.w, $0.h, $0.font ].allSatisfy { $0.isFinite && (0...2400).contains($0) } &&
+-                            $0.w >= 8 && $0.h >= 8 && $0.font >= 8 && ($0.imageJPEG.map(StudioImage.validJPEG) ?? true) }) }) else {
+-                    throw CocoaError(.fileReadCorruptFile)
+-                }
+-                item.id = UUID().uuidString
+-                workspace.projects.append(item)
+-                open(item, route: .editor)
+-            } catch { errorText = "Ce fichier n’est pas un projet de maquette LAM valide." }
++            importProject(result)
+         }
+         .alert("Studio Maquettes", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
+             Button("OK") { errorText = nil }
+         } message: { Text(errorText ?? "") }
+     }
+ 
++    private var currentProject: StudioProject? {
++        guard let id = selectedProject else { return nil }
++        return workspace.projects.first { $0.id == id }
++    }
++
++    @ViewBuilder
++    private var projectContent: some View {
++        if let project = currentProject {
++            if route == .editor {
++                editor(for: project)
++                    .id(project.id)
++                    .navigationTitle(project.name)
++            } else {
++                agentThread(for: project)
++                    .id(project.id)
++                    .navigationTitle("Raphaël")
++            }
++        } else {
++            projectList.navigationTitle("Create App")
++        }
++    }
++
++    private func editor(for project: StudioProject) -> StudioNativeEditor {
++        StudioNativeEditor(project: binding(project), workspace: workspace,
++                           initialScreen: agentScreenID, onAgent: showAgent,
++                           onSimulator: showSimulator)
++    }
++
++    private func agentThread(for project: StudioProject) -> StudioAgentThread {
++        StudioAgentThread(project: project, workspace: workspace, screenID: agentScreenID,
++                          onEditor: showEditor)
++    }
++
++    private func showAgent(_ screenID: String) {
++        agentScreenID = screenID
++        route = Route.agent
++    }
++
++    private func showEditor() {
++        route = Route.editor
++    }
++
++    private func showSimulator() {
++        simulatorOpen = true
++    }
++
++    private func importProject(_ result: Result<URL, Error>) {
++        do {
++            let url = try result.get()
++            let scoped = url.startAccessingSecurityScopedResource()
++            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
++            let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
++            guard size <= 8_000_000, workspace.projects.count < 30 else {
++                throw CocoaError(.fileReadTooLarge)
++            }
++            var item = try JSONDecoder().decode(StudioProject.self, from: Data(contentsOf: url))
++            guard Self.isValidImport(item) else { throw CocoaError(.fileReadCorruptFile) }
++            item.id = UUID().uuidString
++            workspace.projects.append(item)
++            open(item, route: .editor)
++        } catch {
++            errorText = "Ce fichier n’est pas un projet de maquette LAM valide."
++        }
++    }
++
++    private static func isValidImport(_ project: StudioProject) -> Bool {
++        guard project.schema == "lam-studio-1", !project.screens.isEmpty,
++              project.screens.count <= 40,
++              Set(project.screens.map(\.id)).count == project.screens.count else { return false }
++        return project.screens.allSatisfy(isValidImportedScreen)
++    }
++
++    private static func isValidImportedScreen(_ screen: StudioScreen) -> Bool {
++        guard (200.0...1920.0).contains(screen.w), (260.0...2400.0).contains(screen.h),
++              screen.elements.count <= 160,
++              Set(screen.elements.map(\.id)).count == screen.elements.count else { return false }
++        return screen.elements.allSatisfy(isValidImportedLayer)
++    }
++
++    private static func isValidImportedLayer(_ layer: StudioLayer) -> Bool {
++        let geometry: [Double] = [layer.x, layer.y, layer.w, layer.h, layer.font]
++        guard geometry.allSatisfy({ $0.isFinite && (0.0...2400.0).contains($0) }),
++              layer.w >= 8, layer.h >= 8, layer.font >= 8 else { return false }
++        guard let jpeg = layer.imageJPEG else { return true }
++        return StudioImage.validJPEG(jpeg)
++    }
++
+     private var projectList: some View {
+         ScrollView {
+             VStack(alignment: .leading, spacing: 15) {
