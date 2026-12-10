@@ -5,6 +5,7 @@ on:
     paths: [.github/workflows/lam-codemagic-start-1233-trigger]
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: lam-testflight-single-provider
   cancel-in-progress: false
@@ -12,10 +13,26 @@ jobs:
   handoff:
     if: github.run_attempt == 1
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 70
     outputs:
       build_id: ${{ steps.start.outputs.build_id }}
     steps:
+      - name: Attendre la fin du Mac de capture avant de lancer Codemagic
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for _ in $(seq 1 62); do
+            info=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs/48629559232" --jq '[.status,.conclusion] | @tsv') || info=""
+            state=$(printf '%s' "$info" | cut -f 1)
+            if [[ "$state" == completed ]]; then
+              echo "Le Mac de capture a fini. Le build signé peut démarrer."
+              exit 0
+            fi
+            sleep 60
+          done
+          echo "::error::Pas de compilation en parallèle. Le Mac de capture n’a pas confirmé sa fin."
+          exit 1
       - name: Demander une seule compilation Codemagic
         id: start
         env:
