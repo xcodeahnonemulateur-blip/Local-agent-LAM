@@ -1,4 +1,4 @@
-name: LAM - Captures localisées sur simulateur iPhone
+name: LAM - Captures iPhone localisées, complément Réglages
 
 on:
   push:
@@ -106,7 +106,7 @@ jobs:
           bash "$installer"
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
 
-      - name: Capturer les cinq écrans dans les cinq langues
+      - name: Compléter les captures Réglages et la série française
         run: |
           set -euo pipefail
           export MAESTRO_DRIVER_STARTUP_TIMEOUT=240000
@@ -115,7 +115,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: lam-ios-localized-captures
+          name: lam-ios-localized-settings-complement
           path: |
             localized-captures/
             simulator-diagnostics/

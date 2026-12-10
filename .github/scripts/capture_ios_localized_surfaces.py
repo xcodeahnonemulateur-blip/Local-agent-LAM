@@ -50,10 +50,10 @@ def make_device():
 def pattern(v):
     return json.dumps("^" + v + "$", ensure_ascii=False)
 
-def flow(language, locale, chat, vision, apps, settings, about):
+def flow(language, locale, chat, vision, apps, settings, about, *, complete):
     # Labels, not only identifiers, verify that the build really picked the intended language.
     # The installer is outside the translated surfaces and is dismissed if present.
-    return f"""appId: {APP_ID}
+    plan = f"""appId: {APP_ID}
 ---
 - launchApp:
     permissions:
@@ -69,10 +69,19 @@ def flow(language, locale, chat, vision, apps, settings, about):
         id: lam.engine.installer
     commands:
       - tapOn: "^Fermer$"
+- runFlow:
+    when:
+      notVisible:
+        id: sarah.menu.button
+    commands:
+      - extendedWaitUntil:
+          visible: "^Fermer$"
+          timeout: 90000
+      - tapOn: "^Fermer$"
 - extendedWaitUntil:
     visible:
       id: sarah.menu.button
-    timeout: 25000
+    timeout: 45000
 - assertVisible: {pattern(chat)}
 - assertVisible: {pattern(vision)}
 - assertVisible:
@@ -93,8 +102,7 @@ def flow(language, locale, chat, vision, apps, settings, about):
     id: sarah.menu.button
 - assertVisible: {pattern(apps)}
 - takeScreenshot: 03-sidebar
-- tapOn:
-    id: sarah.settings.button
+- tapOn: {pattern(settings)}
 - extendedWaitUntil:
     visible: {pattern(settings)}
     timeout: 16000
@@ -109,6 +117,13 @@ def flow(language, locale, chat, vision, apps, settings, about):
     timeout: 9000
 - takeScreenshot: 05-settings-bottom
 """
+    if not complete:
+        # The first run already supplied Chat, Vision and sidebar in this locale.
+        first = plan.index("- takeScreenshot: 01-chat")
+        last = plan.index("- tapOn:\n    id: sarah.menu.button", first)
+        plan = plan[:first] + plan[last:]
+        plan = plan.replace("- takeScreenshot: 03-sidebar\n", "")
+    return plan
 
 def verify_png(path):
     head = path.read_bytes()[:24]
@@ -135,14 +150,15 @@ def main():
                 target = OUT / loc
                 target.mkdir(exist_ok=True)
                 test = cases / f"case-{loc}.yaml"
-                test.write_text(flow(*conf), encoding="utf-8")
+                complete = loc == "fr-FR"
+                test.write_text(flow(*conf, complete=complete), encoding="utf-8")
                 sim("terminate", udid, APP_ID, timeout=35, check=False)
                 try:
                     run("maestro", "--device", udid, "test", "--test-output-dir", target,
-                        "--debug-output", target / "diagnostics", test, timeout=330)
+                        "--debug-output", target / "diagnostics", test, timeout=550)
                     images = list(target.rglob("*.png"))
                     verified = {}
-                    for expected in NAMES:
+                    for expected in (NAMES if complete else NAMES[-2:]):
                         matches = [p for p in images if p.name == expected+".png"]
                         if len(matches) != 1:
                             raise RuntimeError(f"Missing/ambiguous capture: {expected}")
