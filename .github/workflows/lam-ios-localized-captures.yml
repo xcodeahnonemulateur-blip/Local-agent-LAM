@@ -3,7 +3,7 @@ name: LAM - Captures iPhone localisées, complément Réglages
 on:
   push:
     branches: [feat/lam-ios-storefront-localized-surfaces]
-    paths: [.github/workflows/lam-ios-localized-captures.yml]
+    paths: [.github/workflows/lam-ios-localized-captures.yml, .github/scripts/capture_ios_localized_surfaces.py]
 
 permissions:
   contents: read
@@ -33,6 +33,7 @@ jobs:
           [[ "$GITHUB_REF_NAME" == feat/lam-ios-storefront-localized-surfaces ]]
           xcodebuild -version | tee "$LAM_SIM_ARTIFACTS/xcode.txt"
           xcrun simctl list -j runtimes | tee "$LAM_SIM_ARTIFACTS/runtimes.json"
+          python3 -m py_compile .github/scripts/capture_ios_localized_surfaces.py
           python3 .github/scripts/validate_ios_storefront_localization.py
           git apply .github/scripts/localized-capture-xcode-compat.patch
 

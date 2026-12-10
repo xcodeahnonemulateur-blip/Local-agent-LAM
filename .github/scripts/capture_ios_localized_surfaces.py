@@ -56,6 +56,7 @@ def flow(language, locale, chat, vision, apps, settings, about, *, complete):
     plan = f"""appId: {APP_ID}
 ---
 - launchApp:
+    stopApp: true
     permissions:
       all: deny
     arguments:
@@ -134,16 +135,46 @@ def verify_png(path):
         raise RuntimeError(f"Unexpected size {width}×{height}: {path.name}")
     return width,height
 
+def optional_sim(lifecycle, *args, timeout):
+    try:
+        response = sim(*args, timeout=timeout, check=False)
+        if response.returncode:
+            lifecycle.append(f"Optional {args[0]} returned {response.returncode}.")
+    except (OSError, subprocess.TimeoutExpired) as err:
+        lifecycle.append(f"Optional {args[0]} failed: {err}")
+
+
+def require_installation(udid):
+    response = sim("get_app_container", udid, APP_ID, "app", stdout=subprocess.PIPE, timeout=50)
+    if not response.stdout.strip().endswith(".app"):
+        raise RuntimeError("The installed simulator app is not ready.")
+
+
+def prepare_device(udid, lifecycle):
+    sim("boot", udid, timeout=120)
+    sim("bootstatus", udid, "-b", timeout=420)
+    sim("install", udid, os.environ["APP_PATH"], timeout=180)
+    require_installation(udid)
+    optional_sim(lifecycle, "ui", udid, "appearance", "dark", timeout=40)
+    optional_sim(lifecycle, "status_bar", udid, "override", "--time", "9:41",
+                 "--batteryState", "unplugged", "--batteryLevel", "100", timeout=40)
+
+
 def main():
     OUT.mkdir(exist_ok=True)
-    udid, model, ios = make_device()
+    udid = model = ios = None
     results = {}
+    lifecycle = []
+    repaired = False
     try:
-        sim("boot", udid, timeout=120)
-        sim("bootstatus", udid, "-b", timeout=420)
-        sim("ui", udid, "appearance", "dark", timeout=60)
-        sim("status_bar", udid, "override", "--time", "9:41", "--batteryState", "unplugged", "--batteryLevel", "100", timeout=60, check=False)
-        sim("install", udid, os.environ["APP_PATH"], timeout=180)
+        udid, model, ios = make_device()
+        try:
+            prepare_device(udid, lifecycle)
+        except (RuntimeError, subprocess.SubprocessError) as err:
+            lifecycle.append(f"Initial setup failed: {err}")
+            optional_sim(lifecycle, "shutdown", udid, timeout=60)
+            repaired = True
+            prepare_device(udid, lifecycle)
         with tempfile.TemporaryDirectory() as tmp:
             cases = Path(tmp)
             for loc, conf in LOCALES.items():
@@ -152,8 +183,18 @@ def main():
                 test = cases / f"case-{loc}.yaml"
                 complete = loc == "fr-FR"
                 test.write_text(flow(*conf, complete=complete), encoding="utf-8")
-                sim("terminate", udid, APP_ID, timeout=35, check=False)
                 try:
+                    # Maestro launchApp(stopApp: true) handles relaunch; a second
+                    # simctl terminate can hang before the first locale even starts.
+                    try:
+                        require_installation(udid)
+                    except (RuntimeError, subprocess.SubprocessError) as err:
+                        lifecycle.append(f"{loc} readiness failed: {err}")
+                        if repaired:
+                            raise
+                        repaired = True
+                        optional_sim(lifecycle, "shutdown", udid, timeout=60)
+                        prepare_device(udid, lifecycle)
                     run("maestro", "--device", udid, "test", "--test-output-dir", target,
                         "--debug-output", target / "diagnostics", test, timeout=550)
                     images = list(target.rglob("*.png"))
@@ -172,10 +213,16 @@ def main():
                     results[loc] = {"success":True,"screens":verified}
                 except (RuntimeError, subprocess.SubprocessError) as err:
                     results[loc] = {"success":False,"error": str(err)}
+    except (RuntimeError, subprocess.SubprocessError) as err:
+        lifecycle.append(f"Setup failed: {err}")
     finally:
-        sim("shutdown", udid, timeout=60, check=False)
-        sim("delete", udid, timeout=60, check=False)
-        (OUT/"report.json").write_text(json.dumps({"model":model,"runtime":ios,"results":results}, ensure_ascii=False, indent=2))
+        # Write partial results even when Simulator's own cleanup stops responding.
+        report = {"model":model,"runtime":ios,"results":results,"lifecycle":lifecycle}
+        (OUT/"report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2))
+        if udid:
+            optional_sim(lifecycle, "shutdown", udid, timeout=60)
+            optional_sim(lifecycle, "delete", udid, timeout=60)
+            (OUT/"report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2))
     if len(results) != len(LOCALES) or not all(v["success"] for v in results.values()):
         raise SystemExit("Some localized capture flows failed; inspect report.json. Nothing was uploaded to Apple.")
 
