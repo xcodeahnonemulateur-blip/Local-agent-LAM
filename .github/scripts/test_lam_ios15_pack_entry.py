@@ -12,7 +12,7 @@ message_bar = (APP / "Views" / "MessageBar.swift").read_text(encoding="utf-8")
 class LegacyPackEntry(unittest.TestCase):
     def test_ios15_root_presents_same_engine_installer(self):
         self.assertIn("@available(iOS 15.0, *)\nstruct LAMLegacyHomeView", legacy)
-        self.assertIn("UIHostingController(rootView: LAMLegacyHomeView())", app)
+        self.assertIn("UIHostingController(rootView: LAMAppLanguageRoot(LAMLegacyHomeView()))", app)
         settings = legacy.split("        case .settings:", 1)[1].split("        case .engine:", 1)[0]
         self.assertIn('Label("Sarah Engine", systemImage: "cpu")', settings)
         self.assertNotIn('drawerRow("Sarah Engine"', legacy)
