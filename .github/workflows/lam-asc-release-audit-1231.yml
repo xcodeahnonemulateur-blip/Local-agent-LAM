@@ -26,7 +26,7 @@ jobs:
           import jwt, requests
           APP="6836798813"
           EXPECTED_PRE="3.1.2"
-          EXPECTED_BUILD="1231"
+          EXPECTED_BUILD="1232"
           secret=os.environ["APP_STORE_CONNECT_PRIVATE_KEY"]
           if "BEGIN PRIVATE KEY" not in secret: secret=base64.b64decode(secret).decode()
           now=int(time.time())
@@ -87,13 +87,18 @@ jobs:
           av=safeid(result.get("data")) if result else None
           if av:
               territories=read(f"/v2/appAvailabilities/{av}/territoryAvailabilities",{"include":"territory","limit":200})
-              selected={}
-              for entry in rows(territories):
-                  tid=((entry.get("relationships") or {}).get("territory",{}).get("data") or {}).get("id")
-                  if tid in ("FRA","ISR","USA"):
-                      selected[tid]=attr(entry).get("available")
-              for tid in ("FRA","ISR","USA"):
-                  print("Territoire",tid,"configuré disponible :",selected.get(tid,"non vérifié"))
+              if territories is not None:
+                  selected={}
+                  for entry in rows(territories):
+                      tid=((entry.get("relationships") or {}).get("territory",{}).get("data") or {}).get("id")
+                      if isinstance(tid,str) and re.fullmatch(r"[A-Z]{3}",tid):
+                          selected[tid]=attr(entry).get("available")
+                  pending_page=bool((territories.get("links") or {}).get("next"))
+                  print("Territoires configurés :",sum(x is True for x in selected.values()),"/",len(selected),"page suivante",pending_page)
+                  print("Territoires désactivés :",",".join(sorted(t for t,x in selected.items() if x is False)) or "aucun")
+                  print("Territoires inconnus :",",".join(sorted(t for t,x in selected.items() if x is not True and x is not False)) or "aucun")
+                  for tid in ("FRA","ISR","USA"):
+                      print("Territoire",tid,"configuré disponible :",selected.get(tid,"non vérifié"))
           result=read("/v1/builds",{"filter[app]":APP,"filter[version]":EXPECTED_BUILD,"include":"preReleaseVersion","limit":10})
           if result:
               pres={x["id"]:attr(x).get("version") for x in result.get("included",[]) if x.get("type")=="preReleaseVersions"}
