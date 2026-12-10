@@ -89,16 +89,26 @@ jobs:
               territories=read(f"/v2/appAvailabilities/{av}/territoryAvailabilities",{"include":"territory","limit":200})
               if territories is not None:
                   selected={}
+                  statuses={}
                   for entry in rows(territories):
                       tid=((entry.get("relationships") or {}).get("territory",{}).get("data") or {}).get("id")
                       if isinstance(tid,str) and re.fullmatch(r"[A-Z]{3}",tid):
                           selected[tid]=attr(entry).get("available")
+                          raw=attr(entry).get("contentStatuses")
+                          statuses[tid]=tuple(sorted({x for x in raw if isinstance(x,str) and re.fullmatch(r"[A-Z_]{1,100}",x)})) if isinstance(raw,list) else ()
                   pending_page=bool((territories.get("links") or {}).get("next"))
                   print("Territoires configurés :",sum(x is True for x in selected.values()),"/",len(selected),"page suivante",pending_page)
                   print("Territoires désactivés :",",".join(sorted(t for t,x in selected.items() if x is False)) or "aucun")
                   print("Territoires inconnus :",",".join(sorted(t for t,x in selected.items() if x is not True and x is not False)) or "aucun")
+                  observed={}
+                  for cur in statuses.values():
+                      key="+".join(cur) or "UNKNOWN"
+                      observed[key]=observed.get(key,0)+1
+                  print("États App Store :",", ".join(f"{key}={value}" for key,value in sorted(observed.items())))
+                  print("Territoires avec AVAILABLE :",sum("AVAILABLE" in cur for cur in statuses.values()),"/",len(statuses))
+                  print("Territoires sans AVAILABLE :",", ".join(f"{tid}:{'+'.join(cur) or 'UNKNOWN'}" for tid,cur in sorted(statuses.items()) if "AVAILABLE" not in cur) or "aucun")
                   for tid in ("FRA","ISR","USA"):
-                      print("Territoire",tid,"configuré disponible :",selected.get(tid,"non vérifié"))
+                      print("Territoire",tid,"configuré disponible :",selected.get(tid,"non vérifié"),"états",",".join(statuses.get(tid,())) or "UNKNOWN")
           result=read("/v1/builds",{"filter[app]":APP,"filter[version]":EXPECTED_BUILD,"include":"preReleaseVersion","limit":10})
           if result:
               pres={x["id"]:attr(x).get("version") for x in result.get("included",[]) if x.get("type")=="preReleaseVersions"}
