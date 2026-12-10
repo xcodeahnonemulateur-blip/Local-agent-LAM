@@ -17,7 +17,12 @@ assert "onSwipeToChat" not in office and "speed.x < -240" not in office
 assert "self.yaw = origin.yaw - Float(move.x)" in office and "gestures.onPinch" in office
 assert "viewModel.openDrawer()" in chat and 'accessibilityIdentifier("sarah.menu.button")' in chat
 assert "ConversationDrawerPanHost(" in content and "edgeOpenGesture" not in content
-assert ".offset(x: -sidebarWidth * (1 - drawerProgress))" in content
+assert ".offset(x: -drawerOpeningSign * sidebarWidth * (1 - drawerProgress))" in content
+assert 'layoutDirection == .rightToLeft ? -1 : 1' in content
+assert 'openingSign: drawerOpeningSign' in content
+assert 'pan.openingSign = openingSign' in content
+assert 'let translation = (point.x - start.x) * openingSign' in content
+assert 'if (point.x - start.x) * openingSign != horizontalTranslation' in content
 assert "ZStack(alignment: .leading)" in content
 assert "translation: translation - drawerLastTranslation" in content
 assert "let drawerProgress = drawerDragProgress ?? viewModel.drawerProgress" in content

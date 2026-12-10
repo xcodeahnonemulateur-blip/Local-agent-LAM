@@ -203,9 +203,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let window = UIWindow(windowScene: windowScene)
         let hostingController: UIViewController
         if #available(iOS 16.2, *) {
-            hostingController = UIHostingController(rootView: ContentView())
+            hostingController = UIHostingController(rootView: LAMAppLanguageRoot(ContentView()))
         } else {
-            hostingController = UIHostingController(rootView: LAMLegacyHomeView())
+            hostingController = UIHostingController(rootView: LAMAppLanguageRoot(LAMLegacyHomeView()))
         }
         hostingController.view.backgroundColor = .black
 
@@ -608,5 +608,51 @@ private struct YoanReassuringFace: View {
                 Capsule().fill(LinearGradient(colors: [.yellow, .orange], startPoint: .top, endPoint: .bottom)).frame(width: 45, height: 76).rotationEffect(.degrees(34))
             }.offset(y: 72)
         }
+    }
+}
+
+
+enum LAMAppLanguage: String, CaseIterable {
+    static let storageKey = "lam.ui.language"
+    case system, fr, en, es, he, ur
+    var localization: String? { self == .system ? nil : rawValue }
+    var direction: LayoutDirection { self == .he || self == .ur ? .rightToLeft : .leftToRight }
+
+    static func text(_ key: String, locale: Locale) -> String {
+        let code = locale.identifier.split(whereSeparator: { $0 == "-" || $0 == "_" }).first?.lowercased()
+        if let code, let language = Self(rawValue: code), language != .system,
+           let path = Bundle.main.path(forResource: code, ofType: "lproj"), let bundle = Bundle(path: path) {
+            return bundle.localizedString(forKey: key, value: nil, table: nil)
+        }
+        return Bundle.main.localizedString(forKey: key, value: nil, table: nil)
+    }
+
+    var languageName: String {
+        switch self {
+        case .system: return "Langue de l’iPhone"
+        case .fr: return "Français"
+        case .en: return "English"
+        case .es: return "Español"
+        case .he: return "עברית"
+        case .ur: return "اردو"
+        }
+    }
+}
+
+/// Keep view identity so changing language does not reset chats or dismiss Settings.
+@available(iOS 15.0, *)
+struct LAMAppLanguageRoot<Content: View>: View {
+    @AppStorage(LAMAppLanguage.storageKey) private var selection = LAMAppLanguage.system.rawValue
+    @Environment(\.locale) private var systemLocale
+    @Environment(\.layoutDirection) private var systemDirection
+    let content: Content
+
+    init(_ content: Content) { self.content = content }
+
+    var body: some View {
+        let language = LAMAppLanguage(rawValue: selection) ?? .system
+        content
+            .environment(\.locale, language.localization.map { Locale(identifier: $0) } ?? systemLocale)
+            .environment(\.layoutDirection, language == .system ? systemDirection : language.direction)
     }
 }

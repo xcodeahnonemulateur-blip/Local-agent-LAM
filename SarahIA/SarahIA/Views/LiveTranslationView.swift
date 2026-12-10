@@ -9,6 +9,7 @@ import UIKit
 /// Translate Live : maquette iPhone paysage validée (FR en haut, HE en bas).
 @available(iOS 16.2, *)
 public struct LiveTranslationView: View {
+    @Environment(\.locale) private var appLocale
     @ObservedObject private var session = LiveTranslationSession.shared
     @Environment(\.dismiss) private var dismiss
     @State private var showSettings = false
@@ -38,13 +39,13 @@ public struct LiveTranslationView: View {
             VStack(spacing: 0) {
                 header.frame(height: landscape ? 42 : 58)
                 VStack(spacing: 0) {
-                    panel(label: "\(pair.targetFlag)  \(pair.targetName.uppercased())", content: translatedText,
+                    panel(label: "\(pair.targetFlag)  \((appLocale.localizedString(forLanguageCode: pair.targetLanguage) ?? pair.targetName).uppercased(with: appLocale))", content: translatedText,
                           placeholder: "La traduction s'affichera ici",
                           color: Color(red: 0.008, green: 0.02, blue: 0.075),
                           direction: direction(for: pair.targetLanguage))
                     Rectangle().fill(Color.cyan).frame(height: 1)
-                    panel(label: "\(pair.sourceFlag)  \(pair.sourceName.uppercased())", content: originalText,
-                          placeholder: pair.sourceLanguage == "he" ? "הטקסט יופיע כאן" : "Le texte entendu s’affichera ici",
+                    panel(label: "\(pair.sourceFlag)  \((appLocale.localizedString(forLanguageCode: pair.sourceLanguage) ?? pair.sourceName).uppercased(with: appLocale))", content: originalText,
+                          placeholder: "Le texte entendu s’affichera ici",
                           color: Color(red: 0.015, green: 0.21, blue: 0.63),
                           direction: direction(for: pair.sourceLanguage))
                 }
@@ -91,7 +92,7 @@ public struct LiveTranslationView: View {
             Spacer(minLength: 4)
             HStack(spacing: 5) {
                 Circle().fill(session.isActive && session.recognitionNotice == nil ? .red : .gray).frame(width: 8, height: 8)
-                Text(session.isActive ? (session.microphoneSource == .watch ? "WATCH" : "IPHONE") : "PRÊT")
+                Text(LocalizedStringKey(session.isActive ? (session.microphoneSource == .watch ? "WATCH" : "IPHONE") : "PRÊT"))
                     .font(.system(size: 14, weight: .bold))
             }
             .padding(.horizontal, 10).padding(.vertical, 5)
@@ -109,7 +110,7 @@ public struct LiveTranslationView: View {
         .foregroundStyle(.white)
     }
 
-    private func panel(label: String, content: String, placeholder: String,
+    private func panel(label: String, content: String, placeholder: LocalizedStringKey,
                        color: Color, direction: LayoutDirection) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(label).font(.system(size: 12, weight: .bold))
@@ -118,7 +119,7 @@ public struct LiveTranslationView: View {
             ScrollViewReader { reader in
                 ScrollView(showsIndicators: false) {
                     VStack {
-                        Text(content.isEmpty ? placeholder : content)
+                        (content.isEmpty ? Text(placeholder) : Text(verbatim: content))
                             .font(.system(size: 34, weight: .bold))
                             .foregroundStyle(content.isEmpty ? .white.opacity(0.45) : .white)
                             .multilineTextAlignment(.center)
@@ -160,7 +161,7 @@ public struct LiveTranslationView: View {
                                        startPoint: .leading, endPoint: .trailing), lineWidth: 3))
                     .shadow(color: .blue.opacity(0.7), radius: 8)
             }
-            .accessibilityLabel(!session.isActive ? "Démarrer sur l’iPhone" : (session.isMuted ? "Réactiver le micro" : "Couper le micro"))
+            .accessibilityLabel(Text(LocalizedStringKey(!session.isActive ? "Démarrer sur l’iPhone" : (session.isMuted ? "Réactiver le micro" : "Couper le micro"))))
             Spacer()
             Button { session.toggleVoice() } label: {
                 Image(systemName: session.languagePair.isVoiceEnabled
@@ -372,7 +373,7 @@ private struct LiveTranslationSettingsView: View {
                 ProgressView(value: level) {
                     Label("Micro de la montre", systemImage: "waveform")
                 }
-                Text(session.isMuted ? "Micro coupé" : (recent ? "Signal reçu sur l’iPhone" : "En attente d’audio"))
+                Text(LocalizedStringKey(session.isMuted ? "Micro coupé" : (recent ? "Signal reçu sur l’iPhone" : "En attente d’audio")))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -395,7 +396,7 @@ private struct LiveTranslationSettingsView: View {
         }
     }
 
-    private func languagePicker(_ title: String, isSource: Bool) -> some View {
+    private func languagePicker(_ title: LocalizedStringKey, isSource: Bool) -> some View {
         Picker(title, selection: Binding(
             get: { isSource ? pair.sourceLanguage : pair.targetLanguage },
             set: { code in

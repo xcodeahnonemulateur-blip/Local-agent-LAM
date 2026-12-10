@@ -9,6 +9,7 @@ import UIKit
 /// - carré = arrêt de la génération.
 @available(iOS 15.0, *)
 public struct MessageBar: View {
+    @Environment(\.locale) private var appLocale
     @Binding var text: String
     @Binding var activeAgent: AgentType
     var isRecording: Bool
@@ -126,7 +127,7 @@ public struct MessageBar: View {
             ZStack(alignment: .trailing) {
                 ReliableComposerTextField(
                     text: $text,
-                    placeholder: String(format: NSLocalizedString("Demander à %@...", comment: "Local Agent interface"), activeAgent.displayName),
+                    placeholder: String(format: LAMAppLanguage.text("Demander à %@...", locale: appLocale), activeAgent.displayName),
                     tintColor: UIColor(activeAgent.themeColor),
                     accessibilityIdentifier: "sarah.composer.field",
                     isEnabled: true,
@@ -242,7 +243,7 @@ public struct MessageBar: View {
             .contentShape(Circle())
         }
         .buttonStyle(PlainButtonStyle())
-        .accessibilityLabel(Text(offersAttachments ? NSLocalizedString("Ajouter un fichier, choisir un agent ou ouvrir les outils", comment: "Local Agent interface") : NSLocalizedString("Choisir un agent ou ouvrir les outils", comment: "Local Agent interface")))
+        .accessibilityLabel(Text(LocalizedStringKey(offersAttachments ? "Ajouter un fichier, choisir un agent ou ouvrir les outils" : "Choisir un agent ou ouvrir les outils")))
         .accessibilityIdentifier("sarah.attachment.menu")
     }
 
@@ -284,7 +285,7 @@ public struct MessageBar: View {
             .contentShape(Circle())
         }
         .buttonStyle(PlainButtonStyle())
-        .accessibilityLabel(Text(isProcessing ? NSLocalizedString("Arrêter la génération", comment: "Local Agent interface") : (hasText ? NSLocalizedString("Envoyer", comment: "Local Agent interface") : NSLocalizedString("Mode vocal Sarah", comment: "Local Agent interface"))))
+        .accessibilityLabel(Text(LocalizedStringKey(isProcessing ? "Arrêter la génération" : (hasText ? "Envoyer" : "Mode vocal Sarah"))))
         .accessibilityIdentifier("sarah.composer.action")
     }
 
@@ -302,7 +303,7 @@ public struct MessageBar: View {
             VStack(spacing: 3) {
                 LiveMicrophoneWaveform(level: dictationMicLevel)
                     .frame(maxWidth: .infinity, minHeight: 28, maxHeight: 28)
-                Text(currentRecognizedText.isEmpty ? NSLocalizedString("Transcription en cours", comment: "Local Agent interface") : NSLocalizedString("Je t’écoute…", comment: "Local Agent interface"))
+                Text(LocalizedStringKey(currentRecognizedText.isEmpty ? "Transcription en cours" : "Je t’écoute…"))
                     .font(.system(size: 10, weight: .medium))
                     .foregroundColor(.white.opacity(0.55))
                     .lineLimit(1)

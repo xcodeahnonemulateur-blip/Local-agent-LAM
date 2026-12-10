@@ -1026,7 +1026,7 @@ private struct StudioNativeEditor: View {
         }
     }
 
-    private func modeButton(_ label: String, symbol: String, code: Bool) -> some View {
+    private func modeButton(_ label: LocalizedStringKey, symbol: String, code: Bool) -> some View {
         Button {
             if code && !codeMode && codeBase == nil { refreshCode() }
             codeMode = code
@@ -1241,7 +1241,7 @@ private struct StudioNativeEditor: View {
         .onAppear { if screenID == nil { screenID = initialScreen } }
         .fullScreenCover(item: $inspector) { kind in
             NavigationView { inspectorContents(kind)
-                .navigationTitle(kind == .layers ? "Calques" : "Propriétés").navigationBarTitleDisplayMode(.inline)
+                .navigationTitle(LocalizedStringKey(kind == .layers ? "Calques" : "Propriétés")).navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("OK") { inspector = nil } } }
             }.navigationViewStyle(.stack)
         }
@@ -1276,14 +1276,14 @@ private struct StudioNativeEditor: View {
         } message: { Text("Choisis un fichier image valide de 20 Mo maximum. Les images du projet ne peuvent pas dépasser 4 Mo une fois optimisées.") }
     }
 
-    private func toolLabel(_ title: String, _ symbol: String) -> some View {
+    private func toolLabel(_ title: LocalizedStringKey, _ symbol: String) -> some View {
         VStack(spacing: 3) {
             Image(systemName: symbol).font(.system(size: 17))
             Text(title).font(.system(size: 9, weight: .semibold)).lineLimit(1)
         }.frame(maxWidth: .infinity, minHeight: 37)
     }
     private func tool(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { toolLabel(title, symbol) }.buttonStyle(.plain)
+        Button(action: action) { toolLabel(LocalizedStringKey(title), symbol) }.buttonStyle(.plain)
     }
 
     @ViewBuilder private func inspectorContents(_ kind: Inspector) -> some View {

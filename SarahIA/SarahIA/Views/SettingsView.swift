@@ -50,11 +50,22 @@ public struct SettingsView: View {
 
                         VStack(spacing: 0) {
                             settingsLink(
+                                destination: LAMLanguageSettingsView(),
+                                icon: "globe",
+                                tint: .sarahCyan,
+                                title: "Langue",
+                                detail: "Langue de l’interface",
+                                accessibilityID: "lam.settings.language"
+                            )
+
+                            settingsDivider
+
+                            settingsLink(
                                 destination: AgentsSettingsView(viewModel: viewModel),
                                 icon: "person.2.fill",
                                 tint: .sarahIndigo,
-                                title: NSLocalizedString("Agents", comment: "Local Agent interface"),
-                                detail: NSLocalizedString("Les assistants et leurs rôles", comment: "Local Agent interface")
+                                title: "Agents",
+                                detail: "Les assistants et leurs rôles"
                             )
 
                             if #available(iOS 16.0, *) {
@@ -63,8 +74,8 @@ public struct SettingsView: View {
                                     destination: LAMDesktopPairingScreen(),
                                     icon: "desktopcomputer",
                                     tint: .blue,
-                                    title: NSLocalizedString("Connexion Desktop", comment: "Local Agent interface"),
-                                    detail: NSLocalizedString("Scanner Orbit et jumelage local", comment: "Local Agent interface")
+                                    title: "Connexion Desktop",
+                                    detail: "Scanner Orbit et jumelage local"
                                 )
                             }
 
@@ -74,8 +85,8 @@ public struct SettingsView: View {
                                 destination: ConnectionsSettingsView(),
                                 icon: "link",
                                 tint: .sarahCyan,
-                                title: NSLocalizedString("Connexions", comment: "Local Agent interface"),
-                                detail: NSLocalizedString("Appareils et intégrations", comment: "Local Agent interface")
+                                title: "Connexions",
+                                detail: "Appareils et intégrations"
                             )
 
                             settingsDivider
@@ -84,8 +95,8 @@ public struct SettingsView: View {
                                 destination: SkillsSettingsView(openTranslateLive: openTranslateLive, openWebsiteStudio: openWebsiteStudio),
                                 icon: "sparkles.rectangle.stack",
                                 tint: .purple,
-                                title: NSLocalizedString("Skills", comment: "Local Agent interface"),
-                                detail: NSLocalizedString("Fonctions de Local Agent LLM", comment: "Local Agent interface")
+                                title: "Skills",
+                                detail: "Fonctions de Local Agent LLM"
                             )
 
                             settingsDivider
@@ -119,8 +130,8 @@ public struct SettingsView: View {
                                 ),
                                 icon: "waveform",
                                 tint: .purple,
-                                title: NSLocalizedString("Voix et parole", comment: "Local Agent interface"),
-                                detail: NSLocalizedString("Voix, vitesse et microphone", comment: "Local Agent interface")
+                                title: "Voix et parole",
+                                detail: "Voix, vitesse et microphone"
                             )
 
                             settingsDivider
@@ -129,8 +140,8 @@ public struct SettingsView: View {
                                 destination: AirPodsTranslationSettingsView(),
                                 icon: "airpodspro",
                                 tint: .cyan,
-                                title: NSLocalizedString("Écouteurs et traduction", comment: "Local Agent interface"),
-                                detail: NSLocalizedString("AirPods, français et hébreu", comment: "Local Agent interface")
+                                title: "Écouteurs et traduction",
+                                detail: "AirPods, français et hébreu"
                             )
 
                             settingsDivider
@@ -140,7 +151,7 @@ public struct SettingsView: View {
                                 icon: "sparkles",
                                 tint: .pink,
                                 title: "Sarah Engine",
-                                detail: NSLocalizedString("Activation et mode vocal", comment: "Local Agent interface")
+                                detail: "Activation et mode vocal"
                             )
 
                             settingsDivider
@@ -149,8 +160,8 @@ public struct SettingsView: View {
                                 destination: SarahIsraelAlertSettingsView(),
                                 icon: "bell.badge",
                                 tint: .orange,
-                                title: NSLocalizedString("Informations Israël", comment: "Local Agent interface"),
-                                detail: NSLocalizedString("Flux Pikoud HaOref, notifications complémentaires", comment: "Local Agent interface")
+                                title: "Informations Israël",
+                                detail: "Flux Pikoud HaOref, notifications complémentaires"
                             )
 
                             settingsDivider
@@ -159,8 +170,8 @@ public struct SettingsView: View {
                                 destination: LocalGenerationSettingsView(),
                                 icon: "wand.and.stars",
                                 tint: .purple,
-                                title: NSLocalizedString("Création locale", comment: "Local Agent interface"),
-                                detail: NSLocalizedString("Images et vidéo adaptées à l’iPhone", comment: "Local Agent interface")
+                                title: "Création locale",
+                                detail: "Images et vidéo adaptées à l’iPhone"
                             )
 
                             settingsDivider
@@ -172,8 +183,8 @@ public struct SettingsView: View {
                                 ),
                                 icon: "bubble.left.and.bubble.right.fill",
                                 tint: .orange,
-                                title: NSLocalizedString("Données et discussions", comment: "Local Agent interface"),
-                                detail: NSLocalizedString("Historique et nouvelle conversation", comment: "Local Agent interface")
+                                title: "Données et discussions",
+                                detail: "Historique et nouvelle conversation"
                             )
 
                             settingsDivider
@@ -182,8 +193,8 @@ public struct SettingsView: View {
                                 destination: AboutSettingsView(),
                                 icon: "info.circle.fill",
                                 tint: .gray,
-                                title: NSLocalizedString("À propos", comment: "Local Agent interface"),
-                                detail: NSLocalizedString("Version, licences et notices", comment: "Local Agent interface")
+                                title: "À propos",
+                                detail: "Version, licences et notices"
                             )
                         }
                         .background(
@@ -243,7 +254,7 @@ public struct SettingsView: View {
 
             Spacer(minLength: 8)
 
-            Text(HardwareDetector.detectTier() == .highEnd ? NSLocalizedString("Optimisé", comment: "Local Agent interface") : NSLocalizedString("Adapté", comment: "Local Agent interface"))
+            Text(LocalizedStringKey(HardwareDetector.detectTier() == .highEnd ? "Optimisé" : "Adapté"))
                 .font(.caption.weight(.semibold))
                 .foregroundColor(.green)
         }
@@ -270,7 +281,8 @@ public struct SettingsView: View {
         icon: String,
         tint: Color,
         title: String,
-        detail: String
+        detail: String,
+        accessibilityID: String? = nil
     ) -> some View {
         NavigationLink(destination: destination) {
             HStack(spacing: 13) {
@@ -284,11 +296,11 @@ public struct SettingsView: View {
                     )
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title)
+                    Text(LocalizedStringKey(title))
                         .font(.system(size: 17, weight: .regular))
                         .foregroundColor(LAMInterfaceColors.ink)
 
-                    Text(detail)
+                    Text(LocalizedStringKey(detail))
                         .font(.system(size: 13))
                         .foregroundColor(LAMInterfaceColors.muted)
                         .lineLimit(1)
@@ -305,6 +317,7 @@ public struct SettingsView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PlainButtonStyle())
+        .modifier(LAMOptionalAccessibilityID(identifier: accessibilityID))
     }
 
     private func loadVoiceSettings() {
@@ -2531,5 +2544,43 @@ private struct LAMDesktopPairingScreen: View {
         SarayaConnectionSettingsView(model: model, openScannerOnArrival: true)
             .tint(.blue)
             .onDisappear { model.stop() }
+    }
+}
+
+@available(iOS 15.0, *)
+private struct LAMOptionalAccessibilityID: ViewModifier {
+    let identifier: String?
+    @ViewBuilder func body(content: Content) -> some View {
+        if let identifier { content.accessibilityIdentifier(identifier) }
+        else { content }
+    }
+}
+
+@available(iOS 15.0, *)
+struct LAMLanguageSettingsView: View {
+    @AppStorage(LAMAppLanguage.storageKey) private var selection = LAMAppLanguage.system.rawValue
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(LAMAppLanguage.allCases, id: \.rawValue) { language in
+                    Button { selection = language.rawValue } label: {
+                        HStack {
+                            if language == .system { Text("Langue de l’iPhone") }
+                            else { Text(verbatim: language.languageName) }
+                            Spacer()
+                            if selection == language.rawValue {
+                                Image(systemName: "checkmark").accessibilityHidden(true)
+                            }
+                        }
+                    }
+                    .accessibilityAddTraits(selection == language.rawValue ? .isSelected : [])
+                    .accessibilityIdentifier("lam.settings.language." + language.rawValue)
+                }
+            } footer: {
+                Text("La langue de l’interface est indépendante de la dictée et de Translate Live.")
+            }
+        }
+        .navigationTitle("Langue")
     }
 }
