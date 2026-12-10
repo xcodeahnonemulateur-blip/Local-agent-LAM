@@ -1,0 +1,28 @@
+name: Stop the superseded iPhone capture run only
+on:
+  push:
+    branches: [ops/stop-ios-localized-captures-20261210]
+    paths: [.github/workflows/stop-localized-capture-48629559232.yml]
+permissions:
+  actions: write
+  contents: read
+jobs:
+  cancel:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Stop exact capture-only run for owner
+        run: |
+          set -euo pipefail
+          TARGET="repos/$GITHUB_REPOSITORY/actions/runs/48629559232"
+          gh api "$TARGET" | jq -e '.id==48629559232 and .head_branch=="feat/lam-ios-storefront-localized-surfaces" and .path==".github/workflows/lam-ios-localized-captures.yml" and .head_sha=="d020efd517cb3b92481f09bb972ef9c7c172d998"' >/dev/null
+          state="$(gh api "$TARGET" --jq .status)"
+          if [[ "$state" == completed ]]; then
+            echo "Capture already stopped; no cancellation needed."
+          else
+            gh api --method POST "$TARGET/cancel" --silent
+            echo "Cancellation requested for the capture-only job."
+          fi
