@@ -1,0 +1,22 @@
+name: Wallet invitations - source checks (no release)
+on:
+  push:
+    branches: [feat/lam-wallet-invitations-pilot]
+    paths:
+      - 'server/wallet-invitations/**'
+      - 'SarahIA/SarahIA/Views/LAMAppStudioView.swift'
+      - '.github/workflows/lam-wallet-invitations-pilot.yml'
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+          persist-credentials: false
+      - run: swiftc -frontend -parse SarahIA/SarahIA/Views/LAMAppStudioView.swift
+      - run: python3 -B -m unittest -v test_sign_wallet_pass
+        working-directory: server/wallet-invitations

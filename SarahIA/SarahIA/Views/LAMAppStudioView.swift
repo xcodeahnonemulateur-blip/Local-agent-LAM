@@ -3,6 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
 import ImageIO
+import PassKit
 
 private struct StudioProject: Codable, Identifiable, Equatable, Sendable {
     var schema = "lam-studio-1"
@@ -708,6 +709,7 @@ struct LAMAppStudioView: View {
     @State private var agentScreenID: String?
     @State private var importOpen = false
     @State private var simulatorOpen = false
+    @State private var walletInvitationsOpen = false
     @State private var errorText: String?
 
     var body: some View {
@@ -758,6 +760,7 @@ struct LAMAppStudioView: View {
             Text("« \(project.name) », ses écrans et sa discussion liée seront supprimés définitivement.")
         }
         .fullScreenCover(isPresented: $simulatorOpen) { LAMNativePhoneSimulator() }
+        .fullScreenCover(isPresented: $walletInvitationsOpen) { LAMWalletInvitationStudio() }
         .fileImporter(isPresented: $importOpen, allowedContentTypes: [.json]) { result in
             do {
                 let url = try result.get()
@@ -836,6 +839,9 @@ struct LAMAppStudioView: View {
                 Button { simulatorOpen = true } label: {
                     Label("Simulateur iPhone", systemImage: "iphone")
                 }.buttonStyle(.bordered).accessibilityIdentifier("lam.app-studio.simulator")
+                Button { walletInvitationsOpen = true } label: {
+                    Label("Invitations Wallet", systemImage: "ticket")
+                }.buttonStyle(.bordered).accessibilityIdentifier("lam.app-studio.wallet-invitations")
                 Button("Importer un projet JSON") { importOpen = true }.font(.subheadline)
             }.padding(20)
         }
@@ -1510,5 +1516,165 @@ private struct StudioCanvas: View {
                     .frame(maxWidth: .infinity, alignment: e.kind == .text ? .leading : .center)
             }
         }.frame(width: CGFloat(e.w) * scale, height: CGFloat(e.h) * scale).clipped()
+    }
+}
+
+
+/// Local organiser draft and an explicit system add flow, not access to the user's other passes.
+@available(iOS 15.0, *)
+@MainActor
+private struct LAMWalletInvitationStudio: View {
+    private static let maximumPassBytes = 4_000_000
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var location = ""
+    @State private var start = Date()
+    @State private var registrationLink = ""
+    @State private var importing = false
+    @State private var activeSheet: Sheet?
+    @State private var errorText: String?
+
+    private enum Sheet: Identifiable {
+        case share(String), pass(PKPass)
+        var id: String {
+            switch self {
+            case .share: return "share"
+            case .pass: return "pass"
+            }
+        }
+    }
+
+    private var validRegistrationLink: URL? {
+        let input = registrationLink.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !input.isEmpty, input.utf8.count <= 2048,
+              let parts = URLComponents(string: input),
+              parts.scheme?.lowercased() == "https",
+              let host = parts.host, !host.isEmpty,
+              parts.user == nil, parts.password == nil, let url = parts.url else { return nil }
+        return url
+    }
+
+    private var draftTitle: String {
+        String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
+    }
+
+    private var draftText: String {
+        let address = String(location.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
+        var lines = [draftTitle, start.formatted(date: .abbreviated, time: .shortened)]
+        if !address.isEmpty { lines.append(address) }
+        if let link = validRegistrationLink { lines.append("Inscription : \(link.absoluteString)") }
+        return lines.joined(separator: "\n")
+    }
+
+    var body: some View {
+        NavigationView {
+            Form {
+                Section {
+                    TextField("Nom de l’événement", text: $name)
+                    DatePicker("Date et heure", selection: $start)
+                    TextField("Lieu de l’événement (facultatif)", text: $location)
+                    TextField("URL HTTPS du site, si déjà publié", text: $registrationLink)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled(true)
+                    Button {
+                        activeSheet = .share(draftText)
+                    } label: {
+                        Label("Partager l’invitation", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(draftTitle.isEmpty || (!registrationLink.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && validRegistrationLink == nil))
+                    .accessibilityIdentifier("lam.wallet.share-draft")
+                } header: {
+                    Text("Préparer une invitation")
+                } footer: {
+                    Text("Le brouillon reste sur cet écran jusqu’au partage. Il ne crée ni site, ni paiement, ni billet.")
+                }
+
+                Section {
+                    Button {
+                        importing = true
+                    } label: {
+                        Label("Ouvrir un billet .pkpass signé", systemImage: "ticket")
+                    }
+                    .disabled(!PKAddPassesViewController.canAddPasses())
+                    .accessibilityIdentifier("lam.wallet.import-pass")
+
+                    if !PKAddPassesViewController.canAddPasses() {
+                        Text("L’ajout à Wallet n’est pas disponible sur cet appareil.")
+                            .foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("Ajouter un billet à Wallet")
+                } footer: {
+                    Text("Le billet officiel et son QR code doivent être émis par un site relié à un serveur de signature. Pour un événement payant, ce serveur doit d’abord vérifier le paiement. Aucun paiement n’est activé ici.")
+                }
+            }
+            .navigationTitle("Invitations Wallet")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fermer") { dismiss() } } }
+        }
+        .navigationViewStyle(.stack)
+        .fileImporter(isPresented: $importing, allowedContentTypes: [UTType(filenameExtension: "pkpass") ?? .item]) { result in
+            do {
+                let url = try result.get()
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                guard url.pathExtension.lowercased() == "pkpass" else { throw CocoaError(.fileReadCorruptFile) }
+                let handle = try FileHandle(forReadingFrom: url)
+                defer { try? handle.close() }
+                let data = try handle.read(upToCount: Self.maximumPassBytes + 1) ?? Data()
+                guard !data.isEmpty, data.count <= Self.maximumPassBytes else { throw CocoaError(.fileReadTooLarge) }
+                activeSheet = .pass(try PKPass(data: data))
+            } catch {
+                if (error as NSError).code != NSUserCancelledError {
+                    errorText = "Ce fichier ne peut pas être ajouté. Choisis un billet .pkpass signé de moins de 4 Mo."
+                }
+            }
+        }
+        .sheet(item: $activeSheet) { item in
+            switch item {
+            case .share(let message):
+                LAMWalletDraftShare(text: message)
+            case .pass(let pass):
+                LAMWalletAddPass(pass: pass) { activeSheet = nil }
+            }
+        }
+        .alert("Invitations Wallet", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
+            Button("OK") { errorText = nil }
+        } message: { Text(errorText ?? "") }
+    }
+}
+
+@available(iOS 15.0, *)
+private struct LAMWalletDraftShare: UIViewControllerRepresentable {
+    let text: String
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [text], applicationActivities: nil)
+    }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+@available(iOS 15.0, *)
+private struct LAMWalletAddPass: UIViewControllerRepresentable {
+    let pass: PKPass
+    let close: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(close: close) }
+    func makeUIViewController(context: Context) -> UIViewController {
+        guard let controller = PKAddPassesViewController(pass: pass) else {
+            return UIHostingController(rootView: VStack(spacing: 16) {
+                Text("Wallet ne peut pas ouvrir ce billet.")
+                Button("Fermer", action: close)
+            }.padding())
+        }
+        controller.delegate = context.coordinator
+        return controller
+    }
+    func updateUIViewController(_ controller: UIViewController, context: Context) {}
+
+    final class Coordinator: NSObject, PKAddPassesViewControllerDelegate {
+        private let close: () -> Void
+        init(close: @escaping () -> Void) { self.close = close }
+        func addPassesViewControllerDidFinish(_ controller: PKAddPassesViewController) { close() }
     }
 }
