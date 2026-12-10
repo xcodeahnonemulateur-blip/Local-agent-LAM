@@ -30,6 +30,8 @@ public struct ContentView: View {
     @State private var didScheduleStartupDismissal = false
 
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.layoutDirection) private var layoutDirection
+    private var drawerOpeningSign: CGFloat { layoutDirection == .rightToLeft ? -1 : 1 }
     @State private var reviewRequestTask: Task<Void, Never>?
     @AppStorage("lam.review.firstUse") private var reviewFirstUse = 0.0
     @AppStorage("lam.review.lastAttempt") private var reviewLastAttempt = 0.0
@@ -73,10 +75,10 @@ public struct ContentView: View {
                     .frame(maxHeight: .infinity)
                     .background(Color.black)
                     .ignoresSafeArea(.container, edges: [.top, .bottom])
-                    .offset(x: -sidebarWidth * (1 - drawerProgress))
+                    .offset(x: -drawerOpeningSign * sidebarWidth * (1 - drawerProgress))
                     .allowsHitTesting(viewModel.isDrawerOpen && drawerDragProgress == nil)
                     .accessibilityHidden(!viewModel.isDrawerOpen || drawerDragProgress != nil)
-                    .transition(.offset(x: -sidebarWidth))
+                    .transition(.offset(x: -drawerOpeningSign * sidebarWidth))
                     .zIndex(31)
                 }
 
@@ -93,6 +95,7 @@ public struct ContentView: View {
             .background(ConversationDrawerPanHost(
                 enabled: canDragConversationDrawer,
                 drawerIsOpen: viewModel.isDrawerOpen,
+                openingSign: drawerOpeningSign,
                 onPan: { state, translation, velocity in
                     updateDrawerDrag(state, translation: translation, velocity: velocity, width: sidebarWidth)
                 }
@@ -389,6 +392,7 @@ enum ConversationDrawerGestureMath {
 private struct ConversationDrawerPanHost: UIViewRepresentable {
     let enabled: Bool
     let drawerIsOpen: Bool
+    let openingSign: CGFloat
     let onPan: (UIGestureRecognizer.State, CGFloat, CGFloat) -> Void
 
     func makeUIView(context: Context) -> PanAnchor { PanAnchor(frame: .zero) }
@@ -396,6 +400,7 @@ private struct ConversationDrawerPanHost: UIViewRepresentable {
     func updateUIView(_ view: PanAnchor, context: Context) {
         view.enabled = enabled
         view.drawerIsOpen = drawerIsOpen
+        view.openingSign = openingSign
         view.onPan = onPan
     }
 
@@ -406,6 +411,7 @@ private struct ConversationDrawerPanHost: UIViewRepresentable {
     final class PanAnchor: UIView, UIGestureRecognizerDelegate {
         var enabled = false
         var drawerIsOpen = false
+        var openingSign: CGFloat = 1
         var onPan: ((UIGestureRecognizer.State, CGFloat, CGFloat) -> Void)?
         private weak var attachedWindow: UIWindow?
         private lazy var pan: DrawerPanRecognizer = {
@@ -441,6 +447,7 @@ private struct ConversationDrawerPanHost: UIViewRepresentable {
             guard enabled, let attachedWindow, attachedWindow.rootViewController?.presentedViewController == nil,
                   bounds.contains(touch.location(in: self)) else { return false }
             pan.drawerIsOpen = drawerIsOpen
+            pan.openingSign = openingSign
             var target = touch.view
             while let view = target {
                 if view is UIControl || view is UITextView || view is UITextField { return false }
@@ -469,6 +476,7 @@ private struct ConversationDrawerPanHost: UIViewRepresentable {
     /// the first clear five-point horizontal movement, independently of release.
     final class DrawerPanRecognizer: UIGestureRecognizer {
         var drawerIsOpen = false
+        var openingSign: CGFloat = 1
         private(set) var horizontalTranslation: CGFloat = 0
         private(set) var horizontalVelocity: CGFloat = 0
         private weak var trackedTouch: UITouch?
@@ -511,7 +519,7 @@ private struct ConversationDrawerPanHost: UIViewRepresentable {
             guard let touch = trackedTouch, touches.contains(touch), let host = view else { return }
             guard state == .began || state == .changed else { state = .failed; return }
             let point = touch.location(in: host)
-            if point.x - start.x != horizontalTranslation {
+            if (point.x - start.x) * openingSign != horizontalTranslation {
                 updateSample(point: point, time: touch.timestamp)
             } else if touch.timestamp - lastTimestamp > 0.08 {
                 horizontalVelocity = 0
@@ -533,7 +541,7 @@ private struct ConversationDrawerPanHost: UIViewRepresentable {
         }
 
         private func updateSample(point: CGPoint, time: TimeInterval) {
-            let translation = point.x - start.x
+            let translation = (point.x - start.x) * openingSign
             let elapsed = time - lastTimestamp
             if elapsed > 0 {
                 horizontalVelocity = (translation - horizontalTranslation) / CGFloat(elapsed)

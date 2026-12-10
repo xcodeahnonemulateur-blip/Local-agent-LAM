@@ -53,8 +53,8 @@ public struct SettingsView: View {
                                 destination: AgentsSettingsView(viewModel: viewModel),
                                 icon: "person.2.fill",
                                 tint: .sarahIndigo,
-                                title: "Agents",
-                                detail: "Les assistants et leurs rôles"
+                                title: NSLocalizedString("Agents", comment: "Local Agent interface"),
+                                detail: NSLocalizedString("Les assistants et leurs rôles", comment: "Local Agent interface")
                             )
 
                             if #available(iOS 16.0, *) {
@@ -63,8 +63,8 @@ public struct SettingsView: View {
                                     destination: LAMDesktopPairingScreen(),
                                     icon: "desktopcomputer",
                                     tint: .blue,
-                                    title: "Connexion Desktop",
-                                    detail: "Scanner Orbit et jumelage local"
+                                    title: NSLocalizedString("Connexion Desktop", comment: "Local Agent interface"),
+                                    detail: NSLocalizedString("Scanner Orbit et jumelage local", comment: "Local Agent interface")
                                 )
                             }
 
@@ -74,8 +74,8 @@ public struct SettingsView: View {
                                 destination: ConnectionsSettingsView(),
                                 icon: "link",
                                 tint: .sarahCyan,
-                                title: "Connexions",
-                                detail: "Appareils et intégrations"
+                                title: NSLocalizedString("Connexions", comment: "Local Agent interface"),
+                                detail: NSLocalizedString("Appareils et intégrations", comment: "Local Agent interface")
                             )
 
                             settingsDivider
@@ -84,8 +84,8 @@ public struct SettingsView: View {
                                 destination: SkillsSettingsView(openTranslateLive: openTranslateLive, openWebsiteStudio: openWebsiteStudio),
                                 icon: "sparkles.rectangle.stack",
                                 tint: .purple,
-                                title: "Skills",
-                                detail: "Fonctions de Local Agent LLM"
+                                title: NSLocalizedString("Skills", comment: "Local Agent interface"),
+                                detail: NSLocalizedString("Fonctions de Local Agent LLM", comment: "Local Agent interface")
                             )
 
                             settingsDivider
@@ -119,8 +119,8 @@ public struct SettingsView: View {
                                 ),
                                 icon: "waveform",
                                 tint: .purple,
-                                title: "Voix et parole",
-                                detail: "Voix, vitesse et microphone"
+                                title: NSLocalizedString("Voix et parole", comment: "Local Agent interface"),
+                                detail: NSLocalizedString("Voix, vitesse et microphone", comment: "Local Agent interface")
                             )
 
                             settingsDivider
@@ -129,8 +129,8 @@ public struct SettingsView: View {
                                 destination: AirPodsTranslationSettingsView(),
                                 icon: "airpodspro",
                                 tint: .cyan,
-                                title: "Écouteurs et traduction",
-                                detail: "AirPods, français et hébreu"
+                                title: NSLocalizedString("Écouteurs et traduction", comment: "Local Agent interface"),
+                                detail: NSLocalizedString("AirPods, français et hébreu", comment: "Local Agent interface")
                             )
 
                             settingsDivider
@@ -140,7 +140,7 @@ public struct SettingsView: View {
                                 icon: "sparkles",
                                 tint: .pink,
                                 title: "Sarah Engine",
-                                detail: "Activation et mode vocal"
+                                detail: NSLocalizedString("Activation et mode vocal", comment: "Local Agent interface")
                             )
 
                             settingsDivider
@@ -149,8 +149,8 @@ public struct SettingsView: View {
                                 destination: SarahIsraelAlertSettingsView(),
                                 icon: "bell.badge",
                                 tint: .orange,
-                                title: "Informations Israël",
-                                detail: "Flux Pikoud HaOref, notifications complémentaires"
+                                title: NSLocalizedString("Informations Israël", comment: "Local Agent interface"),
+                                detail: NSLocalizedString("Flux Pikoud HaOref, notifications complémentaires", comment: "Local Agent interface")
                             )
 
                             settingsDivider
@@ -159,8 +159,8 @@ public struct SettingsView: View {
                                 destination: LocalGenerationSettingsView(),
                                 icon: "wand.and.stars",
                                 tint: .purple,
-                                title: "Création locale",
-                                detail: "Images et vidéo adaptées à l’iPhone"
+                                title: NSLocalizedString("Création locale", comment: "Local Agent interface"),
+                                detail: NSLocalizedString("Images et vidéo adaptées à l’iPhone", comment: "Local Agent interface")
                             )
 
                             settingsDivider
@@ -172,8 +172,8 @@ public struct SettingsView: View {
                                 ),
                                 icon: "bubble.left.and.bubble.right.fill",
                                 tint: .orange,
-                                title: "Données et discussions",
-                                detail: "Historique et nouvelle conversation"
+                                title: NSLocalizedString("Données et discussions", comment: "Local Agent interface"),
+                                detail: NSLocalizedString("Historique et nouvelle conversation", comment: "Local Agent interface")
                             )
 
                             settingsDivider
@@ -182,8 +182,8 @@ public struct SettingsView: View {
                                 destination: AboutSettingsView(),
                                 icon: "info.circle.fill",
                                 tint: .gray,
-                                title: "À propos",
-                                detail: "Version, licences et notices"
+                                title: NSLocalizedString("À propos", comment: "Local Agent interface"),
+                                detail: NSLocalizedString("Version, licences et notices", comment: "Local Agent interface")
                             )
                         }
                         .background(
@@ -199,6 +199,7 @@ public struct SettingsView: View {
                     .padding(.top, 10)
                     .padding(.bottom, 30)
                 }
+                .accessibilityIdentifier("lam.localized.settings.scroll")
             }
             .navigationTitle("Réglages")
             .navigationBarTitleDisplayMode(.inline)
@@ -242,7 +243,7 @@ public struct SettingsView: View {
 
             Spacer(minLength: 8)
 
-            Text(HardwareDetector.detectTier() == .highEnd ? "Optimisé" : "Adapté")
+            Text(HardwareDetector.detectTier() == .highEnd ? NSLocalizedString("Optimisé", comment: "Local Agent interface") : NSLocalizedString("Adapté", comment: "Local Agent interface"))
                 .font(.caption.weight(.semibold))
                 .foregroundColor(.green)
         }

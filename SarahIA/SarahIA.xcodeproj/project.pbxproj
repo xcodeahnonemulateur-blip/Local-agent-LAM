@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		10CA1100B1A2026121020000 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 10CA1100B1A2026121010000 /* Localizable.strings */; };
 		B173D663293D10285765CC91 /* LAMAppStudioView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2D163DF49CA519CBA5AD920 /* LAMAppStudioView.swift */; };
 		A17A011600191A17A0116001 /* LAMNativePhoneSimulator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A17A011600191A17A0116002 /* LAMNativePhoneSimulator.swift */; };
 		C202612020001000000000001 /* BureauOvaleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C202612020002000000000001 /* BureauOvaleView.swift */; };
@@ -129,6 +130,10 @@ D1000000000000000000000D /* PBXContainerItemProxy */ = {isa = PBXContainerItemPr
 		E60000000000000000000010 /* PBXContainerItemProxy */ = {isa = PBXContainerItemProxy; containerPortal = A1B2C3D40006000100000001; proxyType = 1; remoteGlobalIDString = E6000000000000000000000E; remoteInfo = SarahPackActivity; };
 /* End PBXContainerItemProxy section */
 /* Begin PBXFileReference section */
+		10CA1100B1A20261210A0000 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/Localizable.strings; sourceTree = "<group>"; };
+		10CA1100B1A20261210B0000 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
+		10CA1100B1A20261210C0000 /* he */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = he; path = he.lproj/Localizable.strings; sourceTree = "<group>"; };
+		10CA1100B1A20261210D0000 /* es */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = es; path = es.lproj/Localizable.strings; sourceTree = "<group>"; };
 		E2D163DF49CA519CBA5AD920 /* LAMAppStudioView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LAMAppStudioView.swift; sourceTree = "<group>"; };
 		A17A011600191A17A0116002 /* LAMNativePhoneSimulator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LAMNativePhoneSimulator.swift; sourceTree = "<group>"; };
 		C202612020002000000000001 /* BureauOvaleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BureauOvaleView.swift; sourceTree = "<group>"; };
@@ -279,6 +284,7 @@ D10000000000000000000007 /* SarahiaWatch */,
 				A1B2C3D40004000100000006 /* ViewModels */,
 				A1B2C3D4000200010000000B /* Assets.xcassets */,
 				A1B2C3D4000200010000000D /* LaunchScreen.storyboard */,
+				10CA1100B1A2026121010000 /* Localizable.strings */,
 				D10000000000000000000015 /* PrivacyInfo.xcprivacy */,
 				A1B2C3D4000200010000000A /* Info.plist */,
 			);
@@ -475,6 +481,8 @@ D10000000000000000000008 /* SarahiaWatch */ = {isa = PBXNativeTarget; buildConfi
 			knownRegions = (
 				en,
 				fr,
+				he,
+				es,
 				Base,
 			);
 			mainGroup = A1B2C3D40004000100000001;
@@ -502,12 +510,27 @@ D1000000000000000000000C /* Resources Watch */ = {isa = PBXResourcesBuildPhase; 
 			files = (
 				A1B2C3D4000100010000000B /* Assets.xcassets in Resources */,
 				A1B2C3D4000100010000000D /* LaunchScreen.storyboard in Resources */,
+				10CA1100B1A2026121020000 /* Localizable.strings in Resources */,
 				D10000000000000000000014 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		E6000000000000000000000D /* Resources SarahPackActivity */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXVariantGroup section */
+		10CA1100B1A2026121010000 /* Localizable.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				10CA1100B1A20261210A0000 /* fr */,
+				10CA1100B1A20261210B0000 /* en */,
+				10CA1100B1A20261210C0000 /* he */,
+				10CA1100B1A20261210D0000 /* es */,
+			);
+			name = Localizable.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
 
 /* Begin PBXSourcesBuildPhase section */
 D1000000000000000000000A /* Sources Watch */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (D10000000000000000000001 /* SarahiaWatchApp.swift in Sources */, ); runOnlyForDeploymentPostprocessing = 0; };

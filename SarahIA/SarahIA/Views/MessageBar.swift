@@ -126,7 +126,7 @@ public struct MessageBar: View {
             ZStack(alignment: .trailing) {
                 ReliableComposerTextField(
                     text: $text,
-                    placeholder: "Demander à \(activeAgent.displayName)...",
+                    placeholder: String(format: NSLocalizedString("Demander à %@...", comment: "Local Agent interface"), activeAgent.displayName),
                     tintColor: UIColor(activeAgent.themeColor),
                     accessibilityIdentifier: "sarah.composer.field",
                     isEnabled: true,
@@ -242,7 +242,7 @@ public struct MessageBar: View {
             .contentShape(Circle())
         }
         .buttonStyle(PlainButtonStyle())
-        .accessibilityLabel(offersAttachments ? "Ajouter un fichier, choisir un agent ou ouvrir les outils" : "Choisir un agent ou ouvrir les outils")
+        .accessibilityLabel(Text(offersAttachments ? NSLocalizedString("Ajouter un fichier, choisir un agent ou ouvrir les outils", comment: "Local Agent interface") : NSLocalizedString("Choisir un agent ou ouvrir les outils", comment: "Local Agent interface")))
         .accessibilityIdentifier("sarah.attachment.menu")
     }
 
@@ -284,7 +284,7 @@ public struct MessageBar: View {
             .contentShape(Circle())
         }
         .buttonStyle(PlainButtonStyle())
-        .accessibilityLabel(isProcessing ? "Arrêter la génération" : (hasText ? "Envoyer" : "Mode vocal Sarah"))
+        .accessibilityLabel(Text(isProcessing ? NSLocalizedString("Arrêter la génération", comment: "Local Agent interface") : (hasText ? NSLocalizedString("Envoyer", comment: "Local Agent interface") : NSLocalizedString("Mode vocal Sarah", comment: "Local Agent interface"))))
         .accessibilityIdentifier("sarah.composer.action")
     }
 
@@ -302,7 +302,7 @@ public struct MessageBar: View {
             VStack(spacing: 3) {
                 LiveMicrophoneWaveform(level: dictationMicLevel)
                     .frame(maxWidth: .infinity, minHeight: 28, maxHeight: 28)
-                Text(currentRecognizedText.isEmpty ? "Transcription en cours" : "Je t’écoute…")
+                Text(currentRecognizedText.isEmpty ? NSLocalizedString("Transcription en cours", comment: "Local Agent interface") : NSLocalizedString("Je t’écoute…", comment: "Local Agent interface"))
                     .font(.system(size: 10, weight: .medium))
                     .foregroundColor(.white.opacity(0.55))
                     .lineLimit(1)
@@ -411,6 +411,7 @@ public struct MessageBar: View {
 /// interactive et devient first responder dès le premier toucher.
 @available(iOS 15.0, *)
 private struct ReliableComposerTextField: UIViewRepresentable {
+    @Environment(\.layoutDirection) private var layoutDirection
     @Binding var text: String
     let placeholder: String
     let tintColor: UIColor
@@ -440,7 +441,6 @@ private struct ReliableComposerTextField: UIViewRepresentable {
         field.textContentType = nil
         field.isUserInteractionEnabled = true
         field.accessibilityIdentifier = accessibilityIdentifier
-        field.textInsets = UIEdgeInsets(top: 0, left: 15, bottom: 0, right: 54)
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         field.addTarget(context.coordinator, action: #selector(Coordinator.textChanged(_:)), for: .editingChanged)
         return field
@@ -451,6 +451,10 @@ private struct ReliableComposerTextField: UIViewRepresentable {
             uiView.text = text
         }
         uiView.tintColor = tintColor
+        let isRTL = layoutDirection == .rightToLeft
+        uiView.semanticContentAttribute = isRTL ? .forceRightToLeft : .forceLeftToRight
+        uiView.textAlignment = .natural
+        uiView.textInsets = UIEdgeInsets(top: 0, left: isRTL ? 54 : 15, bottom: 0, right: isRTL ? 15 : 54)
         uiView.isEnabled = isEnabled
         uiView.isUserInteractionEnabled = isEnabled
         uiView.attributedPlaceholder = NSAttributedString(

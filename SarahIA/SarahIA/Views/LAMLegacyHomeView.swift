@@ -244,13 +244,12 @@ struct LAMLegacyHomeView: View {
                       icon: showingArchives ? "chevron.left" : "archivebox", selected: false) {
                 showingArchives.toggle()
             }
-            Text(showingArchives ? "Archives" : (query.isEmpty ? "Récents" : "Résultats"))
+            Text(showingArchives ? NSLocalizedString("Archives", comment: "Local Agent interface") : (query.isEmpty ? NSLocalizedString("Récents", comment: "Local Agent interface") : NSLocalizedString("Résultats", comment: "Local Agent interface")))
                 .font(.footnote.weight(.semibold))
                 .foregroundColor(.secondary)
                 .accessibilityAddTraits(.isHeader)
             if visible.isEmpty {
-                Text(showingArchives && query.isEmpty ? "Aucune discussion archivée." :
-                     (query.isEmpty ? "Aucune discussion pour le moment." : "Aucune discussion trouvée."))
+                Text(showingArchives && query.isEmpty ? NSLocalizedString("Aucune discussion archivée.", comment: "Local Agent interface") : (query.isEmpty ? NSLocalizedString("Aucune discussion pour le moment.", comment: "Local Agent interface") : NSLocalizedString("Aucune discussion trouvée.", comment: "Local Agent interface")))
                     .font(.footnote)
                     .foregroundColor(.secondary)
             }
@@ -348,7 +347,7 @@ struct LAMLegacyHomeView: View {
 
     private func drawerRow(_ title: String, icon: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(title, systemImage: icon)
+            Label(NSLocalizedString(title, comment: "Local Agent interface"), systemImage: icon)
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
@@ -1025,7 +1024,7 @@ private struct LegacyBundledChatView: View {
                                     .frame(width: 58, height: 58)
                                     .background(LegacyAppearance.powderRose.opacity(0.13), in: Circle())
                                 Text("Comment puis-je t’aider ?").font(.title3.bold())
-                                Text(model == nil ? "Modèle indisponible" : "Sarah répond sur ton iPhone")
+                                Text(model == nil ? NSLocalizedString("Modèle indisponible", comment: "Local Agent interface") : NSLocalizedString("Sarah répond sur ton iPhone", comment: "Local Agent interface"))
                                     .font(.subheadline).foregroundColor(.secondary)
                             }
                             .frame(maxWidth: .infinity)

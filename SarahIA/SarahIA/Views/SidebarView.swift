@@ -29,7 +29,7 @@ enum LAMInterfaceColors {
 enum LAMHomeChrome {
     static func mode(_ title: String, icon: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(title, systemImage: icon)
+            Label(NSLocalizedString(title, comment: "Local Agent interface"), systemImage: icon)
                 .font(.system(size: 13, weight: .semibold, design: .rounded))
                 .foregroundColor(selected ? LAMInterfaceColors.ink : LAMInterfaceColors.muted)
                 .padding(.horizontal, 13)
@@ -215,9 +215,9 @@ public struct SidebarView: View {
 
     private func catalogLinks(horizontal: CGFloat) -> some View {
         VStack(spacing: 0) {
-            catalogLink(title: "Apps", icon: "square.grid.2x2", tint: LAMDrawerPalette.accent, catalog: .apps)
-            catalogLink(title: "Connexions", icon: "at", tint: LAMDrawerPalette.muted, catalog: .connections)
-            catalogLink(title: "Skills", icon: "sparkles.rectangle.stack", tint: LAMDrawerPalette.muted, catalog: .skills)
+            catalogLink(title: NSLocalizedString("Apps", comment: "Local Agent interface"), icon: "square.grid.2x2", tint: LAMDrawerPalette.accent, catalog: .apps)
+            catalogLink(title: NSLocalizedString("Connexions", comment: "Local Agent interface"), icon: "at", tint: LAMDrawerPalette.muted, catalog: .connections)
+            catalogLink(title: NSLocalizedString("Skills", comment: "Local Agent interface"), icon: "sparkles.rectangle.stack", tint: LAMDrawerPalette.muted, catalog: .skills)
         }
         .background(Color.clear, in: RoundedRectangle(cornerRadius: 16))
         .padding(.horizontal, horizontal)
@@ -268,7 +268,7 @@ public struct SidebarView: View {
                 .background(LAMDrawerPalette.rose, in: RoundedRectangle(cornerRadius: 13))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(isShowingArchives ? "Archives" : "Sarah")
+                Text(isShowingArchives ? NSLocalizedString("Archives", comment: "Local Agent interface") : "Sarah")
                     .font(.system(size: min(23, titleSize), weight: .bold, design: .rounded))
                     .foregroundColor(LAMDrawerPalette.ink)
                     .lineLimit(1)
@@ -305,7 +305,7 @@ public struct SidebarView: View {
                         }
                     }
                 }
-                .accessibilityLabel(isSearching ? "Fermer la recherche" : "Rechercher")
+                .accessibilityLabel(Text(isSearching ? NSLocalizedString("Fermer la recherche", comment: "Local Agent interface") : NSLocalizedString("Rechercher", comment: "Local Agent interface")))
             }
         }
         .padding(.horizontal, horizontal)
@@ -391,7 +391,7 @@ public struct SidebarView: View {
         } else {
             if !pinned.isEmpty {
                 conversationSection(
-                    title: "Épinglés",
+                    title: NSLocalizedString("Épinglés", comment: "Local Agent interface"),
                     conversations: pinned,
                     horizontal: horizontal,
                     rowFont: rowFont
@@ -400,7 +400,7 @@ public struct SidebarView: View {
 
             if !recent.isEmpty {
                 conversationSection(
-                    title: "Récents",
+                    title: NSLocalizedString("Récents", comment: "Local Agent interface"),
                     conversations: recent,
                     horizontal: horizontal,
                     rowFont: rowFont
@@ -460,7 +460,7 @@ public struct SidebarView: View {
             .padding(.horizontal, horizontal)
         } else {
             conversationSection(
-                title: "Archives",
+                title: NSLocalizedString("Archives", comment: "Local Agent interface"),
                 conversations: archived,
                 horizontal: horizontal,
                 rowFont: rowFont
