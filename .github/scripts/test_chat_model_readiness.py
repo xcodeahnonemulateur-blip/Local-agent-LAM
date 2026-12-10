@@ -12,7 +12,7 @@ assert resolver.count("hasGGUFHeader(") == 2
 assert resolver.index("isLocalGGUFAllowed()") < resolver.index("return LegacyBundledModel.locate()")
 assert "startQwenModelDownload()" not in resolver
 assert "static var ready: Bool { chatURL != nil }" in ui
-assert 'if bundledLiteChatURL != nil { return "0,5B · ultra-léger intégré" }' in ui
+assert 'if bundledLiteChatURL != nil { return SarahPackCopy.text("0,5B · ultra-léger intégré") }' in ui
 assert 'modelURL.lastPathComponent == LegacyBundledModel.basename + ".gguf"' in ai
 assert "if compact { modelParams.n_gpu_layers = 0 }" in ai
 code_generator = ai.split("public func generateLocalCodeDocument(")[1].split("public func generateSyncResponse(")[0]

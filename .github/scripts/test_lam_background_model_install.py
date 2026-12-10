@@ -31,9 +31,9 @@ class BackgroundModelDownload(unittest.TestCase):
         self.assertIn("bool(forKey: intentKey)", engine)
 
     def test_notification_only_for_a_requested_verified_install(self):
-        self.assertIn('content.title = "Fin de l’installation du moteur"', engine)
+        self.assertIn('content.title = SarahPackCopy.text("Fin de l’installation du moteur")', engine)
         self.assertIn('UNNotificationRequest(identifier: "SarahEngine.verified"', engine)
-        verified = engine.split('status = "Sarah Engine installé"', 1)[1]
+        verified = engine.split('status = SarahPackCopy.text("Sarah Engine installé")', 1)[1]
         self.assertIn("if !wasInstalled {\n                if wanted { notifyVerifiedModel() }", verified)
 
     def test_return_recovers_status_and_avoids_duplicate_downloads(self):
@@ -68,8 +68,8 @@ class BackgroundModelDownload(unittest.TestCase):
         self.assertIn("taskIsWaitingForConnectivity", engine)
         self.assertIn("didResumeAtOffset fileOffset", engine)
         self.assertIn("waitingForNetwork.insert(task.taskIdentifier)", engine)
-        self.assertIn('Button { dismiss() } label: { action("Continuer en arrière-plan"', engine)
-        self.assertIn('Button("Annuler l’installation", role: .destructive) { engine.cancel() }', engine)
+        self.assertIn('Button { dismiss() } label: { action(packText("Continuer en arrière-plan")', engine)
+        self.assertIn('Button(packText("Annuler l’installation"), role: .destructive) { engine.cancel() }', engine)
 
     def test_activity_and_shared_installer_report_verified_completion(self):
         self.assertIn("isInstalled ? 100 : min(99", engine)

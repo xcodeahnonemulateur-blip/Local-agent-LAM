@@ -52,6 +52,7 @@ workflows:
           test "$(plutil -extract MinimumOSVersion raw SarahIA/SarahIA/Info.plist)" = "$LAM_IOS_FRAMEWORK_MIN"
           grep -Fxq "platform :ios, '$LAM_IOS_FRAMEWORK_MIN'" SarahIA/Podfile
           python3 .github/scripts/validate_ios_storefront_localization.py
+          python3 .github/scripts/test_ios_app_language.py
           python3 .github/scripts/test_lam_fullscreen_appearance.py
           xcrun swiftc -frontend -parse SarahIA/SarahIA/Views/SidebarView.swift SarahIA/SarahIA/Views/SettingsView.swift SarahIA/SarahIA/Views/LAMAppStudioView.swift
           python3 .github/scripts/test_whisper_turbo_candidate.py
@@ -767,4 +768,3 @@ workflows:
       - dist/*.mp4
       - simulator-build.log
       - maestro-demo.log
-

@@ -35,7 +35,7 @@ class FullScreenAppearance(unittest.TestCase):
     def test_voice_minimize_and_modal_exit_paths_are_preserved(self):
         for file, source in {
             "root": (".sheet(isPresented: $viewModel.isShowingVoiceOrbModal)", "didRequestVoiceTestFromSettings",
-                     'accessibilityLabel("Fermer")'),
+                     'accessibilityLabel(packText("Fermer"))'),
             "drawer": ('Button("Terminé") { catalog = nil }', "onDismiss: openPendingSkill"),
             "legacy": ('Button("Terminé") { presentedSheet = nil }',),
             "studio": ('Button("OK") { inspector = nil }', 'Button("Fermer") { previewOpen = false }'),

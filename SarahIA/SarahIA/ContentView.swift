@@ -675,6 +675,25 @@ private enum SarahPackRetry {
     }
 }
 
+private enum SarahPackCopy {
+    private static var selectedLocale: Locale {
+        let selection = UserDefaults.standard.string(forKey: LAMAppLanguage.storageKey) ?? LAMAppLanguage.system.rawValue
+        if let identifier = LAMAppLanguage(rawValue: selection)?.localization { return Locale(identifier: identifier) }
+        return Locale(identifier: Bundle.main.preferredLocalizations.first ?? Locale.current.identifier)
+    }
+
+    static func text(_ key: String, locale: Locale? = nil) -> String {
+        let lookup = "pack." + key
+        let localized = LAMAppLanguage.text(lookup, locale: locale ?? selectedLocale)
+        return localized == lookup ? key : localized
+    }
+
+    static func format(_ key: String, _ arguments: CVarArg...) -> String {
+        let locale = selectedLocale
+        return String(format: text(key, locale: locale), locale: locale, arguments: arguments)
+    }
+}
+
 final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDownloadDelegate {
     static let shared = SarahEnginePackInstaller()
     struct Asset {
@@ -758,7 +777,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
     static var detectedDeviceName: String {
         if let name = deviceNames[deviceIdentifier] { return name }
         if deviceIdentifier.hasPrefix("iPhone") { return "iPhone (\(deviceIdentifier))" }
-        return "Appareil non identifié"
+        return SarahPackCopy.text("Appareil non identifié")
     }
 
     // A known phone still needs the required RAM. An unknown identifier never
@@ -775,13 +794,13 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
         return min(safe, deviceProfile?.contextTokens ?? safe)
     }
     static var packLabel: String {
-        let mode = tier == "Legacy" ? "Intégré" : (tier == "Lite" ? "Léger" : (tier == "Performance" ? "Performance" : "Optimisé"))
+        let mode = tier == "Legacy" ? SarahPackCopy.text("Intégré") : (tier == "Lite" ? SarahPackCopy.text("Léger") : (tier == "Performance" ? "Performance" : SarahPackCopy.text("Optimisé")))
         return detectedDeviceName + " · " + mode
     }
     static var textModelStatus: String {
-        if bundledLiteChatURL != nil { return "0,5B · ultra-léger intégré" }
-        let label = usesSmallDownload ? "0,5B · léger" : "1,5B · optimisé"
-        return label + (chatURL != nil ? " installé" : " à installer")
+        if bundledLiteChatURL != nil { return SarahPackCopy.text("0,5B · ultra-léger intégré") }
+        let label = usesSmallDownload ? SarahPackCopy.text("0,5B · léger") : SarahPackCopy.text("1,5B · optimisé")
+        return chatURL != nil ? SarahPackCopy.format("%@ · installé", label) : SarahPackCopy.format("%@ · à installer", label)
     }
     static var bundledLiteChatURL: URL? {
         guard tier == "Legacy" else { return nil }
@@ -961,7 +980,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
         restoring = true
         if UserDefaults.standard.bool(forKey: intentKey), active.isEmpty && verifying.isEmpty {
             isInstalling = true
-            status = "Recherche du téléchargement en cours…"
+            status = SarahPackCopy.text("Recherche du téléchargement en cours…")
         }
         network.getAllTasks { [weak self] tasks in
             DispatchQueue.main.async {
@@ -1025,10 +1044,10 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
         retriedFresh.removeAll()
         UserDefaults.standard.set(true, forKey: intentKey)
         isInstalling = true
-        status = "Préparation…"
+        status = SarahPackCopy.text("Préparation…")
         #if canImport(ActivityKit)
         if #available(iOS 16.2, *) {
-            SarahPackLiveProgress.shared.start(.init(percent: presentationPercent, phase: "Préparation…"))
+            SarahPackLiveProgress.shared.start(.init(percent: presentationPercent, phase: SarahPackCopy.text("Préparation…")))
         }
         #endif
         // A tap can race with the first system-task lookup. Let iOS finish
@@ -1064,7 +1083,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
                 let free = try Self.directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
                 let needed = missing.reduce(Int64(0)) { $0 + $1.size }
                 if let free, free < needed + 350_000_000 {
-                    throw NSError(domain: "SarahEngine", code: 507, userInfo: [NSLocalizedDescriptionKey: "Espace libre insuffisant. Libérez du stockage puis réessayez."])
+                    throw NSError(domain: "SarahEngine", code: 507, userInfo: [NSLocalizedDescriptionKey: SarahPackCopy.text("Espace libre insuffisant. Libérez du stockage puis réessayez.")])
                 }
             }
             for asset in missing {
@@ -1104,7 +1123,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
         }
         UserDefaults.standard.set(false, forKey: intentKey)
         for task in active.values { task.cancel() }
-        status = "Annulation…"
+        status = SarahPackCopy.text("Annulation…")
         refresh()
     }
 
@@ -1133,19 +1152,19 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
             isInstalling = true
             if !cancelled {
                 if !verifying.isEmpty && active.isEmpty {
-                    status = "Vérification du modèle…"
+                    status = SarahPackCopy.text("Vérification du modèle…")
                 } else if active.isEmpty {
-                    status = "Préparation du téléchargement…"
+                    status = SarahPackCopy.text("Préparation du téléchargement…")
                 } else if networkAvailable == false || Set(active.keys).isSubset(of: waitingForNetwork) {
-                    status = "En attente de connexion · reprise automatique"
+                    status = SarahPackCopy.text("En attente de connexion · reprise automatique")
                 } else if done == 0 && Self.recommended.contains(where: {
                     UserDefaults.standard.bool(forKey: Self.backupKey($0))
                 }) {
-                    status = "Connexion au serveur de secours…"
+                    status = SarahPackCopy.text("Connexion au serveur de secours…")
                 } else if done == 0 {
-                    status = "Connexion au serveur de téléchargement…"
+                    status = SarahPackCopy.text("Connexion au serveur de téléchargement…")
                 } else {
-                    status = "Téléchargement en arrière-plan"
+                    status = SarahPackCopy.text("Téléchargement en arrière-plan")
                 }
             }
             return
@@ -1157,7 +1176,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
         if isInstalled {
             for asset in Self.recommended { UserDefaults.standard.removeObject(forKey: Self.backupKey(asset)) }
             retryOnReturn = false
-            status = "Sarah Engine installé"
+            status = SarahPackCopy.text("Sarah Engine installé")
             error = nil
             if !wasInstalled {
                 if wanted { notifyVerifiedModel() }
@@ -1167,12 +1186,12 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
                 }
             }
         } else if cancelled {
-            status = "Installation annulée"
-            error = "Les composants déjà vérifiés sont conservés."
+            status = SarahPackCopy.text("Installation annulée")
+            error = SarahPackCopy.text("Les composants déjà vérifiés sont conservés.")
         } else if retryOnReturn {
-            status = "Téléchargement interrompu · reprise à la réouverture"
+            status = SarahPackCopy.text("Téléchargement interrompu · reprise à la réouverture")
         } else if error != nil {
-            status = "Installation interrompue · Réessayez"
+            status = SarahPackCopy.text("Installation interrompue · Réessayez")
         } else {
             status = ""
         }
@@ -1182,8 +1201,8 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
         // The system honors the user's notification settings; there is no
         // extra permission prompt and we never send per-percent alerts.
         let content = UNMutableNotificationContent()
-        content.title = "Fin de l’installation du moteur"
-        content.body = "Sarah Engine est prêt sur ton iPhone."
+        content.title = SarahPackCopy.text("Fin de l’installation du moteur")
+        content.body = SarahPackCopy.text("Sarah Engine est prêt sur ton iPhone.")
         content.userInfo = ["sarahPackInstalled": true]
         UNUserNotificationCenter.current().add(
             UNNotificationRequest(identifier: "SarahEngine.verified", content: content, trigger: nil)
@@ -1197,20 +1216,20 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
                 guard let self else { return }
                 let phase: String
                 let terminal: Bool
-                if self.isInstalled { phase = "Installé"; terminal = true }
-                else if self.cancelled { phase = "Installation annulée"; terminal = true }
+                if self.isInstalled { phase = SarahPackCopy.text("Installé"); terminal = true }
+                else if self.cancelled { phase = SarahPackCopy.text("Installation annulée"); terminal = true }
                 else if !self.isInstalling && !self.retryOnReturn && self.error != nil {
-                    phase = "Installation interrompue"; terminal = true
+                    phase = SarahPackCopy.text("Installation interrompue"); terminal = true
                 } else if !self.verifying.isEmpty && self.active.isEmpty {
-                    phase = "Vérification du modèle…"; terminal = false
+                    phase = SarahPackCopy.text("Vérification du modèle…"); terminal = false
                 } else if self.retryOnReturn {
-                    phase = "Chargement en pause"; terminal = false
+                    phase = SarahPackCopy.text("Chargement en pause"); terminal = false
                 } else if self.active.isEmpty {
-                    phase = "Préparation…"; terminal = false
+                    phase = SarahPackCopy.text("Préparation…"); terminal = false
                 } else if self.networkAvailable == false || Set(self.active.keys).isSubset(of: self.waitingForNetwork) {
-                    phase = "En attente de connexion"; terminal = false
+                    phase = SarahPackCopy.text("En attente de connexion"); terminal = false
                 } else {
-                    phase = "Chargement"; terminal = false
+                    phase = SarahPackCopy.text("Chargement"); terminal = false
                 }
                 SarahPackLiveProgress.shared.publish(.init(percent: self.presentationPercent, phase: phase),
                                                      terminal: terminal)
@@ -1338,7 +1357,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
                 received.removeValue(forKey: asset.name)
                 retryOnReturn = false
                 if let statusCode {
-                    error = "Le serveur de téléchargement a répondu avec l’erreur \(statusCode). Réessayez."
+                    error = SarahPackCopy.format("Le serveur de téléchargement a répondu avec l’erreur %d. Réessayez.", Int32(statusCode))
                 } else {
                     error = failure?.localizedDescription
                 }
@@ -1413,7 +1432,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
         }
         let digest = hash.finalize().map { String(format: "%02x", $0) }.joined()
         guard bytes == asset.size, digest == asset.sha else {
-            throw NSError(domain: "SarahEngine", code: 422, userInfo: [NSLocalizedDescriptionKey: "Le composant téléchargé est incomplet ou corrompu. Réessayez."])
+            throw NSError(domain: "SarahEngine", code: 422, userInfo: [NSLocalizedDescriptionKey: SarahPackCopy.text("Le composant téléchargé est incomplet ou corrompu. Réessayez.")])
         }
     }
 }
@@ -1493,19 +1512,22 @@ private final class SarahPackLiveProgress {
 
 /// Shared by the main interface and the iOS 15 Studio screen.
 struct SarahEngineInstallerView: View {
+    @Environment(\.locale) private var packLocale
+    private func packText(_ key: String) -> String { SarahPackCopy.text(key, locale: packLocale) }
     @ObservedObject var engine: SarahEnginePackInstaller
     @Environment(\.dismiss) private var dismiss
     @State private var more = false
 
     private var percent: Int { engine.presentationPercent }
     private var percentLabel: String {
-        percent == 0 && engine.transferredBytes > 0 ? "< 1 %" : "\(percent) %"
+        let value = Double(percent) / 100
+        return percent == 0 && engine.transferredBytes > 0 ? "< " + 0.01.formatted(.percent) : value.formatted(.percent)
     }
     private var ink: Color { LAMInterfaceColors.ink }
     private var pink: Color { LAMInterfaceColors.rose }
     private var text: String {
-        if engine.isInstalled { return "Installé" }
-        if engine.isInstalling { return "Chargement" }
+        if engine.isInstalled { return packText("Installé") }
+        if engine.isInstalling { return packText("Chargement") }
         return "Sarah Engine"
     }
 
@@ -1522,7 +1544,7 @@ struct SarahEngineInstallerView: View {
                             .frame(width: 44, height: 44)
                             .background(LAMInterfaceColors.card, in: Circle())
                     }
-                    .accessibilityLabel("Fermer")
+                    .accessibilityLabel(packText("Fermer"))
                 }
                 VStack(spacing: 10) {
                     SarahPackProgressMark(percent: percent, side: 88)
@@ -1535,14 +1557,16 @@ struct SarahEngineInstallerView: View {
 
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Text(engine.isInstalled ? "Modèle prêt" : "Modèle de conversation")
+                        Text(engine.isInstalled ? packText("Modèle prêt") : packText("Modèle de conversation"))
                             .font(.subheadline.weight(.semibold))
                         Spacer()
                         Text(percentLabel).monospacedDigit().font(.subheadline.weight(.semibold))
                     }
                     ProgressView(value: Double(percent), total: 100).tint(ink)
-                        .accessibilityLabel("Progression du modèle")
-                        .accessibilityValue("\(percent) pour cent")
+                        .accessibilityLabel(packText("Progression du modèle"))
+                        .accessibilityValue(engine.transferredBytes > 0 && percent == 0
+                            ? SarahPackCopy.format("Moins de %@", 0.01.formatted(.percent))
+                            : (Double(percent) / 100).formatted(.percent))
                     Text(details).font(.footnote).foregroundStyle(.secondary)
                 }
                 .padding(15)
@@ -1550,18 +1574,18 @@ struct SarahEngineInstallerView: View {
                 .background(LAMInterfaceColors.card, in: RoundedRectangle(cornerRadius: 16))
 
                 if engine.isInstalling {
-                    Button { dismiss() } label: { action("Continuer en arrière-plan", icon: "arrow.down.circle") }
-                    Button("Annuler l’installation", role: .destructive) { engine.cancel() }
+                    Button { dismiss() } label: { action(packText("Continuer en arrière-plan"), icon: "arrow.down.circle") }
+                    Button(packText("Annuler l’installation"), role: .destructive) { engine.cancel() }
                         .font(.footnote.weight(.semibold)).padding(.vertical, 4)
                 } else {
                     Button {
                         if engine.isInstalled { dismiss() } else { engine.install() }
                     } label: {
-                        action(engine.isInstalled ? "Terminé" : "Installer le modèle",
+                        action(engine.isInstalled ? packText("Terminé") : packText("Installer le modèle"),
                                icon: engine.isInstalled ? "checkmark" : "arrow.down.circle")
                     }
                     if !engine.isInstalled {
-                        Button("Plus tard") { dismiss() }.font(.footnote.weight(.semibold))
+                        Button(packText("Plus tard")) { dismiss() }.font(.footnote.weight(.semibold))
                     }
                 }
                 if let error = engine.error {
@@ -1569,11 +1593,11 @@ struct SarahEngineInstallerView: View {
                         .multilineTextAlignment(.center)
                 }
                 if !engine.isInstalled {
-                    Button(more ? "Voir moins" : "Comment ça marche ?") { more.toggle() }
+                    Button(more ? packText("Voir moins") : packText("Comment ça marche ?")) { more.toggle() }
                         .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                 }
                 if more {
-                    Text("Le téléchargement utilise le Wi-Fi ou tes données mobiles quand tu touches Installer. Il continue quand tu changes d’app. La barre atteint 100 % seulement quand le fichier a été vérifié et que le modèle est prêt.")
+                    Text(packText("Le téléchargement utilise le Wi-Fi ou tes données mobiles quand tu touches Installer. Il continue quand tu changes d’app. La barre atteint 100 % seulement quand le fichier a été vérifié et que le modèle est prêt."))
                         .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
             }
@@ -1588,16 +1612,16 @@ struct SarahEngineInstallerView: View {
     private var details: String {
         if engine.isInstalled {
             return SarahEnginePackInstaller.bundledLiteChatURL != nil
-                ? "Intégré à cette version. Aucun téléchargement nécessaire."
-                : "Le fichier est vérifié et installé sur ton iPhone."
+                ? packText("Intégré à cette version. Aucun téléchargement nécessaire.")
+                : packText("Le fichier est vérifié et installé sur ton iPhone.")
         }
         if engine.transferredBytes > 0 && engine.isInstalling && percent < 99 {
             let bytes = ByteCountFormatter.string(fromByteCount: engine.transferredBytes, countStyle: .file)
-            return "\(engine.status) · \(bytes) reçus"
+            return SarahPackCopy.format("%1$@ · %2$@ reçus", engine.status, bytes)
         }
         if !engine.status.isEmpty { return engine.status }
         let size = ByteCountFormatter.string(fromByteCount: SarahEnginePackInstaller.downloadBytes, countStyle: .file)
-        return "\(size) · Wi-Fi ou données mobiles"
+        return SarahPackCopy.format("%@ · Wi-Fi ou données mobiles", size)
     }
 
     private func action(_ label: String, icon: String) -> some View {
