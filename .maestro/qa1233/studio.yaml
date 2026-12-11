@@ -1,0 +1,70 @@
+appId: com.localagentllm.apple
+name: "Studio : projet multipage et simulateur natif"
+---
+- launchApp:
+    clearState: true
+    permissions:
+      all: deny
+    arguments:
+      lamQALegacy: "${QA_LEGACY}"
+      AppleLanguages: "(fr)"
+- waitForAnimationToEnd:
+    timeout: 3500
+- runFlow:
+    when:
+      true: ${QA_LEGACY == 'false'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: lam.engine.installer
+          timeout: 35000
+      - tapOn: "^Fermer$"
+      - extendedWaitUntil:
+          notVisible:
+            id: lam.engine.installer
+          timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: "${QA_PREFIX}.menu.button"
+    timeout: 15000
+
+- tapOn:
+    id: "${QA_PREFIX}.menu.button"
+- tapOn: "^Apps$"
+- tapOn:
+    id: lam.apps.create-app
+- assertVisible:
+    id: lam.app-studio.create-empty
+- tapOn:
+    id: lam.app-studio.create-empty
+- assertVisible:
+    id: lam.app-studio.phone-canvas
+- tapOn:
+    id: lam.app-studio.add-button
+- tapOn: "Ajouter un écran"
+- assertVisible: "Écran 2"
+- takeScreenshot: 01-view-page2
+- tapOn:
+    id: lam.app-studio.code-tab
+- assertVisible:
+    id: lam.app-studio.code-editor
+- assertVisible:
+    id: lam.app-studio.code-page
+- takeScreenshot: 02-code-page2
+- tapOn:
+    id: lam.app-studio.view-tab
+- tapOn: "^Aperçu$"
+- tapOn:
+    id: lam.app-studio.project-simulator
+- assertVisible:
+    id: lam.sim.phone
+- assertVisible: "Données de démonstration"
+- takeScreenshot: 03-simulateur-accueil
+- tapOn:
+    id: lam.sim.app.settings
+- assertVisible: "^Réglages$"
+- takeScreenshot: 04-simulateur-reglages
+- tapOn: "^Studio$"
+- assertVisible: "Écran 2"
+- assertVisible:
+    id: lam.app-studio.phone-canvas
