@@ -108,8 +108,8 @@ struct AssistedActionsView: View {
             }
             .navigationTitle(action.title)
             .toolbar {
-                if let onEmergencyStop {
-                    ToolbarItem(placement: .cancellationAction) {
+                ToolbarItem(placement: .cancellationAction) {
+                    if let onEmergencyStop {
                         Button {
                             alarmTask?.cancel()
                             review = nil

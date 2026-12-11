@@ -1,1 +1,1 @@
-One unsigned simulator audit, source 6518eb23ac42adaceda2d06dde9ec372b1338f43.
+Retry unsigned 1233 QA only after applying proven Xcode 26.6 compatibility shims.
