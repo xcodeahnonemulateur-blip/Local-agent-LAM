@@ -10,7 +10,7 @@ APP = ROOT / "SarahIA" / "SarahIA"
 FILES = {name: (APP / path).read_text() for name, path in {
     "root": "ContentView.swift", "drawer": "Views/SidebarView.swift",
     "legacy": "Views/LAMLegacyHomeView.swift", "studio": "Views/LAMAppStudioView.swift",
-    "settings": "Views/SettingsView.swift",
+    "settings": "Views/SettingsView.swift", "simulator": "Views/LAMNativePhoneSimulator.swift",
 }.items()}
 
 def luminance(rgb: int) -> float:
@@ -23,7 +23,7 @@ class FullScreenAppearance(unittest.TestCase):
         for file, routes in {
             "root": ("isPresented: $isShowingSettings", "isPresented: $showEngineInstaller"),
             "drawer": ("item: $catalog",), "legacy": ("item: $presentedSheet",),
-            "studio": ("item: $inspector", "isPresented: $previewOpen"),
+            "studio": ("item: $inspector", "item: $simulatorLaunch"),
             "settings": ("isPresented: $showsAccessibleAssistance", "isPresented: $showsVideoSaver",
                          "isPresented: $showsMotionDesign", "isPresented: $showInstaller"),
         }.items():
@@ -38,7 +38,8 @@ class FullScreenAppearance(unittest.TestCase):
                      'accessibilityLabel(packText("Fermer"))'),
             "drawer": ('Button("Terminé") { catalog = nil }', "onDismiss: openPendingSkill"),
             "legacy": ('Button("Terminé") { presentedSheet = nil }',),
-            "studio": ('Button("OK") { inspector = nil }', 'Button("Fermer") { previewOpen = false }'),
+            "studio": ('Button("OK") { inspector = nil }',),
+            "simulator": ('Button { dismiss() } label: { Label("Studio"',),
             "settings": ('Button("Terminé")', "saveVoiceSettingsAndDismiss()"),
         }.items():
             for text in source:
