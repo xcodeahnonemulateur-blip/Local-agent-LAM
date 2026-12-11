@@ -44,6 +44,17 @@ class StudioSimulator(unittest.TestCase):
                        "if prototypeOpen, let prototype", "prototypeOpen = false; pane = next"):
             self.assertIn(phrase, SIM)
 
+    def test_home_clock_and_dock_match_reference(self):
+        for phrase in ('static let dock: [Self] = [.phone, .imessage, .contacts, .safari]',
+                       'accessibilityIdentifier("lam.sim.home.clock")',
+                       'accessibilityIdentifier("lam.sim.home.dock")',
+                       'Text(tick.date, style: .time)',
+                       'GridItem(.fixed(62), spacing: 18)',
+                       '.background(homeGrid)'):
+            self.assertIn(phrase, SIM)
+        self.assertNotIn("Météo de démonstration", SIM)
+        self.assertIn('if let prototype {', SIM)
+
     def test_all_original_routes_have_distinct_native_views(self):
         routes = SIM.split("private var content: some View", 1)[1].split("private func bodyScroll", 1)[0]
         self.assertEqual(set(re.findall(r"case \.(\w+):", routes)), ORIGINAL_ROUTES)
@@ -69,6 +80,8 @@ class StudioSimulator(unittest.TestCase):
         suite = r'''
 func runChecks() throws {
 precondition(LAMSimApp.stock.count == 14)
+precondition(LAMSimApp.dock == [.phone, .imessage, .contacts, .safari])
+precondition(LAMSimApp.stock.filter { !LAMSimApp.dock.contains($0) }.first == .music)
 var simulator = LAMSimData()
 precondition(simulator.install(.game2048) && !simulator.install(.game2048))
 precondition(simulator.remove(.game2048) && !simulator.remove(.settings))

@@ -7,7 +7,7 @@ enum LAMSimApp: String, CaseIterable, Identifiable, Codable {
     case music, appstore, settings, camera, maps, galerie, wallet, intelligence
     case clock, phone, imessage, contacts, safari, shortcuts, youtube, instagram, game2048
     var id: String { rawValue }
-    static let dock: [Self] = [.phone, .safari, .imessage, .music]
+    static let dock: [Self] = [.phone, .imessage, .contacts, .safari]
     static let extras: [Self] = [.youtube, .instagram, .game2048]
     static let stock = allCases.filter { !extras.contains($0) }
     var name: String {
@@ -370,39 +370,74 @@ struct LAMNativePhoneSimulator: View {
         }
     }
 
+    /// Match the confirmed Web simulator's home rhythm without running Web code.
     private var home: some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 9) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Label("Paris", systemImage: "cloud.sun.fill").font(.headline)
-                    Text("18°").font(.largeTitle.weight(.light))
-                    Text("Météo de démonstration").font(.caption2)
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(13).background(.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 20))
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("AUJOURD’HUI").font(.caption2.bold())
-                    Text(Date(), style: .date).font(.title2.bold()).lineLimit(1).minimumScaleFactor(0.65)
-                    Text("Studio Maquettes").font(.caption2)
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(13).background(.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 20))
-            }.padding(.horizontal, 17)
+        VStack(spacing: 0) {
+            homeClock
+                .padding(.horizontal, 20)
+                .padding(.top, 3)
+                .padding(.bottom, 18)
             ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 4), spacing: 15) {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(62), spacing: 18), count: 4), spacing: 22) {
                     if let prototype {
                         prototypeIcon(prototype)
                     }
                     ForEach(data.apps.filter { !LAMSimApp.dock.contains($0) }) { item in
                         VStack(spacing: 4) {
                             iconButton(item)
-                            Text(item.name).font(.system(size: 10, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
+                            Text(item.name).font(.system(size: 10, weight: .medium))
+                                .lineLimit(1).minimumScaleFactor(0.65)
                         }
                     }
-                }.padding(.horizontal, 13).padding(.vertical, 4)
+                }.frame(maxWidth: .infinity)
+                    .padding(.vertical, 3)
             }
-            HStack(spacing: 19) {
-                ForEach(LAMSimApp.dock) { iconButton($0) }
-            }.padding(9).frame(maxWidth: .infinity)
-                .background(.white.opacity(0.23), in: RoundedRectangle(cornerRadius: 24))
-                .padding(.horizontal, 14)
-        }.padding(.top, 11)
+            homeDock.padding(.horizontal, 8).padding(.bottom, 8)
+        }
+        .background(homeGrid)
+    }
+
+    private var homeClock: some View {
+        TimelineView(.periodic(from: .now, by: 15)) { tick in
+            Text(tick.date, style: .time)
+                .font(.system(size: 40, weight: .semibold))
+                .monospacedDigit()
+                .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 80)
+        .background(.white.opacity(0.20), in: RoundedRectangle(cornerRadius: 20))
+        .accessibilityIdentifier("lam.sim.home.clock")
+    }
+
+    private var homeGrid: some View {
+        Canvas { context, size in
+            var grid = Path()
+            for x in stride(from: CGFloat.zero, through: size.width, by: 24) {
+                grid.move(to: CGPoint(x: x, y: 0))
+                grid.addLine(to: CGPoint(x: x, y: size.height))
+            }
+            for y in stride(from: CGFloat.zero, through: size.height, by: 24) {
+                grid.move(to: CGPoint(x: 0, y: y))
+                grid.addLine(to: CGPoint(x: size.width, y: y))
+            }
+            context.stroke(grid, with: .color(.white.opacity(0.035)), lineWidth: 0.5)
+        }.allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    private var homeDock: some View {
+        HStack(spacing: 18) {
+            ForEach(LAMSimApp.dock) { iconButton($0) }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 95)
+        .background(.white.opacity(0.25), in: RoundedRectangle(cornerRadius: 35))
+        .overlay {
+            RoundedRectangle(cornerRadius: 35).strokeBorder(.white.opacity(0.26), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+        .accessibilityIdentifier("lam.sim.home.dock")
     }
 
     private func prototypeIcon(_ prototype: LAMSimPrototype) -> some View {
@@ -416,10 +451,10 @@ struct LAMNativePhoneSimulator: View {
                 Image(systemName: "square.on.square")
                     .font(.system(size: 24, weight: .semibold))
                     .foregroundStyle(.white)
-                    .frame(width: 54, height: 54)
+                    .frame(width: 62, height: 62)
                     .background(LinearGradient(colors: [.purple, .indigo], startPoint: .topLeading,
                                                endPoint: .bottomTrailing),
-                                in: RoundedRectangle(cornerRadius: 12))
+                                in: RoundedRectangle(cornerRadius: 14))
                 Text(prototype.name)
                     .font(.system(size: 10, weight: .medium))
                     .lineLimit(1)
@@ -435,7 +470,7 @@ struct LAMNativePhoneSimulator: View {
             if editIcons, LAMSimApp.extras.contains(item) { data.remove(item) }
             else { openApp(item) }
         } label: {
-            icon(item, edge: 54).overlay(alignment: .topLeading) {
+            icon(item, edge: 62).overlay(alignment: .topLeading) {
                 if editIcons && LAMSimApp.extras.contains(item) {
                     Image(systemName: "minus.circle.fill").font(.system(size: 15)).foregroundStyle(.white, .black)
                 }
