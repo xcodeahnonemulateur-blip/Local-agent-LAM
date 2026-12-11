@@ -11,6 +11,8 @@ ROOT = Path(__file__).resolve().parents[2]
 IOS = ROOT / "SarahIA"
 STUDIO = (IOS / "SarahIA/Views/LAMAppStudioView.swift").read_text()
 SIM = (IOS / "SarahIA/Views/LAMNativePhoneSimulator.swift").read_text()
+BUNDLED = (IOS / "SarahIA/Views/LAMStudioBundledPhone.swift").read_text()
+HTML = (IOS / "SarahIA/StudioPhone/index.html").read_text()
 PBX = (IOS / "SarahIA.xcodeproj/project.pbxproj").read_text()
 ORIGINAL_ROUTES = {
     "safari", "shortcuts", "phone", "clock", "appstore", "youtube", "instagram",
@@ -22,7 +24,9 @@ class StudioSimulator(unittest.TestCase):
     def test_registered_and_reachable_from_studio(self):
         self.assertIn("LAMNativePhoneSimulator.swift in Sources", PBX)
         self.assertIn(".fullScreenCover(isPresented: $simulatorOpen)", STUDIO)
-        self.assertIn("LAMNativePhoneSimulator()", STUDIO)
+        self.assertIn("LAMStudioBundledPhone()", STUDIO)
+        self.assertIn("StudioPhone in Resources", PBX)
+        self.assertIn("LAMStudioBundledPhone.swift in Sources", PBX)
         self.assertIn('accessibilityIdentifier("lam.app-studio.simulator")', STUDIO)
         self.assertIn("@available(iOS 15.0, *)", SIM)
         self.assertIn('accessibilityIdentifier("lam.app-studio.project-simulator")', STUDIO)
@@ -35,7 +39,7 @@ class StudioSimulator(unittest.TestCase):
         for phrase in ("private var simulatorContent", "project.screens.first",
                        "StudioCanvas(board: item, onLink:", "screenID = destination",
                        "screenID: $simulatorScreenID",
-                       "LAMNativePhoneSimulator(prototype: LAMSimPrototype(name: project.name",
+                       "LAMStudioBundledPhone(projectContent: AnyView(content))",
                        "Button(action: openDemoSimulator)"):
             self.assertIn(phrase, STUDIO)
         for phrase in ('accessibilityIdentifier("lam.sim.prototype.icon")',
@@ -46,15 +50,18 @@ class StudioSimulator(unittest.TestCase):
 
     def test_editor_uses_the_same_interactive_phone_without_opening_a_sheet(self):
         for phrase in ('@State private var phoneShowsPrototype = true', 'private var phoneWorkspace',
-                       'embedded: true', 'prototypeVisibility: $phoneShowsPrototype',
+                       'embedded: true', 'projectVisibility: $phoneShowsPrototype',
                        'private var phoneProject', 'onSelect: { layerID = $0 }, onDrag: move',
                        'StudioSimulatorProjectPreview(project: project, screenID: $previewScreenID)',
                        'showInlinePrototype(testing: true)', '.disabled(!canEditPrototype)'):
             self.assertIn(phrase, STUDIO)
         self.assertNotIn('.fullScreenCover(isPresented: $previewOpen)', STUDIO)
-        for phrase in ('if embedded {', 'private var fittedDevice',
-                       'prototypeVisibility.wrappedValue = newValue'):
-            self.assertIn(phrase, SIM)
+        for phrase in ('loadFileURL(file, allowingReadAccessTo: file)', 'websiteDataStore = .nonPersistent()',
+                       'owner.viewport = CGRect', 'viewport: $viewport', 'decisionHandler(.deny)'):
+            self.assertIn(phrase, BUNDLED)
+        self.assertIn("connect-src 'none'", HTML)
+        self.assertIn('window.lamStudioStartInProject', HTML)
+        self.assertIn('function initializeHomeIndicator()', HTML)
 
     def test_view_code_keeps_the_embedded_phone_and_does_not_change_home_gesture(self):
         for phrase in (".opacity(codeMode ? 0 : 1)", ".allowsHitTesting(!codeMode)",

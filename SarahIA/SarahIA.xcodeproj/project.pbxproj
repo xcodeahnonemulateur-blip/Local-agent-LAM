@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		E26121100000000000000001 /* LAMStudioBundledPhone.swift in Sources */ = {isa = PBXBuildFile; fileRef = E26121100000000000000002; };
+		E26121100000000000000003 /* StudioPhone in Resources */ = {isa = PBXBuildFile; fileRef = E26121100000000000000004; };
 		10CA1100B1A2026121020000 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 10CA1100B1A2026121010000 /* Localizable.strings */; };
 		B173D663293D10285765CC91 /* LAMAppStudioView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2D163DF49CA519CBA5AD920 /* LAMAppStudioView.swift */; };
 		A17A011600191A17A0116001 /* LAMNativePhoneSimulator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A17A011600191A17A0116002 /* LAMNativePhoneSimulator.swift */; };
@@ -130,6 +132,8 @@ D1000000000000000000000D /* PBXContainerItemProxy */ = {isa = PBXContainerItemPr
 		E60000000000000000000010 /* PBXContainerItemProxy */ = {isa = PBXContainerItemProxy; containerPortal = A1B2C3D40006000100000001; proxyType = 1; remoteGlobalIDString = E6000000000000000000000E; remoteInfo = SarahPackActivity; };
 /* End PBXContainerItemProxy section */
 /* Begin PBXFileReference section */
+		E26121100000000000000002 /* LAMStudioBundledPhone.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LAMStudioBundledPhone.swift; sourceTree = "<group>"; };
+		E26121100000000000000004 /* StudioPhone */ = {isa = PBXFileReference; lastKnownFileType = folder; path = StudioPhone; sourceTree = "<group>"; };
 		10CA1100B1A20261210E0000 /* ur */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ur; path = ur.lproj/Localizable.strings; sourceTree = "<group>"; };
 		10CA1100B1A20261210A0000 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/Localizable.strings; sourceTree = "<group>"; };
 		10CA1100B1A20261210B0000 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
@@ -288,6 +292,7 @@ D10000000000000000000007 /* SarahiaWatch */,
 				10CA1100B1A2026121010000 /* Localizable.strings */,
 				D10000000000000000000015 /* PrivacyInfo.xcprivacy */,
 				A1B2C3D4000200010000000A /* Info.plist */,
+				E26121100000000000000004 /* StudioPhone */,
 			);
 			path = SarahIA;
 			sourceTree = "<group>";
@@ -387,6 +392,7 @@ D10000000000000000000006 /* SarahWatchBridge.swift */,
 				A1B2C3D40002000100000019 /* SettingsView.swift */,
 				A1B2C3D40002000100000030 /* SidebarView.swift */,
 				E2D163DF49CA519CBA5AD920 /* LAMAppStudioView.swift */,
+				E26121100000000000000002 /* LAMStudioBundledPhone.swift */,
 				A17A011600191A17A0116002 /* LAMNativePhoneSimulator.swift */,
 				5A4D43000000000000000002 /* MotionDesignStudioView.swift */,
 				5A564C000000000000000002 /* VideoLinkSaverView.swift */,
@@ -513,6 +519,7 @@ D1000000000000000000000C /* Resources Watch */ = {isa = PBXResourcesBuildPhase; 
 				A1B2C3D4000100010000000B /* Assets.xcassets in Resources */,
 				A1B2C3D4000100010000000D /* LaunchScreen.storyboard in Resources */,
 				10CA1100B1A2026121020000 /* Localizable.strings in Resources */,
+				E26121100000000000000003 /* StudioPhone in Resources */,
 				D10000000000000000000014 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -573,6 +580,7 @@ D1000000000000000000000A /* Sources Watch */ = {isa = PBXSourcesBuildPhase; buil
 				A1B2C3D40001000100000029 /* BackTapGestureDetector.swift in Sources */,
 				A1B2C3D40001000100000030 /* SidebarView.swift in Sources */,
 				B173D663293D10285765CC91 /* LAMAppStudioView.swift in Sources */,
+				E26121100000000000000001 /* LAMStudioBundledPhone.swift in Sources */,
 				A17A011600191A17A0116001 /* LAMNativePhoneSimulator.swift in Sources */,
 				5A4D43000000000000000001 /* MotionDesignStudioView.swift in Sources */,
 				5A564C000000000000000001 /* VideoLinkSaverView.swift in Sources */,
