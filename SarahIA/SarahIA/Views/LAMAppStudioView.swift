@@ -1039,7 +1039,14 @@ private struct StudioNativeEditor: View {
                 modeButton("Code", symbol: "chevron.left.forwardslash.chevron.right", code: true)
             }.padding(4).background(StudioTheme.grid, in: RoundedRectangle(cornerRadius: 10))
              .padding(.horizontal, 12).padding(.bottom, 5)
-            if codeMode { codePane } else { visualPane }
+            ZStack {
+                // Keep the virtual phone and its simulated app state alive while editing Code.
+                visualPane
+                    .opacity(codeMode ? 0 : 1)
+                    .allowsHitTesting(!codeMode)
+                    .accessibilityHidden(codeMode)
+                if codeMode { codePane }
+            }
         }
         .background(StudioTheme.base)
         .onAppear { if screenID == nil { screenID = initialScreen } }
@@ -1053,7 +1060,6 @@ private struct StudioNativeEditor: View {
     private func modeButton(_ label: LocalizedStringKey, symbol: String, code: Bool) -> some View {
         Button {
             if code && !codeMode && codeBase == nil { refreshCode() }
-            if !code, codeMode { showInlinePrototype(testing: false) }
             codeMode = code
         } label: {
             Label(label, systemImage: symbol)
@@ -1150,7 +1156,6 @@ private struct StudioNativeEditor: View {
         do {
             project = try StudioProjectCode.apply(codeDraft, to: project)
             refreshCode()
-            showInlinePrototype(testing: false)
             codeMode = false
         } catch { codeNotice = error.localizedDescription }
     }

@@ -56,6 +56,19 @@ class StudioSimulator(unittest.TestCase):
                        'prototypeVisibility.wrappedValue = newValue'):
             self.assertIn(phrase, SIM)
 
+    def test_view_code_keeps_the_embedded_phone_and_does_not_change_home_gesture(self):
+        for phrase in (".opacity(codeMode ? 0 : 1)", ".allowsHitTesting(!codeMode)",
+                       ".accessibilityHidden(codeMode)", "if codeMode { codePane }"):
+            self.assertIn(phrase, STUDIO)
+        mode_switch = STUDIO.split("private func modeButton", 1)[1].split("private var codePane", 1)[0]
+        apply_code = STUDIO.split("private func applyCode", 1)[1].split("private var visualPane", 1)[0]
+        for path in (mode_switch, apply_code):
+            self.assertNotIn("showInlinePrototype", path)
+            self.assertNotIn("phoneShowsPrototype", path)
+        self.assertIn('Button(action: homeAction) { Capsule()', SIM)
+        self.assertIn('if $0.translation.height < 0 { open(.recent) }', SIM)
+        self.assertIn('private func homeAction() { open(.home) }', SIM)
+
     def test_home_clock_and_dock_match_reference(self):
         for phrase in ('static let dock: [Self] = [.phone, .imessage, .contacts, .safari]',
                        'accessibilityIdentifier("lam.sim.home.clock")',
