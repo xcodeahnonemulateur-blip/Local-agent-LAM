@@ -6,6 +6,7 @@ public struct MessageList: View {
     public let messages: [Message]
     public let isTyping: Bool
     public var isKeyboardVisible: Bool = false
+    var pendingWebActivity: SarahWebActivity?
     public var onToggleSpeech: ((Message) -> Void)?
     public var onSelectSuggestion: ((String) -> Void)?
     public var onIntroduceSarah: (() -> Void)?
@@ -17,6 +18,7 @@ public struct MessageList: View {
         messages: [Message],
         isTyping: Bool,
         isKeyboardVisible: Bool = false,
+        pendingWebActivity: SarahWebActivity? = nil,
         onToggleSpeech: ((Message) -> Void)? = nil,
         onSelectSuggestion: ((String) -> Void)? = nil,
         onIntroduceSarah: (() -> Void)? = nil,
@@ -27,6 +29,7 @@ public struct MessageList: View {
         self.messages = messages
         self.isTyping = isTyping
         self.isKeyboardVisible = isKeyboardVisible
+        self.pendingWebActivity = pendingWebActivity
         self.onToggleSpeech = onToggleSpeech
         self.onSelectSuggestion = onSelectSuggestion
         self.onIntroduceSarah = onIntroduceSarah
@@ -58,7 +61,12 @@ public struct MessageList: View {
                             .id(message.id)
                         }
 
-                        if isTyping {
+                        if let activity = pendingWebActivity {
+                            HStack {
+                                SarahWebActivityCard(activity: activity)
+                                Spacer(minLength: 0)
+                            }.id("typing_indicator")
+                        } else if isTyping {
                             HStack {
                                 TypingIndicatorView()
                                     .padding(.leading, 8)

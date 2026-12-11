@@ -163,6 +163,10 @@ public struct ChatBubbleView: View {
                     }
                 }
 
+                if let webActivity = message.webActivity {
+                    SarahWebActivityCard(activity: webActivity)
+                }
+
                 if let place = message.placeCard {
                     SarahPlaceCardView(place: place)
                         .frame(maxWidth: 280)

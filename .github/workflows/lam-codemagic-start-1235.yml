@@ -17,21 +17,20 @@ jobs:
     outputs:
       build_id: ${{ steps.start.outputs.build_id }}
     steps:
-      - name: Arrêter seulement la candidate web 1234 avant le build natif
+      - name: Vérifier que la candidate web 1234 est terminée
         env:
           CM_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           test -n "$CM_TOKEN"
-          URL="https://api.codemagic.io/api/v3/builds/6b1c0ed22b210647f09ff03f"
+          URL="https://api.codemagic.io/builds/6b1c0ed22b210647f09ff03f"
           f="$(mktemp)"
           trap 'rm -f "$f"' EXIT
-          CODE=$(curl -sS --max-time 25 -o "$f" -w '%{http_code}' -X POST "$URL/cancel" -H "x-auth-token: $CM_TOKEN")
-          [[ "$CODE" == 204 || "$CODE" == 409 ]] || { echo "::error::Arrêt de la 1234 non confirmé (HTTP $CODE)."; exit 1; }
           for _ in $(seq 1 36); do
             HTTP=$(curl -sS --max-time 15 -o "$f" -w '%{http_code}' "$URL" -H "x-auth-token: $CM_TOKEN") || HTTP=000
             if [[ "$HTTP" =~ ^2[0-9][0-9]$ ]]; then
-              STATUS=$(jq -r '.data.status // .build.status // .status // "unknown"' "$f")
+              STATUS=$(jq -r '.build.status // .data.status // .status // "unknown"' "$f")
               case "$STATUS" in
                 finished|success|succeeded|failed|canceled|cancelled|aborted|timed_out|timeout|skipped)
                   echo "Candidate web 1234 terminée : $STATUS."
@@ -40,7 +39,7 @@ jobs:
             fi
             sleep 10
           done
-          echo "::error::La 1234 n’a pas confirmé sa fin. Aucun autre Mac lancé."
+          echo "::error::Fin de la 1234 non confirmée. Aucune autre compilation lancée."
           exit 1
       - name: Demander une seule compilation Codemagic
         id: start

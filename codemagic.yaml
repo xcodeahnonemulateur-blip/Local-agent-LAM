@@ -460,6 +460,8 @@ workflows:
           python3 .github/scripts/test_lam_camera_availability.py
           python3 .github/scripts/test_lam_native_studio_simulator.py
           test ! -d SarahIA/SarahIA/StudioPhone
+          python3 .github/scripts/test_sarah_chat_web_activity.py
+          xcrun swiftc -frontend -parse SarahIA/SarahIA/Models/Message.swift SarahIA/SarahIA/Services/WebSearchService.swift SarahIA/SarahIA/ViewModels/ChatViewModel.swift SarahIA/SarahIA/Views/{MessageList,ChatBubbleView,ChatScreenView,LAMLegacyHomeView}.swift
           xcrun swiftc -frontend -parse SarahIA/SarahIA/Views/LAMNativePhoneSimulator.swift SarahIA/SarahIA/Views/MessageBar.swift
           xcrun swiftc -frontend -parse SarahIA/SarahIA/Views/BureauOvaleView.swift
           python3 .github/scripts/test_bureau_point_translation.py

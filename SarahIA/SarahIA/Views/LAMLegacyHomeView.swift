@@ -873,6 +873,7 @@ private struct LegacyChatTurn: Identifiable, Codable {
     let question: String
     var answer: String?
     var agentName: String? = nil
+    var webActivity: SarahWebActivity? = nil
 }
 
 private struct LegacyConversation: Identifiable, Codable {
@@ -908,11 +909,12 @@ private final class LegacyConversationHistory: ObservableObject {
         persist()
     }
 
-    func answer(_ text: String, to turnID: UUID, in conversationID: UUID, agentName: String? = nil) {
+    func answer(_ text: String, to turnID: UUID, in conversationID: UUID, agentName: String? = nil, webActivity: SarahWebActivity? = nil) {
         guard let index = conversations.firstIndex(where: { $0.id == conversationID }),
               let turnIndex = conversations[index].turns.firstIndex(where: { $0.id == turnID }) else { return }
         conversations[index].turns[turnIndex].agentName = agentName
         conversations[index].turns[turnIndex].answer = text
+        conversations[index].turns[turnIndex].webActivity = webActivity
         persist()
     }
 
@@ -1047,7 +1049,11 @@ private struct LegacyBundledChatView: View {
                                         .padding(11)
                                         .background(LegacyAppearance.powderRose, in: RoundedRectangle(cornerRadius: 16))
                                 }
-                                if let answer = turn.answer {
+                                if let webActivity = turn.webActivity {
+                                    SarahWebActivityCard(activity: webActivity)
+                                } else if turn.id == activeTurn, let query = SarahWebActivity.explicitQuery(turn.question), !query.isEmpty {
+                                    SarahWebActivityCard(activity: .pending(query))
+                                } else if let answer = turn.answer {
                                     VStack(alignment: .leading, spacing: 4) {
                                         if let agentName = turn.agentName {
                                             Text(agentName).font(.caption.weight(.semibold))
@@ -1230,6 +1236,24 @@ private struct LegacyBundledChatView: View {
         guard clean.utf8.count <= 320 else {
             status = "Écris une question plus courte."
             if spokenSession != nil { voiceNotice = "La phrase est trop longue. Essaie une question plus courte." }
+            return
+        }
+        if let query = SarahWebActivity.explicitQuery(clean) {
+            let turn = LegacyChatTurn(question: clean, answer: nil)
+            history.append(turn, to: conversationID)
+            input = ""
+            guard !query.isEmpty else {
+                history.answer("Qu’est-ce que tu veux chercher sur Internet ?", to: turn.id, in: conversationID, agentName: "Sarah")
+                return
+            }
+            activeTurn = turn.id
+            status = ""
+            Task { @MainActor in
+                let result = await WebSearchService.shared.activity(for: query)
+                guard activeTurn == turn.id else { return }
+                history.answer("", to: turn.id, in: conversationID, agentName: "Sarah", webActivity: result)
+                activeTurn = nil
+            }
             return
         }
         if let request = BureauAgentCallCommand.pointTranslation(clean), let word = request.word {

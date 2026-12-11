@@ -36,6 +36,45 @@ public struct SarahPlaceCardPayload: Codable, Equatable {
     }
 }
 
+/// Snapshot local d'une vraie recherche, sans cookies ni capture d'une session privée.
+public struct SarahWebActivity: Codable, Equatable {
+    public enum Phase: String, Codable {
+        case searching, results, noResults, offline, failed
+
+        var heading: String {
+            switch self {
+            case .searching: return "Recherche sur Internet…"
+            case .results: return "Résultats de la recherche"
+            case .noResults: return "Aucun résultat direct"
+            case .offline: return "Pas de connexion Internet"
+            case .failed: return "Le moteur de recherche n’a pas répondu"
+            }
+        }
+    }
+
+    public let query: String
+    public let phase: Phase
+    public let results: [WebSearchResult]
+    public let searchPage: URL?
+
+    static func pending(_ query: String) -> Self {
+        Self(query: query, phase: .searching, results: [], searchPage: nil)
+    }
+
+    /// Ne lance pas le Web pour une question ordinaire ou une demande de création de site.
+    static func explicitQuery(_ input: String) -> String? {
+        let pattern = #"(?i)^\s*(?:sarah[,:]?\s+)?(?:(?:recherche|cherche|trouve)(?:[- ]moi)?\s+(?:sur\s+)?(?:internet|(?:le\s+)?web)|search\s+(?:the\s+)?(?:web|internet)|look\s+up\s+online)(?=\s|[:?!.,]|$)[\s:,.?!-]*"#
+        guard let command = input.range(of: pattern, options: .regularExpression) else { return nil }
+        return String(input[command.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines).prefix(512))
+    }
+
+    static func publicLink(_ value: String) -> URL? {
+        guard let pieces = URLComponents(string: value), pieces.scheme?.lowercased() == "https",
+              let host = pieces.host, !host.isEmpty, pieces.user == nil, pieces.password == nil else { return nil }
+        return pieces.url
+    }
+}
+
 /// Représente un message dans la conversation entre l'utilisateur et Sarah AI.
 public struct Message: Identifiable, Equatable, Codable {
     public let id: UUID
@@ -46,6 +85,7 @@ public struct Message: Identifiable, Equatable, Codable {
     public var imageData: Data?
     public var alertEvent: AlertEvent?
     public var placeCard: SarahPlaceCardPayload?
+    public var webActivity: SarahWebActivity?
     public var generatedImageURL: String?
     public var generatedMusicStyle: String?
     public var isGeneratingImage: Bool?
@@ -64,6 +104,7 @@ public struct Message: Identifiable, Equatable, Codable {
         imageData: Data? = nil,
         alertEvent: AlertEvent? = nil,
         placeCard: SarahPlaceCardPayload? = nil,
+        webActivity: SarahWebActivity? = nil,
         generatedImageURL: String? = nil,
         generatedMusicStyle: String? = nil,
         isGeneratingImage: Bool? = nil,
@@ -78,6 +119,7 @@ public struct Message: Identifiable, Equatable, Codable {
         self.imageData = imageData
         self.alertEvent = alertEvent
         self.placeCard = placeCard
+        self.webActivity = webActivity
         self.generatedImageURL = generatedImageURL
         self.generatedMusicStyle = generatedMusicStyle
         self.isGeneratingImage = isGeneratingImage

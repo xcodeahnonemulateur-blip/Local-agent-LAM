@@ -1,9 +1,10 @@
 import Foundation
 import UIKit
 import WebKit
+import SwiftUI
 
 /// Résultat de recherche Web affichable dans les réponses de Sarah.
-public struct WebSearchResult: Codable {
+public struct WebSearchResult: Codable, Equatable {
     public var id: String { url }
     public let title: String
     public let snippet: String
@@ -138,6 +139,26 @@ public final class WebSearchService {
         }
     }
 
+    /// One search request to the existing public search provider. Result links
+    /// are not preloaded and the native browser opens only after a tap.
+    @available(iOS 15.0, *)
+    func activity(for query: String) async -> SarahWebActivity {
+        guard NetworkMonitor.shared.isOnline else {
+            return SarahWebActivity(query: query, phase: .offline, results: [], searchPage: nil)
+        }
+        let searchPage = duckDuckGoSearchURL(for: query)
+        return await withCheckedContinuation { continuation in
+            fetchDuckDuckGo(query: query, onFailure: {
+                continuation.resume(returning: SarahWebActivity(query: query, phase: .failed, results: [], searchPage: searchPage))
+            }) { _, raw in
+                var seen = Set<String>()
+                let results = raw.filter { SarahWebActivity.publicLink($0.url) != nil && seen.insert($0.url).inserted }
+                continuation.resume(returning: SarahWebActivity(query: query, phase: results.isEmpty ? .noResults : .results,
+                                                                 results: results, searchPage: searchPage))
+            }
+        }
+    }
+
     // MARK: - Navigateur Sarah
 
     public func openBrowser(query: String) {
@@ -205,10 +226,17 @@ public final class WebSearchService {
 
     // MARK: - Recherche réseau
 
-    private func fetchDuckDuckGo(query: String, completion: @escaping (String, [WebSearchResult]) -> Void) {
-        guard let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-              let url = URL(string: "https://api.duckduckgo.com/?q=\(encoded)&format=json&no_html=1&no_redirect=1&skip_disambig=1") else {
-            completion("", [])
+    private func fetchDuckDuckGo(query: String, onFailure: (() -> Void)? = nil,
+                                completion: @escaping (String, [WebSearchResult]) -> Void) {
+        let fail = { if let onFailure { onFailure() } else { completion("", []) } }
+        var target = URLComponents()
+        target.scheme = "https"
+        target.host = "api.duckduckgo.com"
+        target.path = "/"
+        target.queryItems = [("q", query), ("format", "json"), ("no_html", "1"), ("no_redirect", "1"), ("skip_disambig", "1")]
+            .map { URLQueryItem(name: $0.0, value: $0.1) }
+        guard let url = target.url else {
+            fail()
             return
         }
 
@@ -218,7 +246,7 @@ public final class WebSearchService {
                   (200..<300).contains(http.statusCode),
                   let data = data,
                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                DispatchQueue.main.async { completion("", []) }
+                DispatchQueue.main.async { fail() }
                 return
             }
 
@@ -688,5 +716,64 @@ public final class SarahWebBrowserViewController: UIViewController, WKNavigation
                 self.statusLabel.text = text.isEmpty ? "Page non lisible" : "Page transmise à Sarah"
             }
         }
+    }
+}
+
+
+/// Presentation only. No WebKit instance, hidden navigation, or fake screenshot.
+@available(iOS 15.0, *)
+struct SarahWebActivityCard: View {
+    let activity: SarahWebActivity
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 9) {
+                Image(systemName: "network").font(.title3).foregroundStyle(.cyan)
+                    .frame(width: 31, height: 31)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(LocalizedStringKey(activity.phase.heading)).font(.subheadline.weight(.semibold))
+                    Text("Navigateur utilisé par Sarah").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 3)
+                if activity.phase == .searching { ProgressView().accessibilityLabel("Recherche en cours") }
+            }
+            VStack(alignment: .leading, spacing: 9) {
+                Label {
+                    Text(verbatim: activity.query).lineLimit(2)
+                } icon: { Image(systemName: "magnifyingglass") }
+                    .font(.caption.weight(.medium))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if !activity.results.isEmpty {
+                    Divider()
+                    ForEach(Array(activity.results.prefix(4)), id: \.url) { result in
+                        if let url = SarahWebActivity.publicLink(result.url) {
+                            Button { WebSearchService.shared.openBrowser(url: url) } label: {
+                                HStack(alignment: .top, spacing: 8) {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(verbatim: result.title).font(.footnote.weight(.semibold)).lineLimit(2)
+                                        if let host = url.host { Text(verbatim: host).font(.caption2).foregroundStyle(.secondary) }
+                                        Text(verbatim: result.snippet).font(.caption2).lineLimit(2).foregroundStyle(.secondary)
+                                    }
+                                    Spacer(minLength: 4)
+                                    Image(systemName: "arrow.up.right").font(.caption)
+                                }.frame(maxWidth: .infinity, alignment: .leading)
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            .padding(10)
+            .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
+            if let url = activity.searchPage {
+                Button { WebSearchService.shared.openBrowser(url: url) } label: {
+                    Label("Ouvrir la recherche", systemImage: "safari").font(.caption.weight(.semibold))
+                }.buttonStyle(.plain).foregroundStyle(.cyan)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: 330, alignment: .leading)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.primary.opacity(0.1)))
+        .accessibilityIdentifier("sarah.chat.web-activity")
     }
 }

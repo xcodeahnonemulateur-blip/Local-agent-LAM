@@ -264,6 +264,7 @@ public final class ChatViewModel: ObservableObject {
     @Published public var currentConversationId: UUID? = nil {
         didSet {
             if oldValue != currentConversationId {
+                pendingWebActivity = nil
                 bureauWebsiteRequest = nil
                 websiteBuildRequest = nil
                 isShowingWebsiteBuilder = false
@@ -272,6 +273,7 @@ public final class ChatViewModel: ObservableObject {
         }
     }
     @Published public var messages: [Message] = []
+    @Published private(set) var pendingWebActivity: SarahWebActivity?
     @Published public var inputText: String = ""
     @Published public var isTyping: Bool = false
     @Published public var voiceStatus: VoiceInteractionStatus = .idle
@@ -1123,6 +1125,7 @@ public final class ChatViewModel: ObservableObject {
 
     public func cancelCurrentGeneration() {
         textRequestID = nil
+        pendingWebActivity = nil
         bureauAgentCall = nil
         haptics.buttonTap()
         isTyping = false
@@ -1275,6 +1278,12 @@ public final class ChatViewModel: ObservableObject {
         let userMessage = Message(content: text, isFromUser: true)
         appendMessage(userMessage)
         inputText = ""
+
+        pendingWebActivity = nil
+        if #available(iOS 15.0, *), let query = SarahWebActivity.explicitQuery(text) {
+            showWebActivity(query)
+            return
+        }
 
         // Commandes vocales et textuelles de traduction continue : priorité sur le LLM.
         // "Je comprends rien" active le mode hébreu → français demandé par l'utilisateur.
@@ -1748,6 +1757,34 @@ public final class ChatViewModel: ObservableObject {
         - Le rendu doit fonctionner hors ligne dans WKWebView.
         - Avant livraison, relis le contenu, vérifie toutes les interactions et corrige les incohérences.
         """
+    }
+
+    @available(iOS 15.0, *)
+    private func showWebActivity(_ query: String) {
+        guard !query.isEmpty else {
+            textRequestID = nil
+            isTyping = false
+            voiceStatus = .idle
+            appendMessage(Message(content: "Qu’est-ce que tu veux chercher sur Internet ?", isFromUser: false,
+                                  agentID: AgentType.sarah.rawValue))
+            return
+        }
+        let request = UUID()
+        let conversation = currentConversationId
+        textRequestID = request
+        pendingWebActivity = .pending(query)
+        isTyping = true
+        voiceStatus = .processing
+        Task { @MainActor [weak self] in
+            let result = await WebSearchService.shared.activity(for: query)
+            guard let self, self.textRequestID == request, self.currentConversationId == conversation else { return }
+            self.pendingWebActivity = nil
+            self.textRequestID = nil
+            self.isTyping = false
+            self.voiceStatus = .idle
+            self.appendMessage(Message(content: "", isFromUser: false, webActivity: result,
+                                       agentID: AgentType.sarah.rawValue))
+        }
     }
 
     private func appendMessage(_ msg: Message) {
