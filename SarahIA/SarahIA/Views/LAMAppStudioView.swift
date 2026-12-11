@@ -733,8 +733,8 @@ struct LAMAppStudioView: View {
         .foregroundStyle(StudioTheme.ink)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if selectedProject != nil {
-                ToolbarItem(placement: .navigationBarLeading) {
+            ToolbarItem(placement: .navigationBarLeading) {
+                if selectedProject != nil {
                     Button { selectedProject = nil; agentScreenID = nil } label: {
                         Label("Mes projets", systemImage: "chevron.left")
                     }.font(.subheadline)
@@ -768,14 +768,7 @@ struct LAMAppStudioView: View {
                 let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
                 guard size <= 8_000_000, workspace.projects.count < 30 else { throw CocoaError(.fileReadTooLarge) }
                 var item = try JSONDecoder().decode(StudioProject.self, from: Data(contentsOf: url))
-                guard item.schema == "lam-studio-1", !item.screens.isEmpty, item.screens.count <= 40,
-                      Set(item.screens.map(\.id)).count == item.screens.count,
-                      item.screens.allSatisfy({ (200...1920).contains($0.w) && (260...2400).contains($0.h) &&
-                        $0.elements.count <= 160 && Set($0.elements.map(\.id)).count == $0.elements.count &&
-                        $0.elements.allSatisfy({ [ $0.x, $0.y, $0.w, $0.h, $0.font ].allSatisfy { $0.isFinite && (0...2400).contains($0) } &&
-                            $0.w >= 8 && $0.h >= 8 && $0.font >= 8 && ($0.imageJPEG.map(StudioImage.validJPEG) ?? true) }) }) else {
-                    throw CocoaError(.fileReadCorruptFile)
-                }
+                guard Self.isValidImport(item) else { throw CocoaError(.fileReadCorruptFile) }
                 item.id = UUID().uuidString
                 workspace.projects.append(item)
                 open(item, route: .editor)
@@ -784,6 +777,28 @@ struct LAMAppStudioView: View {
         .alert("Studio Maquettes", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
             Button("OK") { errorText = nil }
         } message: { Text(errorText ?? "") }
+    }
+
+    private static func isValidImport(_ project: StudioProject) -> Bool {
+        guard project.schema == "lam-studio-1", !project.screens.isEmpty,
+              project.screens.count <= 40,
+              Set(project.screens.map(\.id)).count == project.screens.count else { return false }
+        return project.screens.allSatisfy(isValidImportedScreen)
+    }
+
+    private static func isValidImportedScreen(_ screen: StudioScreen) -> Bool {
+        guard (200.0...1920.0).contains(screen.w), (260.0...2400.0).contains(screen.h),
+              screen.elements.count <= 160,
+              Set(screen.elements.map(\.id)).count == screen.elements.count else { return false }
+        return screen.elements.allSatisfy(isValidImportedLayer)
+    }
+
+    private static func isValidImportedLayer(_ layer: StudioLayer) -> Bool {
+        let geometry: [Double] = [layer.x, layer.y, layer.w, layer.h, layer.font]
+        guard geometry.allSatisfy({ $0.isFinite && (0.0...2400.0).contains($0) }),
+              layer.w >= 8, layer.h >= 8, layer.font >= 8 else { return false }
+        guard let jpeg = layer.imageJPEG else { return true }
+        return StudioImage.validJPEG(jpeg)
     }
 
     private func openProjectSimulator(_ projectID: String) {

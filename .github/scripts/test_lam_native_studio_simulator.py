@@ -65,8 +65,12 @@ class StudioSimulator(unittest.TestCase):
         for path in (mode_switch, apply_code):
             self.assertNotIn("showInlinePrototype", path)
             self.assertNotIn("phoneShowsPrototype", path)
-        self.assertIn('Button(action: homeAction) { Capsule()', SIM)
-        self.assertIn('if $0.translation.height < 0 { open(.recent) }', SIM)
+        self.assertIn('coordinateSpace: .global', SIM)
+        self.assertIn('LAMSimHomeGesture.release(', SIM)
+        self.assertIn('if overlayOpen { return upwardDistance > 30 ? .home : .stay }', SIM)
+        self.assertIn('if appOpen { return upwardDistance >= 35 ? .home : .stay }', SIM)
+        self.assertIn('return upwardDistance > 60 ? .recent : .stay', SIM)
+        self.assertNotIn('Button(action: homeAction) { Capsule()', SIM)
         self.assertIn('private func homeAction() { open(.home) }', SIM)
 
     def test_home_clock_and_dock_match_reference(self):
@@ -104,6 +108,11 @@ class StudioSimulator(unittest.TestCase):
         code = STUDIO.split("private enum StudioProjectCode", 1)[1].split("private enum StudioTheme", 1)[0]
         suite = r'''
 func runChecks() throws {
+precondition(LAMSimHomeGesture.release(upwardDistance: 34.9, appOpen: true, overlayOpen: false) == .stay)
+precondition(LAMSimHomeGesture.release(upwardDistance: 35, appOpen: true, overlayOpen: false) == .home)
+precondition(LAMSimHomeGesture.release(upwardDistance: 60, appOpen: false, overlayOpen: false) == .stay)
+precondition(LAMSimHomeGesture.release(upwardDistance: 61, appOpen: false, overlayOpen: false) == .recent)
+precondition(LAMSimHomeGesture.release(upwardDistance: 31, appOpen: false, overlayOpen: true) == .home)
 precondition(LAMSimApp.stock.count == 14)
 precondition(LAMSimApp.dock == [.phone, .imessage, .contacts, .safari])
 precondition(LAMSimApp.stock.filter { !LAMSimApp.dock.contains($0) }.first == .music)

@@ -33,6 +33,16 @@ enum LAMSimApp: String, CaseIterable, Identifiable, Codable {
     }
 }
 
+/// Port of the original site's bottom-bar release thresholds.
+enum LAMSimHomeGesture: Equatable {
+    case stay, home, recent
+    static func release(upwardDistance: Double, appOpen: Bool, overlayOpen: Bool) -> Self {
+        if overlayOpen { return upwardDistance > 30 ? .home : .stay }
+        if appOpen { return upwardDistance >= 35 ? .home : .stay }
+        return upwardDistance > 60 ? .recent : .stay
+    }
+}
+
 struct LAMSimSnapshot: Codable, Equatable {
     var scene = 0
     var zoom = 1.0
@@ -239,6 +249,8 @@ struct LAMNativePhoneSimulator: View {
     @State private var app: LAMSimApp?
     @State private var standalonePrototypeOpen = false
     @State private var recent: [LAMSimApp] = []
+    @GestureState private var homeDrag: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var editIcons = false
     @State private var loaded = false
     @State private var demoReset = false
@@ -315,7 +327,7 @@ struct LAMNativePhoneSimulator: View {
             let ratio: CGFloat = 390 / 844
             let fitted = max(1, min(info.size.width - 22, (info.size.height - 15) * ratio))
             let width = fitted * min(max(viewportZoom, 0.65), 1)
-            device.frame(width: 390, height: 844)
+            device(scale: width / 390).frame(width: 390, height: 844)
                 .scaleEffect(width / 390)
                 .frame(width: width, height: width / ratio)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -323,20 +335,26 @@ struct LAMNativePhoneSimulator: View {
         }
     }
 
-    private var device: some View {
+    private func device(scale: CGFloat) -> some View {
         VStack(spacing: 0) {
             statusBar
-            if prototypeOpen, let prototype {
-                prototype.content
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .accessibilityIdentifier("lam.sim.prototype.content")
-            } else if let app {
-                LAMSimAppHost(app: app, data: $data, open: openApp).id(app)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if isAppVisible {
+                ZStack {
+                    home.allowsHitTesting(false).accessibilityHidden(true)
+                    activeContent
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color(uiColor: .systemBackground))
+                        .clipShape(RoundedRectangle(cornerRadius: homeDrag > 0 && !reduceMotion ? 38 : 0))
+                        .scaleEffect(reduceMotion ? 1 : max(0.75, 1 - homeDrag * 0.0008), anchor: .bottom)
+                        .offset(y: reduceMotion ? 0 : -homeDrag)
+                }.clipped()
             } else {
-                systemPane.frame(maxWidth: .infinity, maxHeight: .infinity)
+                systemPane
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .offset(y: pane == .home && !reduceMotion ? -homeDrag * 0.4 : 0)
+                    .clipped()
             }
-            bottom
+            bottom(scale: scale)
         }
         .foregroundStyle(textColor)
         .background(wallpaper)
@@ -350,6 +368,15 @@ struct LAMNativePhoneSimulator: View {
         .frame(width: 390, height: 844)
         .shadow(color: .black.opacity(0.24), radius: 16, y: 7)
         .environment(\.colorScheme, data.settings.dark ? .dark : .light)
+    }
+
+    @ViewBuilder private var activeContent: some View {
+        if prototypeOpen, let prototype {
+            prototype.content
+                .accessibilityIdentifier("lam.sim.prototype.content")
+        } else if let app {
+            LAMSimAppHost(app: app, data: $data, open: openApp).id(app)
+        }
     }
 
     private var isAppVisible: Bool { app != nil || prototypeOpen }
@@ -432,6 +459,11 @@ struct LAMNativePhoneSimulator: View {
             homeDock.padding(.horizontal, 8).padding(.bottom, 8)
         }
         .background(homeGrid)
+        .contextMenu {
+            Button { editIcons.toggle() } label: {
+                Label(editIcons ? "Terminer le rangement" : "Ranger les apps", systemImage: "square.grid.2x2")
+            }
+        }
     }
 
     private var homeClock: some View {
@@ -528,23 +560,35 @@ struct LAMNativePhoneSimulator: View {
                         in: RoundedRectangle(cornerRadius: edge * 0.22))
     }
 
-    private var bottom: some View {
-        HStack {
-            Button { homeAction() } label: { Image(systemName: "house").frame(width: 34, height: 36) }
-                .accessibilityLabel("Accueil du simulateur").accessibilityIdentifier("lam.sim.home")
-            Spacer()
-            Button(action: homeAction) { Capsule().fill(textColor).frame(width: 120, height: 4).frame(height: 30) }
-                .accessibilityLabel("Retour à l’accueil")
-                .gesture(DragGesture(minimumDistance: 12).onEnded {
-                    if $0.translation.height < 0 { open(.recent) }
+    private func bottom(scale: CGFloat) -> some View {
+        Capsule().fill(textColor)
+            .frame(width: 135, height: 5)
+            .frame(width: 149, height: 30, alignment: .bottom)
+            .padding(.bottom, 8)
+            .contentShape(Rectangle())
+            // The website measures physical viewport points, not the zoomed drawing.
+            .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .global)
+                .updating($homeDrag) { value, distance, _ in
+                    distance = max(0, -value.translation.height) / max(scale, 0.01)
+                }
+                .onEnded { value in
+                    let action = LAMSimHomeGesture.release(
+                        upwardDistance: Double(-value.translation.height),
+                        appOpen: isAppVisible, overlayOpen: pane != .home
+                    )
+                    switch action {
+                    case .stay: break
+                    case .home: homeAction()
+                    case .recent: open(.recent)
+                    }
                 })
-            Spacer()
-            Button {
-                if pane == .home && !isAppVisible { editIcons.toggle() } else { homeAction() }
-            } label: {
-                Image(systemName: editIcons ? "checkmark" : "square.grid.2x2").frame(width: 34, height: 36)
-            }.accessibilityLabel(editIcons ? "Terminer le rangement" : "Gérer les applications")
-        }.padding(.horizontal, 13).font(.system(size: 14, weight: .semibold)).buttonStyle(.plain)
+            .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Accueil du simulateur")
+            .accessibilityHint("Glisser vers le haut")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { homeAction() }
+            .accessibilityIdentifier("lam.sim.home")
             .background(isAppVisible ? Color(uiColor: .systemBackground) : Color.clear)
     }
 

@@ -35,13 +35,19 @@ appId: com.localagentllm.apple
     id: lam.sim.prototype.content
 - tapOn:
     id: lam.app-studio.add-button
-- tapOn:
-    id: lam.sim.home
+- swipe:
+    from:
+      id: lam.sim.home
+    direction: UP
+    duration: 300
 - tapOn:
     id: lam.sim.app.settings
 - assertVisible: "^Réglages$"
-- tapOn:
-    id: lam.sim.home
+- swipe:
+    from:
+      id: lam.sim.home
+    direction: UP
+    duration: 300
 - tapOn:
     id: lam.sim.prototype.icon
 - assertVisible:
