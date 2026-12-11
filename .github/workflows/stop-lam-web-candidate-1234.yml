@@ -1,0 +1,24 @@
+name: Stop superseded LAM web candidate 1234
+on:
+  push:
+    branches: [ops/stop-lam-web-candidate-1234]
+    paths: [.github/workflows/stop-lam-web-candidate-1234.yml]
+permissions: {}
+jobs:
+  stop:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Stop only the superseded web build
+        env:
+          CM_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$CM_TOKEN"
+          result=$(curl -sS --max-time 25 -o /dev/null -w '%{http_code}' -X POST 'https://api.codemagic.io/api/v3/builds/6b1c0ed22b210647f09ff03f/cancel' -H "x-auth-token: $CM_TOKEN")
+          case "$result" in
+            204) echo 'Candidate web 1234 annulée.' ;;
+            409) echo 'Candidate web 1234 déjà terminée.' ;;
+            *) echo "::error::Arrêt non confirmé (HTTP $result)."; exit 1 ;;
+          esac
