@@ -228,21 +228,73 @@ struct LAMSimPrototype {
 @available(iOS 15.0, *)
 struct LAMNativePhoneSimulator: View {
     var prototype: LAMSimPrototype? = nil
+    var embedded = false
+    var viewportZoom: CGFloat = 1
+    var prototypeVisibility: Binding<Bool>? = nil
     private enum Pane: String { case home, control, activity, recent, lock }
     @Environment(\.dismiss) private var dismiss
     @AppStorage("lam.studio.phone-simulator.v1") private var saved = Data()
     @State private var data = LAMSimData()
     @State private var pane = Pane.home
     @State private var app: LAMSimApp?
-    @State private var prototypeOpen = false
+    @State private var standalonePrototypeOpen = false
     @State private var recent: [LAMSimApp] = []
     @State private var editIcons = false
     @State private var loaded = false
     @State private var demoReset = false
 
+    private var prototypeOpen: Bool {
+        get { prototypeVisibility?.wrappedValue ?? standalonePrototypeOpen }
+        nonmutating set {
+            if let prototypeVisibility { prototypeVisibility.wrappedValue = newValue }
+            else { standalonePrototypeOpen = newValue }
+        }
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
+        Group {
+            if embedded {
+                fittedDevice
+            } else {
+                VStack(spacing: 0) {
+                    simulatorToolbar
+                    fittedDevice
+                }
+                .background(LAMInterfaceColors.background.ignoresSafeArea())
+            }
+        }
+        .foregroundStyle(LAMInterfaceColors.ink)
+        .onAppear {
+            guard !loaded else { return }
+            if let restored = try? JSONDecoder().decode(LAMSimData.self, from: saved) { data = restored }
+            else { data.game.reset() }
+            loaded = true
+        }
+        .onChange(of: data) { newValue in
+            guard (try? JSONDecoder().decode(LAMSimData.self, from: saved)) != newValue else { return }
+            if let encoded = try? JSONEncoder().encode(newValue) { saved = encoded }
+        }
+        .onChange(of: saved) { value in
+            if let restored = try? JSONDecoder().decode(LAMSimData.self, from: value), restored != data {
+                data = restored
+            }
+        }
+        .onChange(of: prototypeOpen) { opened in
+            guard opened else { return }
+            app = nil
+            pane = .home
+            editIcons = false
+        }
+        .alert("Réinitialiser le simulateur ?", isPresented: $demoReset) {
+            Button("Réinitialiser", role: .destructive) {
+                data = LAMSimData(); data.game.reset(); recent = []; homeAction()
+            }
+            Button("Annuler", role: .cancel) {}
+        } message: { Text("Seules les données de démonstration seront effacées.") }
+    }
+
+    private var simulatorToolbar: some View {
+        HStack(spacing: 12) {
                 Button { dismiss() } label: { Label("Studio", systemImage: "chevron.left").font(.subheadline.bold()) }
                 Spacer()
                 VStack(spacing: 4) {
@@ -255,35 +307,20 @@ struct LAMNativePhoneSimulator: View {
                     Button { demoReset = true } label: { Label("Réinitialiser la démo", systemImage: "arrow.counterclockwise") }
                 } label: { Image(systemName: "ellipsis.circle").font(.title3) }
                     .accessibilityLabel("Options du simulateur")
-            }.padding(.horizontal, 16).padding(.vertical, 7)
-            GeometryReader { info in
-                let ratio: CGFloat = 390 / 844
-                let width = max(1, min(info.size.width - 22, (info.size.height - 15) * ratio))
-                let scale = width / 390
-                device.frame(width: 390, height: 844)
-                    .scaleEffect(scale)
-                    .frame(width: width, height: width / ratio)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .accessibilityIdentifier("lam.sim.phone")
-            }
+        }.padding(.horizontal, 16).padding(.vertical, 7)
+    }
+
+    private var fittedDevice: some View {
+        GeometryReader { info in
+            let ratio: CGFloat = 390 / 844
+            let fitted = max(1, min(info.size.width - 22, (info.size.height - 15) * ratio))
+            let width = fitted * min(max(viewportZoom, 0.65), 1)
+            device.frame(width: 390, height: 844)
+                .scaleEffect(width / 390)
+                .frame(width: width, height: width / ratio)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityIdentifier("lam.sim.phone")
         }
-        .background(LAMInterfaceColors.background.ignoresSafeArea())
-        .foregroundStyle(LAMInterfaceColors.ink)
-        .onAppear {
-            guard !loaded else { return }
-            if let restored = try? JSONDecoder().decode(LAMSimData.self, from: saved) { data = restored }
-            else { data.game.reset() }
-            loaded = true
-        }
-        .onChange(of: data) { newValue in
-            if let encoded = try? JSONEncoder().encode(newValue) { saved = encoded }
-        }
-        .alert("Réinitialiser le simulateur ?", isPresented: $demoReset) {
-            Button("Réinitialiser", role: .destructive) {
-                data = LAMSimData(); data.game.reset(); recent = []; homeAction()
-            }
-            Button("Annuler", role: .cancel) {}
-        } message: { Text("Seules les données de démonstration seront effacées.") }
     }
 
     private var device: some View {

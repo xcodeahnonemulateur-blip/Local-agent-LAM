@@ -29,10 +29,28 @@ appId: com.localagentllm.apple
     id: lam.app-studio.create-empty
 - tapOn:
     id: lam.app-studio.create-empty
+- assertVisible:
+    id: lam.app-studio.phone-canvas
+- assertVisible:
+    id: lam.sim.prototype.content
 - tapOn:
     id: lam.app-studio.add-button
+- tapOn:
+    id: lam.sim.home
+- tapOn:
+    id: lam.sim.app.settings
+- assertVisible: "^Réglages$"
+- tapOn:
+    id: lam.sim.home
+- tapOn:
+    id: lam.sim.prototype.icon
 - assertVisible:
-    id: lam.app-studio.preview
+    id: lam.sim.prototype.content
+- tapOn:
+    id: lam.app-studio.inline-mode
+- assertVisible: "^Modifier$"
+- tapOn:
+    id: lam.app-studio.inline-mode
 - takeScreenshot: ios15-sim-artifacts/04-studio-editor
 - tapOn:
     id: lam.app-studio.open-agent

@@ -44,6 +44,18 @@ class StudioSimulator(unittest.TestCase):
                        "if prototypeOpen, let prototype", "prototypeOpen = false; pane = next"):
             self.assertIn(phrase, SIM)
 
+    def test_editor_uses_the_same_interactive_phone_without_opening_a_sheet(self):
+        for phrase in ('@State private var phoneShowsPrototype = true', 'private var phoneWorkspace',
+                       'embedded: true', 'prototypeVisibility: $phoneShowsPrototype',
+                       'private var phoneProject', 'onSelect: { layerID = $0 }, onDrag: move',
+                       'StudioSimulatorProjectPreview(project: project, screenID: $previewScreenID)',
+                       'showInlinePrototype(testing: true)', '.disabled(!canEditPrototype)'):
+            self.assertIn(phrase, STUDIO)
+        self.assertNotIn('.fullScreenCover(isPresented: $previewOpen)', STUDIO)
+        for phrase in ('if embedded {', 'private var fittedDevice',
+                       'prototypeVisibility.wrappedValue = newValue'):
+            self.assertIn(phrase, SIM)
+
     def test_home_clock_and_dock_match_reference(self):
         for phrase in ('static let dock: [Self] = [.phone, .imessage, .contacts, .safari]',
                        'accessibilityIdentifier("lam.sim.home.clock")',

@@ -1010,8 +1010,9 @@ private struct StudioNativeEditor: View {
     var onSimulator: () -> Void
     @State private var screenID: String?
     @State private var layerID: String?
-    @State private var previewOpen = false
-    @State private var previewScreenID = ""
+    @State private var testingPrototype = false
+    @State private var phoneShowsPrototype = true
+    @State private var previewScreenID: String?
     @State private var exportOpen = false
     @State private var exportDocument: StudioJSONDocument?
     @State private var imageOpen = false
@@ -1052,6 +1053,7 @@ private struct StudioNativeEditor: View {
     private func modeButton(_ label: LocalizedStringKey, symbol: String, code: Bool) -> some View {
         Button {
             if code && !codeMode && codeBase == nil { refreshCode() }
+            if !code, codeMode { showInlinePrototype(testing: false) }
             codeMode = code
         } label: {
             Label(label, systemImage: symbol)
@@ -1148,6 +1150,7 @@ private struct StudioNativeEditor: View {
         do {
             project = try StudioProjectCode.apply(codeDraft, to: project)
             refreshCode()
+            showInlinePrototype(testing: false)
             codeMode = false
         } catch { codeNotice = error.localizedDescription }
     }
@@ -1155,11 +1158,20 @@ private struct StudioNativeEditor: View {
     private var visualPane: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(screen.name).lineLimit(1).font(.caption.bold())
+                Text(phoneShowsPrototype ? phoneScreen.name : "iPhone").lineLimit(1).font(.caption.bold())
                 Spacer()
-                Text("\(Int(screen.w)) × \(Int(screen.h))").font(.caption.monospacedDigit())
+                if phoneShowsPrototype {
+                    Text("\(Int(phoneScreen.w)) × \(Int(phoneScreen.h))").font(.caption.monospacedDigit())
+                }
+                Button {
+                    showInlinePrototype(testing: phoneShowsPrototype && !testingPrototype)
+                } label: {
+                    Text(!phoneShowsPrototype ? "Maquette" : testingPrototype ? "Modifier" : "Tester")
+                        .font(.caption.bold())
+                }.buttonStyle(.bordered).tint(StudioTheme.rose)
+                 .accessibilityIdentifier("lam.app-studio.inline-mode")
                 Menu {
-                    Button { previewScreenID = screen.id; previewOpen = true } label: {
+                    Button { showInlinePrototype(testing: true) } label: {
                         Label("Tester la maquette", systemImage: "play.fill")
                     }
                     .accessibilityIdentifier("lam.app-studio.preview")
@@ -1172,61 +1184,25 @@ private struct StudioNativeEditor: View {
                 }.buttonStyle(.bordered).tint(StudioTheme.rose)
             }.padding(.horizontal, 12).padding(.vertical, 6)
              .background(StudioTheme.paper)
-            GeometryReader { geo in
-                let ratio = CGFloat(screen.w / screen.h)
-                let cap = max(1, min(geo.size.width - 38, max(1, geo.size.height - 32) * ratio))
-                let fittedWidth = cap * zoom
-                ZStack {
-                    Canvas { ctx, size in
-                        for x in stride(from: 6.0, to: size.width, by: 13) {
-                            for y in stride(from: 6.0, to: size.height, by: 13) {
-                                ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: 1.4, height: 1.4)),
-                                         with: .color(StudioTheme.rose.opacity(0.20)))
-                            }
-                        }
-                    }.background(StudioTheme.grid)
-                    StudioCanvas(board: screen, selectedID: layerID, onSelect: { layerID = $0 }, onDrag: move)
-                        .id(screen.id)
-                        .frame(width: fittedWidth, height: fittedWidth / ratio)
-                        .background(StudioTheme.paper)
-                        .overlay(alignment: .top) {
-                            Capsule().fill(StudioTheme.ink).frame(width: fittedWidth * 0.24, height: max(3, fittedWidth * 0.05))
-                                .padding(.top, 4).allowsHitTesting(false)
-                        }
-                        .overlay(alignment: .bottom) {
-                            Capsule().fill(StudioTheme.ink.opacity(0.82)).frame(width: fittedWidth * 0.30, height: 2)
-                                .padding(.bottom, 4).allowsHitTesting(false)
-                        }
-                        .clipShape(RoundedRectangle(cornerRadius: 19))
-                        .padding(4).background(StudioTheme.ink, in: RoundedRectangle(cornerRadius: 23))
-                        .accessibilityIdentifier("lam.app-studio.phone-canvas")
-                        .shadow(color: StudioTheme.ink.opacity(0.22), radius: 11, y: 7)
-                    VStack {
-                        HStack {
-                            Text("iPhone · portrait").font(.caption2.weight(.semibold))
-                                .padding(5).background(StudioTheme.paper, in: RoundedRectangle(cornerRadius: 5))
-                            Spacer()
-                        }
-                        Spacer()
-                        HStack {
-                            Spacer()
-                            Button { zoom = max(0.65, zoom - 0.1) } label: { Image(systemName: "minus") }.accessibilityLabel("Réduire le zoom")
-                            Text("\(Int(zoom * 100)) %").font(.caption2.monospacedDigit())
-                            Button { zoom = min(1.0, zoom + 0.1) } label: { Image(systemName: "plus") }.accessibilityLabel("Agrandir")
-                        }.font(.caption).padding(5).background(StudioTheme.paper, in: RoundedRectangle(cornerRadius: 5))
-                    }.padding(9)
-                }.clipped()
-            }.frame(minHeight: 155)
+            phoneWorkspace
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 7) {
                     Text("Écrans").font(.caption.bold()).foregroundStyle(.secondary)
                     ForEach(project.screens) { item in
-                        Button(item.name) { screenID = item.id; layerID = nil }.font(.caption)
+                        Button(item.name) {
+                            screenID = item.id
+                            layerID = nil
+                            showInlinePrototype(testing: false)
+                        }.font(.caption)
                             .padding(6).background(item.id == screen.id ? StudioTheme.pink : StudioTheme.grid,
                                                     in: RoundedRectangle(cornerRadius: 7))
                     }
-                    Button(action: addScreen) { Image(systemName: "plus").padding(5) }
-                        .accessibilityLabel("Ajouter un écran")
+                    Button {
+                        addScreen()
+                        showInlinePrototype(testing: false)
+                    } label: {
+                        Image(systemName: "plus").padding(5)
+                    }.accessibilityLabel("Ajouter un écran")
                 }.padding(.horizontal, 10).padding(.vertical, 7)
             }
             Divider()
@@ -1246,6 +1222,7 @@ private struct StudioNativeEditor: View {
                     Image(systemName: "chevron.right").font(.caption)
                 }.padding(.horizontal, 12).padding(.vertical, 9)
             }.buttonStyle(.plain)
+             .disabled(!canEditPrototype)
              .background(StudioTheme.paper)
             Divider()
             HStack(spacing: 2) {
@@ -1259,6 +1236,7 @@ private struct StudioNativeEditor: View {
                 tool("Calques", "square.3.layers.3d") { inspector = .layers }
                 tool("Agent", "sparkles") { onAgent(screen.id) }.accessibilityIdentifier("lam.app-studio.open-agent")
             }.foregroundStyle(StudioTheme.rose).padding(.horizontal, 6).padding(.vertical, 6)
+             .disabled(!canEditPrototype)
         }
         .background(StudioTheme.base)
         .onAppear { if screenID == nil { screenID = initialScreen } }
@@ -1267,19 +1245,6 @@ private struct StudioNativeEditor: View {
                 .navigationTitle(LocalizedStringKey(kind == .layers ? "Calques" : "Propriétés")).navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("OK") { inspector = nil } } }
             }.navigationViewStyle(.stack)
-        }
-        .fullScreenCover(isPresented: $previewOpen) {
-            let item = project.screens.first { $0.id == previewScreenID } ?? screen
-            VStack {
-                HStack { Text(item.name).font(.headline); Spacer(); Button("Fermer") { previewOpen = false } }.padding()
-                GeometryReader { g in
-                    let w = min(g.size.width - 24, (g.size.height - 15) * CGFloat(item.w / item.h))
-                    StudioCanvas(board: item, onLink: { previewScreenID = $0 })
-                        .frame(width: max(40, w), height: max(40, w) * CGFloat(item.h / item.w))
-                        .clipShape(RoundedRectangle(cornerRadius: 20))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            }.background(StudioTheme.base.ignoresSafeArea())
         }
         .fileExporter(isPresented: $exportOpen, document: exportDocument, contentType: .json, defaultFilename: "maquette-lam") { _ in }
         .fileImporter(isPresented: $imageOpen, allowedContentTypes: [.image]) { result in
@@ -1297,6 +1262,52 @@ private struct StudioNativeEditor: View {
         .alert("Image non importée", isPresented: $imageError) {
             Button("OK") {}
         } message: { Text("Choisis un fichier image valide de 20 Mo maximum. Les images du projet ne peuvent pas dépasser 4 Mo une fois optimisées.") }
+    }
+
+    private var canEditPrototype: Bool { phoneShowsPrototype && !testingPrototype }
+    private var phoneScreen: StudioScreen {
+        guard testingPrototype else { return screen }
+        return project.screens.first(where: { $0.id == previewScreenID }) ?? project.screens.first ?? screen
+    }
+
+    private func showInlinePrototype(testing: Bool) {
+        previewScreenID = testing ? screen.id : nil
+        testingPrototype = testing
+        phoneShowsPrototype = true
+    }
+
+    private var phoneWorkspace: some View {
+        ZStack(alignment: .bottomTrailing) {
+            StudioTheme.grid
+            LAMNativePhoneSimulator(
+                prototype: LAMSimPrototype(name: project.name, content: AnyView(phoneProject)),
+                embedded: true,
+                viewportZoom: zoom,
+                prototypeVisibility: $phoneShowsPrototype
+            )
+            .accessibilityIdentifier("lam.app-studio.phone-canvas")
+            HStack(spacing: 5) {
+                Button { zoom = max(0.65, zoom - 0.1) } label: { Image(systemName: "minus") }
+                    .accessibilityLabel("Réduire le zoom")
+                Text("\(Int(zoom * 100)) %").font(.caption2.monospacedDigit())
+                Button { zoom = min(1.0, zoom + 0.1) } label: { Image(systemName: "plus") }
+                    .accessibilityLabel("Agrandir")
+            }
+            .font(.caption).padding(5)
+            .background(StudioTheme.paper, in: RoundedRectangle(cornerRadius: 5))
+            .padding(9)
+        }
+        .clipped()
+        .frame(minHeight: 155)
+    }
+
+    @ViewBuilder private var phoneProject: some View {
+        if testingPrototype {
+            StudioSimulatorProjectPreview(project: project, screenID: $previewScreenID)
+        } else {
+            StudioCanvas(board: screen, selectedID: layerID, onSelect: { layerID = $0 }, onDrag: move)
+                .id(screen.id)
+        }
     }
 
     private func toolLabel(_ title: LocalizedStringKey, _ symbol: String) -> some View {
@@ -1520,6 +1531,7 @@ private struct StudioCanvas: View {
                         .offset(x: CGFloat(origin(element, translation: drag?.id == element.id ? drag?.offset : nil, scale: scale).x) * scale,
                                 y: CGFloat(origin(element, translation: drag?.id == element.id ? drag?.offset : nil, scale: scale).y) * scale)
                         .accessibilityLabel(element.text.isEmpty ? element.kind.title : element.text)
+                        .accessibilityAddTraits(element.kind == .button && onLink != nil && !element.to.isEmpty ? .isButton : [])
                 }
             }.frame(width: CGFloat(board.w) * scale, height: CGFloat(board.h) * scale)
              .clipped().frame(maxWidth: .infinity, maxHeight: .infinity)
