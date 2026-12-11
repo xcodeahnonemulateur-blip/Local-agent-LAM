@@ -708,6 +708,8 @@ struct LAMAppStudioView: View {
     @State private var agentScreenID: String?
     @State private var importOpen = false
     @State private var simulatorOpen = false
+    @State private var simulatorProjectID: String?
+    @State private var simulatorScreenID: String?
     @State private var errorText: String?
 
     var body: some View {
@@ -716,7 +718,7 @@ struct LAMAppStudioView: View {
                 if route == .editor {
                     StudioNativeEditor(project: binding(project), workspace: workspace, initialScreen: agentScreenID,
                                        onAgent: { agentScreenID = $0; route = .agent },
-                                       onSimulator: { simulatorOpen = true })
+                                       onSimulator: { openProjectSimulator(project.id) })
                         .id(id).navigationTitle(project.name)
                 } else {
                     StudioAgentThread(project: project, workspace: workspace, screenID: agentScreenID,
@@ -757,7 +759,7 @@ struct LAMAppStudioView: View {
         } message: { project in
             Text("« \(project.name) », ses écrans et sa discussion liée seront supprimés définitivement.")
         }
-        .fullScreenCover(isPresented: $simulatorOpen) { LAMNativePhoneSimulator() }
+        .fullScreenCover(isPresented: $simulatorOpen) { simulatorContent }
         .fileImporter(isPresented: $importOpen, allowedContentTypes: [.json]) { result in
             do {
                 let url = try result.get()
@@ -782,6 +784,27 @@ struct LAMAppStudioView: View {
         .alert("Studio Maquettes", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
             Button("OK") { errorText = nil }
         } message: { Text(errorText ?? "") }
+    }
+
+    private func openProjectSimulator(_ projectID: String) {
+        simulatorProjectID = projectID
+        simulatorScreenID = nil
+        simulatorOpen = true
+    }
+
+    private func openDemoSimulator() {
+        simulatorProjectID = nil
+        simulatorScreenID = nil
+        simulatorOpen = true
+    }
+
+    @ViewBuilder private var simulatorContent: some View {
+        if let id = simulatorProjectID, let project = workspace.projects.first(where: { $0.id == id }) {
+            let content = StudioSimulatorProjectPreview(project: project, screenID: $simulatorScreenID)
+            LAMNativePhoneSimulator(prototype: LAMSimPrototype(name: project.name, content: AnyView(content)))
+        } else {
+            LAMNativePhoneSimulator()
+        }
     }
 
     private var projectList: some View {
@@ -833,7 +856,7 @@ struct LAMAppStudioView: View {
                         }
                     }
                 }
-                Button { simulatorOpen = true } label: {
+                Button(action: openDemoSimulator) {
                     Label("Simulateur iPhone", systemImage: "iphone")
                 }.buttonStyle(.bordered).accessibilityIdentifier("lam.app-studio.simulator")
                 Button("Importer un projet JSON") { importOpen = true }.font(.subheadline)
@@ -1441,6 +1464,22 @@ private struct StudioNativeEditor: View {
         inspector = nil
         exportDocument = StudioJSONDocument(data)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { exportOpen = true }
+    }
+}
+
+/// The same live project canvas used by the editor, scaled to the simulated phone.
+@available(iOS 15.0, *)
+private struct StudioSimulatorProjectPreview: View {
+    let project: StudioProject
+    @Binding var screenID: String?
+
+    var body: some View {
+        if let item = project.screens.first(where: { $0.id == screenID }) ?? project.screens.first {
+            StudioCanvas(board: item, onLink: { destination in
+                guard project.screens.contains(where: { $0.id == destination }) else { return }
+                screenID = destination
+            })
+        }
     }
 }
 

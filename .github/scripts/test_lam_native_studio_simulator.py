@@ -26,10 +26,23 @@ class StudioSimulator(unittest.TestCase):
         self.assertIn('accessibilityIdentifier("lam.app-studio.simulator")', STUDIO)
         self.assertIn("@available(iOS 15.0, *)", SIM)
         self.assertIn('accessibilityIdentifier("lam.app-studio.project-simulator")', STUDIO)
-        self.assertIn('onSimulator: { simulatorOpen = true }', STUDIO)
+        self.assertIn('onSimulator: { openProjectSimulator(project.id) }', STUDIO)
         self.assertIn('accessibilityIdentifier("lam.app-studio.code-page")', STUDIO)
         self.assertIn(".background(LAMInterfaceColors.background.ignoresSafeArea())", SIM)
         self.assertNotIn(r".environment(\.colorScheme, .light)", SIM)
+
+    def test_selected_project_can_open_and_navigate_inside_phone(self):
+        for phrase in ("private var simulatorContent", "project.screens.first",
+                       "StudioCanvas(board: item, onLink:", "screenID = destination",
+                       "screenID: $simulatorScreenID",
+                       "LAMNativePhoneSimulator(prototype: LAMSimPrototype(name: project.name",
+                       "Button(action: openDemoSimulator)"):
+            self.assertIn(phrase, STUDIO)
+        for phrase in ('accessibilityIdentifier("lam.sim.prototype.icon")',
+                       'accessibilityIdentifier("lam.sim.prototype.content")',
+                       'accessibilityIdentifier("lam.sim.home")',
+                       "if prototypeOpen, let prototype", "prototypeOpen = false; pane = next"):
+            self.assertIn(phrase, SIM)
 
     def test_all_original_routes_have_distinct_native_views(self):
         routes = SIM.split("private var content: some View", 1)[1].split("private func bodyScroll", 1)[0]

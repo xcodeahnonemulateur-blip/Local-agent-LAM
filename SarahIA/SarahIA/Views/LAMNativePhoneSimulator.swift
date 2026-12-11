@@ -219,14 +219,22 @@ private extension LAMSimApp {
     }
 }
 
+// Optional Studio content is an in-app prototype, not an installed iOS app.
+struct LAMSimPrototype {
+    let name: String
+    let content: AnyView
+}
+
 @available(iOS 15.0, *)
 struct LAMNativePhoneSimulator: View {
+    var prototype: LAMSimPrototype? = nil
     private enum Pane: String { case home, control, activity, recent, lock }
     @Environment(\.dismiss) private var dismiss
     @AppStorage("lam.studio.phone-simulator.v1") private var saved = Data()
     @State private var data = LAMSimData()
     @State private var pane = Pane.home
     @State private var app: LAMSimApp?
+    @State private var prototypeOpen = false
     @State private var recent: [LAMSimApp] = []
     @State private var editIcons = false
     @State private var loaded = false
@@ -272,7 +280,7 @@ struct LAMNativePhoneSimulator: View {
         }
         .alert("Réinitialiser le simulateur ?", isPresented: $demoReset) {
             Button("Réinitialiser", role: .destructive) {
-                data = LAMSimData(); data.game.reset(); app = nil; recent = []; pane = .home
+                data = LAMSimData(); data.game.reset(); recent = []; homeAction()
             }
             Button("Annuler", role: .cancel) {}
         } message: { Text("Seules les données de démonstration seront effacées.") }
@@ -281,7 +289,11 @@ struct LAMNativePhoneSimulator: View {
     private var device: some View {
         VStack(spacing: 0) {
             statusBar
-            if let app {
+            if prototypeOpen, let prototype {
+                prototype.content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityIdentifier("lam.sim.prototype.content")
+            } else if let app {
                 LAMSimAppHost(app: app, data: $data, open: openApp).id(app)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -303,8 +315,10 @@ struct LAMNativePhoneSimulator: View {
         .environment(\.colorScheme, data.settings.dark ? .dark : .light)
     }
 
+    private var isAppVisible: Bool { app != nil || prototypeOpen }
+
     private var textColor: Color {
-        app == nil ? .white : Color(uiColor: .label)
+        isAppVisible ? Color(uiColor: .label) : .white
     }
     private var wallpaper: some View {
         let options: [[Color]] = [[.indigo, .purple, .pink], [.blue, .cyan, .indigo], [.pink, .orange, .purple]]
@@ -340,7 +354,7 @@ struct LAMNativePhoneSimulator: View {
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 23).padding(.top, 9).frame(height: 52)
-        .background(app == nil ? Color.clear : Color(uiColor: .systemBackground))
+        .background(isAppVisible ? Color(uiColor: .systemBackground) : Color.clear)
         .gesture(DragGesture(minimumDistance: 24).onEnded {
             if $0.translation.height > 15 { open($0.startLocation.x > 190 ? .control : .activity) }
         })
@@ -372,6 +386,9 @@ struct LAMNativePhoneSimulator: View {
             }.padding(.horizontal, 17)
             ScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 4), spacing: 15) {
+                    if let prototype {
+                        prototypeIcon(prototype)
+                    }
                     ForEach(data.apps.filter { !LAMSimApp.dock.contains($0) }) { item in
                         VStack(spacing: 4) {
                             iconButton(item)
@@ -386,6 +403,31 @@ struct LAMNativePhoneSimulator: View {
                 .background(.white.opacity(0.23), in: RoundedRectangle(cornerRadius: 24))
                 .padding(.horizontal, 14)
         }.padding(.top, 11)
+    }
+
+    private func prototypeIcon(_ prototype: LAMSimPrototype) -> some View {
+        Button {
+            app = nil
+            prototypeOpen = true
+            pane = .home
+            editIcons = false
+        } label: {
+            VStack(spacing: 4) {
+                Image(systemName: "square.on.square")
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 54, height: 54)
+                    .background(LinearGradient(colors: [.purple, .indigo], startPoint: .topLeading,
+                                               endPoint: .bottomTrailing),
+                                in: RoundedRectangle(cornerRadius: 12))
+                Text(prototype.name)
+                    .font(.system(size: 10, weight: .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }.frame(maxWidth: .infinity)
+        }.buttonStyle(.plain)
+         .accessibilityLabel(prototype.name)
+         .accessibilityIdentifier("lam.sim.prototype.icon")
     }
 
     private func iconButton(_ item: LAMSimApp) -> some View {
@@ -417,7 +459,7 @@ struct LAMNativePhoneSimulator: View {
     private var bottom: some View {
         HStack {
             Button { homeAction() } label: { Image(systemName: "house").frame(width: 34, height: 36) }
-                .accessibilityLabel("Accueil du simulateur")
+                .accessibilityLabel("Accueil du simulateur").accessibilityIdentifier("lam.sim.home")
             Spacer()
             Button(action: homeAction) { Capsule().fill(textColor).frame(width: 120, height: 4).frame(height: 30) }
                 .accessibilityLabel("Retour à l’accueil")
@@ -426,12 +468,12 @@ struct LAMNativePhoneSimulator: View {
                 })
             Spacer()
             Button {
-                if pane == .home && app == nil { editIcons.toggle() } else { homeAction() }
+                if pane == .home && !isAppVisible { editIcons.toggle() } else { homeAction() }
             } label: {
                 Image(systemName: editIcons ? "checkmark" : "square.grid.2x2").frame(width: 34, height: 36)
             }.accessibilityLabel(editIcons ? "Terminer le rangement" : "Gérer les applications")
         }.padding(.horizontal, 13).font(.system(size: 14, weight: .semibold)).buttonStyle(.plain)
-            .background(app == nil ? Color.clear : Color(uiColor: .systemBackground))
+            .background(isAppVisible ? Color(uiColor: .systemBackground) : Color.clear)
     }
 
     private var controls: some View {
@@ -528,9 +570,12 @@ struct LAMNativePhoneSimulator: View {
     private func openApp(_ next: LAMSimApp) {
         guard data.apps.contains(next) else { return }
         recent.removeAll { $0 == next }; recent.insert(next, at: 0)
+        prototypeOpen = false
         app = next; pane = .home; editIcons = false
     }
-    private func open(_ next: Pane) { app = nil; pane = next; editIcons = false }
+    private func open(_ next: Pane) {
+        app = nil; prototypeOpen = false; pane = next; editIcons = false
+    }
     private func homeAction() { open(.home) }
 }
 
