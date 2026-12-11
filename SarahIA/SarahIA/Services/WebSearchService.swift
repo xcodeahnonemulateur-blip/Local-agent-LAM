@@ -139,6 +139,10 @@ public final class WebSearchService {
         }
     }
 
+    func pendingChatActivity(query: String) -> SarahWebActivity {
+        .pending(query, searchPage: NetworkMonitor.shared.isOnline ? duckDuckGoSearchURL(for: query) : nil)
+    }
+
     /// One search request to the existing public search provider. Result links
     /// are not preloaded and the native browser opens only after a tap.
     @available(iOS 15.0, *)
@@ -720,10 +724,14 @@ public final class SarahWebBrowserViewController: UIViewController, WKNavigation
 }
 
 
-/// Presentation only. No WebKit instance, hidden navigation, or fake screenshot.
+/// Petit navigateur en direct. Réservé à la recherche publique active, et non
+/// à l'historique ou à un onglet connecté du navigateur plein écran.
 @available(iOS 15.0, *)
 struct SarahWebActivityCard: View {
     let activity: SarahWebActivity
+    var live = false
+    @State private var pageState: SarahSearchWebPreview.LoadState = .loading
+    @State private var previewOpen = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -764,6 +772,32 @@ struct SarahWebActivityCard: View {
             }
             .padding(10)
             .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
+            if live, let url = activity.searchPage {
+                Button {
+                    previewOpen.toggle()
+                    if previewOpen { pageState = .loading }
+                } label: {
+                    Label(previewOpen ? "Réduire le navigateur" : "Voir le navigateur",
+                          systemImage: previewOpen ? "chevron.up" : "rectangle.on.rectangle")
+                        .font(.caption.weight(.semibold))
+                }.buttonStyle(.plain)
+                if previewOpen {
+                    ZStack {
+                        SarahSearchWebPreview(url: url, state: $pageState)
+                        if pageState == .loading {
+                            ProgressView().padding(10).background(.regularMaterial, in: Capsule())
+                                .accessibilityLabel("Chargement de la page Web").allowsHitTesting(false)
+                        }
+                        if pageState == .failed {
+                            Text("Aperçu indisponible. Tu peux ouvrir le navigateur.")
+                                .font(.caption).padding(10).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 9))
+                        }
+                    }
+                    .frame(height: 165)
+                    .clipShape(RoundedRectangle(cornerRadius: 11))
+                    .accessibilityIdentifier("sarah.chat.web-activity.live")
+                }
+            }
             if let url = activity.searchPage {
                 Button { WebSearchService.shared.openBrowser(url: url) } label: {
                     Label("Ouvrir la recherche", systemImage: "safari").font(.caption.weight(.semibold))
@@ -775,5 +809,92 @@ struct SarahWebActivityCard: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.primary.opacity(0.1)))
         .accessibilityIdentifier("sarah.chat.web-activity")
+    }
+}
+
+
+/// One ephemeral WebKit surface for a public search. No shared login,
+/// recorded pixels, downloads, camera or microphone, automatic clicks or consent.
+@available(iOS 15.0, *)
+@MainActor
+private struct SarahSearchWebPreview: UIViewRepresentable {
+    enum LoadState { case loading, loaded, failed }
+    let url: URL
+    @Binding var state: LoadState
+
+    func makeCoordinator() -> Coordinator { Coordinator(owner: self) }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.preferences.javaScriptCanOpenWindowsAutomatically = false
+        let browser = WKWebView(frame: .zero, configuration: config)
+        browser.navigationDelegate = context.coordinator
+        browser.uiDelegate = context.coordinator
+        browser.scrollView.contentInsetAdjustmentBehavior = .never
+        browser.scrollView.bounces = false
+        context.coordinator.open(url, in: browser)
+        return browser
+    }
+
+    func updateUIView(_ browser: WKWebView, context: Context) {
+        context.coordinator.owner = self
+        context.coordinator.open(url, in: browser)
+    }
+
+    static func dismantleUIView(_ browser: WKWebView, coordinator: Coordinator) {
+        browser.stopLoading()
+        browser.navigationDelegate = nil
+        browser.uiDelegate = nil
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+        var owner: SarahSearchWebPreview
+        private var searchURL: URL?
+        init(owner: SarahSearchWebPreview) { self.owner = owner }
+
+        private func isSearchDestination(_ url: URL) -> Bool {
+            let searchHosts: Set<String> = ["duckduckgo.com", "www.duckduckgo.com", "html.duckduckgo.com"]
+            return url.scheme == "https" && url.user == nil && url.password == nil && url.port == nil &&
+                   searchHosts.contains(url.host?.lowercased() ?? "") &&
+                   ["/", "/html", "/html/"].contains(url.path.isEmpty ? "/" : url.path)
+        }
+
+        func open(_ url: URL, in browser: WKWebView) {
+            guard searchURL != url, isSearchDestination(url) else { return }
+            searchURL = url
+            var lightweight = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            lightweight?.host = "html.duckduckgo.com"
+            lightweight?.path = "/html/"
+            guard let destination = lightweight?.url else { return }
+            browser.load(URLRequest(url: destination, timeoutInterval: 15))
+        }
+
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            guard let url = action.request.url, action.targetFrame?.isMainFrame == true,
+                  !action.shouldPerformDownload, action.request.httpMethod == "GET" else {
+                decisionHandler(.cancel); return
+            }
+            if isSearchDestination(url) {
+                decisionHandler(.allow)
+            } else {
+                decisionHandler(.cancel)
+                // Never promote scripts, frames or redirects into the full browser.
+                if action.navigationType == .linkActivated, let link = SarahWebActivity.publicLink(url.absoluteString) {
+                    WebSearchService.shared.openBrowser(url: link)
+                }
+            }
+        }
+
+        func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { owner.state = .loading }
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { owner.state = .loaded }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { owner.state = .failed }
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { owner.state = .failed }
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { owner.state = .failed }
+        func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+                     initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+                     decisionHandler: @escaping (WKPermissionDecision) -> Void) { decisionHandler(.deny) }
     }
 }

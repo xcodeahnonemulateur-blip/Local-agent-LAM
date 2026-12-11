@@ -165,6 +165,7 @@ public struct ChatScreenView: View {
                         isTyping: viewModel.isTyping || viewModel.bureauWebsiteRequest != nil,
                         isKeyboardVisible: keyboard.isVisible,
                         pendingWebActivity: viewModel.pendingWebActivity,
+                        liveWebActivityID: viewModel.liveWebActivityID,
                         onToggleSpeech: { message in
                             viewModel.toggleSpeechForMessage(message.content)
                         },

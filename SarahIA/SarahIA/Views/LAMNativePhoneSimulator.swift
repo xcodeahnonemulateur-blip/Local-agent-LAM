@@ -340,7 +340,9 @@ struct LAMNativePhoneSimulator: View {
             statusBar
             if isAppVisible {
                 ZStack {
-                    home.allowsHitTesting(false).accessibilityHidden(true)
+                    if homeDrag > 0 && !reduceMotion {
+                        home.allowsHitTesting(false).accessibilityHidden(true)
+                    }
                     activeContent
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(Color(uiColor: .systemBackground))

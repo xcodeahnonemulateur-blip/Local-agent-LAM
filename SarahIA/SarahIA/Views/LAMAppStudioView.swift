@@ -707,8 +707,12 @@ struct LAMAppStudioView: View {
     @State private var route: Route = .editor
     @State private var agentScreenID: String?
     @State private var importOpen = false
-    @State private var simulatorOpen = false
-    @State private var simulatorProjectID: String?
+    private struct SimulatorLaunch: Identifiable {
+        let id = UUID()
+        let projectID: String?
+    }
+    @State private var simulatorLaunch: SimulatorLaunch?
+    @State private var simulatorProjectVisible = false
     @State private var simulatorScreenID: String?
     @State private var errorText: String?
 
@@ -718,7 +722,7 @@ struct LAMAppStudioView: View {
                 if route == .editor {
                     StudioNativeEditor(project: binding(project), workspace: workspace, initialScreen: agentScreenID,
                                        onAgent: { agentScreenID = $0; route = .agent },
-                                       onSimulator: { openProjectSimulator(project.id) })
+                                       onSimulator: { openProjectSimulator(project.id, screenID: $0) })
                         .id(id).navigationTitle(project.name)
                 } else {
                     StudioAgentThread(project: project, workspace: workspace, screenID: agentScreenID,
@@ -759,7 +763,7 @@ struct LAMAppStudioView: View {
         } message: { project in
             Text("« \(project.name) », ses écrans et sa discussion liée seront supprimés définitivement.")
         }
-        .fullScreenCover(isPresented: $simulatorOpen) { simulatorContent }
+        .fullScreenCover(item: $simulatorLaunch) { launch in simulatorContent(launch) }
         .fileImporter(isPresented: $importOpen, allowedContentTypes: [.json]) { result in
             do {
                 let url = try result.get()
@@ -801,22 +805,23 @@ struct LAMAppStudioView: View {
         return StudioImage.validJPEG(jpeg)
     }
 
-    private func openProjectSimulator(_ projectID: String) {
-        simulatorProjectID = projectID
-        simulatorScreenID = nil
-        simulatorOpen = true
+    private func openProjectSimulator(_ projectID: String, screenID: String) {
+        simulatorScreenID = screenID
+        simulatorProjectVisible = true
+        simulatorLaunch = SimulatorLaunch(projectID: projectID)
     }
 
     private func openDemoSimulator() {
-        simulatorProjectID = nil
         simulatorScreenID = nil
-        simulatorOpen = true
+        simulatorProjectVisible = false
+        simulatorLaunch = SimulatorLaunch(projectID: nil)
     }
 
-    @ViewBuilder private var simulatorContent: some View {
-        if let id = simulatorProjectID, let project = workspace.projects.first(where: { $0.id == id }) {
+    @ViewBuilder private func simulatorContent(_ launch: SimulatorLaunch) -> some View {
+        if let id = launch.projectID, let project = workspace.projects.first(where: { $0.id == id }) {
             let content = StudioSimulatorProjectPreview(project: project, screenID: $simulatorScreenID)
-            LAMNativePhoneSimulator(prototype: LAMSimPrototype(name: project.name, content: AnyView(content)))
+            LAMNativePhoneSimulator(prototype: LAMSimPrototype(name: project.name, content: AnyView(content)),
+                                    prototypeVisibility: $simulatorProjectVisible)
         } else {
             LAMNativePhoneSimulator()
         }
@@ -1022,7 +1027,7 @@ private struct StudioNativeEditor: View {
     @ObservedObject var workspace: StudioWorkspace
     let initialScreen: String?
     var onAgent: (String) -> Void
-    var onSimulator: () -> Void
+    var onSimulator: (String) -> Void
     @State private var screenID: String?
     @State private var layerID: String?
     @State private var testingPrototype = false
@@ -1043,7 +1048,7 @@ private struct StudioNativeEditor: View {
     @State private var cleanCode = ""
     @State private var codeRequest = ""
 
-    private var position: Int { project.screens.firstIndex { $0.id == screenID } ?? 0 }
+    private var position: Int { project.screens.firstIndex { $0.id == (screenID ?? initialScreen) } ?? 0 }
     private var screen: StudioScreen { project.screens[position] }
     private var layer: StudioLayer? { screen.elements.first { $0.id == layerID } }
 
@@ -1195,7 +1200,7 @@ private struct StudioNativeEditor: View {
                         Label("Tester la maquette", systemImage: "play.fill")
                     }
                     .accessibilityIdentifier("lam.app-studio.preview")
-                    Button(action: onSimulator) {
+                    Button { onSimulator(phoneScreen.id) } label: {
                         Label("Simulateur iPhone", systemImage: "iphone")
                     }
                     .accessibilityIdentifier("lam.app-studio.project-simulator")

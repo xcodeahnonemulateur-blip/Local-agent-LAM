@@ -31,18 +31,26 @@ class Card(unittest.TestCase):
         self.assertIn('pieces.scheme?.lowercased() == "https"', model)
     def test_chat_keeps_activity_in_the_original_conversation(self):
         self.assertIn('self.textRequestID == request, self.currentConversationId == conversation', vm)
-        self.assertIn('pendingWebActivity = .pending(query)', vm)
+        self.assertIn('pendingWebActivity = WebSearchService.shared.pendingChatActivity(query: query)', vm)
         self.assertIn('webActivity: result', vm)
-        self.assertIn('if let activity = pendingWebActivity', rows)
-        self.assertIn('if let webActivity = message.webActivity', bubble)
+        self.assertIn('let activity = pendingWebActivity', rows)
+        self.assertIn('Message(id: id,', rows)
+        self.assertIn('Message(id: request,', vm)
+        self.assertIn('let webActivity = message.webActivity', bubble)
     def test_legacy_reuses_same_card_and_persists_results(self):
         self.assertIn('SarahWebActivityCard(activity:', legacy)
+        self.assertIn('legacyLiveWebID == turn.id', legacy)
         self.assertIn('guard activeTurn == turn.id', legacy)
         self.assertIn('turns[turnIndex].webActivity = webActivity', legacy)
         self.assertIn('public var webActivity: SarahWebActivity?', model)
     def test_native_preview_does_not_open_network_until_tapped(self):
         view = net.split('struct SarahWebActivityCard:', 1)[1]
-        self.assertNotIn('WKWebView', view)
+        self.assertIn('SarahSearchWebPreview(url: url, state: $pageState)', view)
+        self.assertIn('.websiteDataStore = .nonPersistent()', view)
+        self.assertIn('action.navigationType == .linkActivated', view)
+        self.assertIn('action.request.httpMethod == "GET"', view)
+        self.assertNotIn('evaluateJavaScript', view)
+        self.assertNotIn('takeSnapshot', view)
         self.assertIn('Text(verbatim: result.snippet)', view)
         self.assertEqual(view.count('Button { WebSearchService.shared.openBrowser(url: url) }'), 2)
 

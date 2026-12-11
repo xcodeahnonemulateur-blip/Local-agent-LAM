@@ -57,8 +57,8 @@ public struct SarahWebActivity: Codable, Equatable {
     public let results: [WebSearchResult]
     public let searchPage: URL?
 
-    static func pending(_ query: String) -> Self {
-        Self(query: query, phase: .searching, results: [], searchPage: nil)
+    static func pending(_ query: String, searchPage: URL? = nil) -> Self {
+        Self(query: query, phase: .searching, results: [], searchPage: searchPage)
     }
 
     /// Ne lance pas le Web pour une question ordinaire ou une demande de création de site.

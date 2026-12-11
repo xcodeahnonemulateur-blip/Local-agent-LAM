@@ -265,6 +265,7 @@ public final class ChatViewModel: ObservableObject {
         didSet {
             if oldValue != currentConversationId {
                 pendingWebActivity = nil
+                liveWebActivityID = nil
                 bureauWebsiteRequest = nil
                 websiteBuildRequest = nil
                 isShowingWebsiteBuilder = false
@@ -274,6 +275,7 @@ public final class ChatViewModel: ObservableObject {
     }
     @Published public var messages: [Message] = []
     @Published private(set) var pendingWebActivity: SarahWebActivity?
+    @Published private(set) var liveWebActivityID: UUID?
     @Published public var inputText: String = ""
     @Published public var isTyping: Bool = false
     @Published public var voiceStatus: VoiceInteractionStatus = .idle
@@ -1126,6 +1128,7 @@ public final class ChatViewModel: ObservableObject {
     public func cancelCurrentGeneration() {
         textRequestID = nil
         pendingWebActivity = nil
+        liveWebActivityID = nil
         bureauAgentCall = nil
         haptics.buttonTap()
         isTyping = false
@@ -1280,6 +1283,7 @@ public final class ChatViewModel: ObservableObject {
         inputText = ""
 
         pendingWebActivity = nil
+        liveWebActivityID = nil
         if #available(iOS 15.0, *), let query = SarahWebActivity.explicitQuery(text) {
             showWebActivity(query)
             return
@@ -1772,7 +1776,8 @@ public final class ChatViewModel: ObservableObject {
         let request = UUID()
         let conversation = currentConversationId
         textRequestID = request
-        pendingWebActivity = .pending(query)
+        liveWebActivityID = request
+        pendingWebActivity = WebSearchService.shared.pendingChatActivity(query: query)
         isTyping = true
         voiceStatus = .processing
         Task { @MainActor [weak self] in
@@ -1782,7 +1787,7 @@ public final class ChatViewModel: ObservableObject {
             self.textRequestID = nil
             self.isTyping = false
             self.voiceStatus = .idle
-            self.appendMessage(Message(content: "", isFromUser: false, webActivity: result,
+            self.appendMessage(Message(id: request, content: "", isFromUser: false, webActivity: result,
                                        agentID: AgentType.sarah.rawValue))
         }
     }

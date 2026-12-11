@@ -1020,6 +1020,9 @@ private struct LegacyBundledChatView: View {
         .fullScreenCover(isPresented: $showsVoice, onDismiss: stopVoice) { voicePanel }
     }
 
+    @State private var legacyLiveWebID: UUID?
+    @State private var legacyPendingWeb: SarahWebActivity?
+
     private var conversation: some View {
         ScrollViewReader { reader in
                 ScrollView {
@@ -1049,10 +1052,8 @@ private struct LegacyBundledChatView: View {
                                         .padding(11)
                                         .background(LegacyAppearance.powderRose, in: RoundedRectangle(cornerRadius: 16))
                                 }
-                                if let webActivity = turn.webActivity {
-                                    SarahWebActivityCard(activity: webActivity)
-                                } else if turn.id == activeTurn, let query = SarahWebActivity.explicitQuery(turn.question), !query.isEmpty {
-                                    SarahWebActivityCard(activity: .pending(query))
+                                if let webActivity = turn.webActivity ?? (turn.id == activeTurn ? legacyPendingWeb : nil) {
+                                    SarahWebActivityCard(activity: webActivity, live: legacyLiveWebID == turn.id)
                                 } else if let answer = turn.answer {
                                     VStack(alignment: .leading, spacing: 4) {
                                         if let agentName = turn.agentName {
@@ -1238,6 +1239,8 @@ private struct LegacyBundledChatView: View {
             if spokenSession != nil { voiceNotice = "La phrase est trop longue. Essaie une question plus courte." }
             return
         }
+        legacyLiveWebID = nil
+        legacyPendingWeb = nil
         if let query = SarahWebActivity.explicitQuery(clean) {
             let turn = LegacyChatTurn(question: clean, answer: nil)
             history.append(turn, to: conversationID)
@@ -1247,6 +1250,8 @@ private struct LegacyBundledChatView: View {
                 return
             }
             activeTurn = turn.id
+            legacyLiveWebID = turn.id
+            legacyPendingWeb = WebSearchService.shared.pendingChatActivity(query: query)
             status = ""
             Task { @MainActor in
                 let result = await WebSearchService.shared.activity(for: query)

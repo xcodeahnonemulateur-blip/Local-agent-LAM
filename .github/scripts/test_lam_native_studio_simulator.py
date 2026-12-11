@@ -21,20 +21,20 @@ ORIGINAL_ROUTES = {
 class StudioSimulator(unittest.TestCase):
     def test_registered_and_reachable_from_studio(self):
         self.assertIn("LAMNativePhoneSimulator.swift in Sources", PBX)
-        self.assertIn(".fullScreenCover(isPresented: $simulatorOpen)", STUDIO)
+        self.assertIn(".fullScreenCover(item: $simulatorLaunch)", STUDIO)
         self.assertIn("LAMNativePhoneSimulator()", STUDIO)
         self.assertIn('accessibilityIdentifier("lam.app-studio.simulator")', STUDIO)
         self.assertIn("@available(iOS 15.0, *)", SIM)
         self.assertIn('accessibilityIdentifier("lam.app-studio.project-simulator")', STUDIO)
-        self.assertIn('onSimulator: { openProjectSimulator(project.id) }', STUDIO)
+        self.assertIn('onSimulator: { openProjectSimulator(project.id, screenID: $0) }', STUDIO)
         self.assertIn('accessibilityIdentifier("lam.app-studio.code-page")', STUDIO)
         self.assertIn(".background(LAMInterfaceColors.background.ignoresSafeArea())", SIM)
         self.assertNotIn(r".environment(\.colorScheme, .light)", SIM)
 
     def test_selected_project_can_open_and_navigate_inside_phone(self):
-        for phrase in ("private var simulatorContent", "project.screens.first",
+        for phrase in ("private func simulatorContent", "project.screens.first",
                        "StudioCanvas(board: item, onLink:", "screenID = destination",
-                       "screenID: $simulatorScreenID",
+                       "screenID: $simulatorScreenID", "simulatorProjectVisible = true", "screenID ?? initialScreen",
                        "LAMNativePhoneSimulator(prototype: LAMSimPrototype(name: project.name",
                        "Button(action: openDemoSimulator)"):
             self.assertIn(phrase, STUDIO)

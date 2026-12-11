@@ -7,6 +7,7 @@ public struct MessageList: View {
     public let isTyping: Bool
     public var isKeyboardVisible: Bool = false
     var pendingWebActivity: SarahWebActivity?
+    var liveWebActivityID: UUID?
     public var onToggleSpeech: ((Message) -> Void)?
     public var onSelectSuggestion: ((String) -> Void)?
     public var onIntroduceSarah: (() -> Void)?
@@ -19,6 +20,7 @@ public struct MessageList: View {
         isTyping: Bool,
         isKeyboardVisible: Bool = false,
         pendingWebActivity: SarahWebActivity? = nil,
+        liveWebActivityID: UUID? = nil,
         onToggleSpeech: ((Message) -> Void)? = nil,
         onSelectSuggestion: ((String) -> Void)? = nil,
         onIntroduceSarah: (() -> Void)? = nil,
@@ -30,12 +32,19 @@ public struct MessageList: View {
         self.isTyping = isTyping
         self.isKeyboardVisible = isKeyboardVisible
         self.pendingWebActivity = pendingWebActivity
+        self.liveWebActivityID = liveWebActivityID
         self.onToggleSpeech = onToggleSpeech
         self.onSelectSuggestion = onSelectSuggestion
         self.onIntroduceSarah = onIntroduceSarah
         self.onDismissKeyboard = onDismissKeyboard
         self.onRegenerate = onRegenerate
         self.onOpenStudio = onOpenStudio
+    }
+
+    private var displayedMessages: [Message] {
+        guard let activity = pendingWebActivity, let id = liveWebActivityID,
+              !messages.contains(where: { $0.id == id }) else { return messages }
+        return messages + [Message(id: id, content: "", isFromUser: false, webActivity: activity, agentID: AgentType.sarah.rawValue)]
     }
 
     public var body: some View {
@@ -46,7 +55,7 @@ public struct MessageList: View {
                         Spacer()
                             .frame(height: 40)
                     } else {
-                        ForEach(messages) { message in
+                        ForEach(displayedMessages) { message in
                             ChatBubbleView(
                                 message: message,
                                 isPlayingAudio: SpeechManager.shared.isSpeaking && SpeechManager.shared.currentSpokenText == message.content,
@@ -56,17 +65,13 @@ public struct MessageList: View {
                                 onRegenerate: {
                                     onRegenerate?(message)
                                 },
+                                showsLiveBrowser: liveWebActivityID == message.id,
                                 onOpenStudio: onOpenStudio
                             )
                             .id(message.id)
                         }
 
-                        if let activity = pendingWebActivity {
-                            HStack {
-                                SarahWebActivityCard(activity: activity)
-                                Spacer(minLength: 0)
-                            }.id("typing_indicator")
-                        } else if isTyping {
+                        if isTyping && pendingWebActivity == nil {
                             HStack {
                                 TypingIndicatorView()
                                     .padding(.leading, 8)
@@ -81,7 +86,7 @@ public struct MessageList: View {
                 .padding(.bottom, 12)
             }
             .scrollDismissesKeyboard(.interactively)
-            .onChange(of: messages.count) { _ in
+            .onChange(of: displayedMessages.count) { _ in
                 scrollToBottom(proxy: proxy)
             }
             .onChange(of: isTyping) { typing in
@@ -102,7 +107,7 @@ public struct MessageList: View {
     }
 
     private func scrollToBottom(proxy: ScrollViewProxy) {
-        if let last = messages.last {
+        if let last = displayedMessages.last {
             withAnimation(.easeOut(duration: 0.25)) {
                 proxy.scrollTo(last.id, anchor: .bottom)
             }

@@ -9,6 +9,7 @@ public struct ChatBubbleView: View {
     public var isSpeaking: Bool
     public var onSpeak: (() -> Void)?
     public var onRegenerate: (() -> Void)?
+    public var showsLiveBrowser = false
     public var onOpenStudio: (() -> Void)?
 
     public init(
@@ -18,12 +19,14 @@ public struct ChatBubbleView: View {
         onSpeak: (() -> Void)? = nil,
         onPlayTapped: (() -> Void)? = nil,
         onRegenerate: (() -> Void)? = nil,
+        showsLiveBrowser: Bool = false,
         onOpenStudio: (() -> Void)? = nil
     ) {
         self.message = message
         self.isSpeaking = isSpeaking || isPlayingAudio
         self.onSpeak = onSpeak ?? onPlayTapped
         self.onRegenerate = onRegenerate
+        self.showsLiveBrowser = showsLiveBrowser
         self.onOpenStudio = onOpenStudio
     }
 
@@ -163,8 +166,8 @@ public struct ChatBubbleView: View {
                     }
                 }
 
-                if let webActivity = message.webActivity {
-                    SarahWebActivityCard(activity: webActivity)
+                if #available(iOS 15.0, *), let webActivity = message.webActivity {
+                    SarahWebActivityCard(activity: webActivity, live: showsLiveBrowser)
                 }
 
                 if let place = message.placeCard {
