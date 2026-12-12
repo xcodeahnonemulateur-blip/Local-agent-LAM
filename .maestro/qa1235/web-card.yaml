@@ -1,0 +1,41 @@
+appId: com.localagentllm.apple
+name: "Chat : carte pour recherche web publique"
+---
+- launchApp:
+    clearState: true
+    permissions:
+      all: deny
+    arguments:
+      lamQALegacy: "${QA_LEGACY}"
+      AppleLanguages: "(fr)"
+- waitForAnimationToEnd:
+    timeout: 3500
+- runFlow:
+    when:
+      true: ${QA_LEGACY == 'false'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: lam.engine.installer
+          timeout: 35000
+      - tapOn: "^Fermer$"
+      - extendedWaitUntil:
+          notVisible:
+            id: lam.engine.installer
+          timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: "${QA_PREFIX}.menu.button"
+    timeout: 15000
+
+- tapOn:
+    id: "${QA_PREFIX}.mode.chat"
+- tapOn:
+    id: sarah.composer.field
+- inputText: "Recherche sur Internet : horaires du Louvre"
+- tapOn:
+    id: sarah.composer.action
+- extendedWaitUntil:
+    visible:
+      id: sarah.chat.web-activity
+    timeout: 15000

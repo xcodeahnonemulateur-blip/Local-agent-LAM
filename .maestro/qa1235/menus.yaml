@@ -1,0 +1,48 @@
+appId: com.localagentllm.apple
+name: "Navigation, réglages et contrôles visibles"
+---
+- launchApp:
+    clearState: true
+    permissions:
+      all: deny
+    arguments:
+      lamQALegacy: "${QA_LEGACY}"
+      AppleLanguages: "(fr)"
+- waitForAnimationToEnd:
+    timeout: 3500
+- runFlow:
+    when:
+      true: ${QA_LEGACY == 'false'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: lam.engine.installer
+          timeout: 35000
+      - tapOn: "^Fermer$"
+      - extendedWaitUntil:
+          notVisible:
+            id: lam.engine.installer
+          timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: "${QA_PREFIX}.menu.button"
+    timeout: 15000
+
+- assertVisible:
+    id: sarah.composer.action
+- tapOn:
+    id: "${QA_PREFIX}.mode.vision"
+- assertVisible:
+    id: "${QA_PREFIX}.vision.bureau"
+- takeScreenshot: 01-vision
+- tapOn:
+    id: "${QA_PREFIX}.mode.chat"
+- assertVisible:
+    id: sarah.composer.field
+- tapOn:
+    id: "${QA_PREFIX}.menu.button"
+- assertVisible: "^Apps$"
+- takeScreenshot: 02-menu-sombre
+- tapOn: "^Réglages$"
+- assertVisible: "^Réglages$"
+- takeScreenshot: 03-reglages-sombres

@@ -1,0 +1,50 @@
+appId: com.localagentllm.apple
+name: "Translate Live : accès et commandes sans activation du micro"
+---
+- launchApp:
+    clearState: true
+    permissions:
+      all: deny
+    arguments:
+      lamQALegacy: "${QA_LEGACY}"
+      AppleLanguages: "(fr)"
+- waitForAnimationToEnd:
+    timeout: 3500
+- runFlow:
+    when:
+      true: ${QA_LEGACY == 'false'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: lam.engine.installer
+          timeout: 35000
+      - tapOn: "^Fermer$"
+      - extendedWaitUntil:
+          notVisible:
+            id: lam.engine.installer
+          timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: "${QA_PREFIX}.menu.button"
+    timeout: 15000
+
+- tapOn:
+    id: "${QA_PREFIX}.menu.button"
+- tapOn: "^Skills$"
+- runFlow:
+    when:
+      true: ${QA_LEGACY == 'false'}
+    commands:
+      - tapOn:
+          id: lam.skills.translate
+- runFlow:
+    when:
+      true: ${QA_LEGACY == 'true'}
+    commands:
+      - tapOn: "^Translate Live$"
+      - waitForAnimationToEnd:
+          timeout: 2000
+- extendedWaitUntil:
+    visible: "Démarrer sur l.iPhone"
+    timeout: 10000
+- takeScreenshot: 01-translate-live-avant-micro

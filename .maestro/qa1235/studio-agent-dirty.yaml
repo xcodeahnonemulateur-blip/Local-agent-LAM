@@ -1,0 +1,66 @@
+appId: com.localagentllm.apple
+name: "Studio : mise à jour agent déterministe brouillon modifié"
+---
+- launchApp:
+    clearState: true
+    permissions:
+      all: deny
+    arguments:
+      lamQALegacy: "${QA_LEGACY}"
+      lamQAStudioFixture: "true"
+      AppleLanguages: "(fr)"
+- waitForAnimationToEnd:
+    timeout: 3500
+- runFlow:
+    when:
+      true: ${QA_LEGACY == 'false'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: lam.engine.installer
+          timeout: 35000
+      - tapOn: "^Fermer$"
+      - extendedWaitUntil:
+          notVisible:
+            id: lam.engine.installer
+          timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: "${QA_PREFIX}.menu.button"
+    timeout: 15000
+
+- tapOn:
+    id: "${QA_PREFIX}.menu.button"
+- tapOn: "^Apps$"
+- tapOn:
+    id: lam.apps.create-app
+- assertVisible:
+    id: lam.app-studio.create-empty
+- tapOn:
+    id: lam.app-studio.create-empty
+- assertVisible:
+    id: lam.app-studio.phone-canvas
+- assertVisible: "^QA Original$"
+- tapOn: "^QA Page 2$"
+- assertVisible: "^Bonjor$"
+- tapOn:
+    id: lam.app-studio.code-tab
+- tapOn:
+    id: qa.studio.dirty
+- assertVisible:
+    id: qa.studio.draft.preserved
+- tapOn:
+    id: qa.studio.agent
+- assertVisible: "Le projet a changé. Ton brouillon est conservé.*"
+- assertVisible:
+    id: qa.studio.draft.preserved
+- tapOn:
+    id: lam.app-studio.apply-code
+- assertVisible: "Le projet a changé depuis l’ouverture de ce code.*"
+- assertVisible:
+    id: qa.studio.draft.preserved
+- tapOn:
+    id: lam.app-studio.view-tab
+- assertVisible: "^Bonjour$"
+- tapOn: "^Accueil$"
+- assertVisible: "^QA Original$"

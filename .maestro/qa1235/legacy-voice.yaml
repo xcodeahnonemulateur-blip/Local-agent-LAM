@@ -1,0 +1,31 @@
+appId: com.localagentllm.apple
+name: "Voix iOS 15 : affichage et micro inactif avant action"
+---
+- launchApp:
+    clearState: true
+    permissions:
+      all: deny
+    arguments:
+      lamQALegacy: "${QA_LEGACY}"
+      AppleLanguages: "(fr)"
+- waitForAnimationToEnd:
+    timeout: 3500
+- runFlow:
+    when:
+      visible:
+        id: lam.engine.installer
+    commands:
+      - tapOn: Fermer
+
+- tapOn:
+    id: sarah.composer.action
+- assertVisible: "^Mode vocal$"
+- assertVisible:
+    id: legacy.voice.record
+- assertNotVisible:
+    id: legacy.voice.send
+- takeScreenshot: 01-voix-avant-micro
+- tapOn:
+    id: legacy.voice.close
+- assertVisible:
+    id: sarah.composer.action
