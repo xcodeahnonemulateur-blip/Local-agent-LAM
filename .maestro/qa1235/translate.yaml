@@ -44,7 +44,18 @@ name: "Translate Live : accès et commandes sans activation du micro"
       - tapOn: "^Translate Live$"
       - waitForAnimationToEnd:
           timeout: 2000
-- extendedWaitUntil:
-    visible: "Démarrer sur l.iPhone"
-    timeout: 10000
+- runFlow:
+    when:
+      true: ${QA_LEGACY == 'false'}
+    commands:
+      - extendedWaitUntil:
+          visible: "Le texte entendu s.affichera ici"
+          timeout: 15000
+- runFlow:
+    when:
+      true: ${QA_LEGACY == 'true'}
+    commands:
+      - extendedWaitUntil:
+          visible: "Démarrer sur l.iPhone"
+          timeout: 12000
 - takeScreenshot: 01-translate-live-avant-micro

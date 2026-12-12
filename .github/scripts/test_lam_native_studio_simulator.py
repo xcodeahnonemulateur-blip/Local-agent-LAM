@@ -34,7 +34,9 @@ class StudioSimulator(unittest.TestCase):
     def test_selected_project_can_open_and_navigate_inside_phone(self):
         for phrase in ("private func simulatorContent", "project.screens.first",
                        "StudioCanvas(board: item, onLink:", "screenID = destination",
-                       "screenID: $simulatorScreenID", "simulatorProjectVisible = true", "screenID ?? initialScreen",
+                       "SimulatorLaunch(projectID: projectID, screenID: screenID)",
+                       "initialScreenID: launch.screenID", "@State private var showsProject = true",
+                       "_screenID = State(initialValue: initialScreenID)", "prototypeVisibility: $showsProject", "screenID ?? initialScreen",
                        "LAMNativePhoneSimulator(prototype: LAMSimPrototype(name: project.name",
                        "Button(action: openDemoSimulator)"):
             self.assertIn(phrase, STUDIO)

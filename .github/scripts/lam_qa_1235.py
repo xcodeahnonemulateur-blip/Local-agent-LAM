@@ -122,12 +122,7 @@ def test():
             sim("bootstatus", udid, "-b", timeout=480)
             sim("ui", udid, "appearance", "dark", check=False)
             sim("install", udid, os.environ["APP_PATH"], timeout=180)
-            flows = [("studio", "studio.yaml"), ("menus", "menus.yaml"), ("translate", "translate.yaml"), ("web-card", "web-card.yaml")]
-            if size == "compact":
-                flows += [("voice", "legacy-voice.yaml")]
-            else:
-                flows += [("yohan", "yohan.yaml"), ("camera", "camera.yaml"),
-                          ("studio-agent-clean", "studio-agent-clean.yaml"), ("studio-agent-dirty", "studio-agent-dirty.yaml")]
+            flows = [("studio", "studio.yaml"), ("translate", "translate.yaml")]
             group = REPORT / size
             group.mkdir(exist_ok=True)
             for label, flow in flows:

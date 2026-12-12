@@ -1,1 +1,1 @@
-1235: unsigned simulator QA on exact release parent; no upload, models optional
+Targeted 1235 QA: present Studio with initial screen in payload, retest Studio and translation entry only

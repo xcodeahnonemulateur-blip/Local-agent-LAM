@@ -710,10 +710,9 @@ struct LAMAppStudioView: View {
     private struct SimulatorLaunch: Identifiable {
         let id = UUID()
         let projectID: String?
+        let screenID: String?
     }
     @State private var simulatorLaunch: SimulatorLaunch?
-    @State private var simulatorProjectVisible = false
-    @State private var simulatorScreenID: String?
     @State private var errorText: String?
 
     var body: some View {
@@ -806,22 +805,17 @@ struct LAMAppStudioView: View {
     }
 
     private func openProjectSimulator(_ projectID: String, screenID: String) {
-        simulatorScreenID = screenID
-        simulatorProjectVisible = true
-        simulatorLaunch = SimulatorLaunch(projectID: projectID)
+        simulatorLaunch = SimulatorLaunch(projectID: projectID, screenID: screenID)
     }
 
     private func openDemoSimulator() {
-        simulatorScreenID = nil
-        simulatorProjectVisible = false
-        simulatorLaunch = SimulatorLaunch(projectID: nil)
+        simulatorLaunch = SimulatorLaunch(projectID: nil, screenID: nil)
     }
 
     @ViewBuilder private func simulatorContent(_ launch: SimulatorLaunch) -> some View {
         if let id = launch.projectID, let project = workspace.projects.first(where: { $0.id == id }) {
-            let content = StudioSimulatorProjectPreview(project: project, screenID: $simulatorScreenID)
-            LAMNativePhoneSimulator(prototype: LAMSimPrototype(name: project.name, content: AnyView(content)),
-                                    prototypeVisibility: $simulatorProjectVisible)
+            StudioPresentedProjectSimulator(project: project, initialScreenID: launch.screenID)
+                .id(launch.id)
         } else {
             LAMNativePhoneSimulator()
         }
@@ -1504,6 +1498,24 @@ private struct StudioNativeEditor: View {
 }
 
 /// The same live project canvas used by the editor, scaled to the simulated phone.
+@available(iOS 15.0, *)
+private struct StudioPresentedProjectSimulator: View {
+    let project: StudioProject
+    @State private var screenID: String?
+    @State private var showsProject = true
+
+    init(project: StudioProject, initialScreenID: String?) {
+        self.project = project
+        _screenID = State(initialValue: initialScreenID)
+    }
+
+    var body: some View {
+        let content = StudioSimulatorProjectPreview(project: project, screenID: $screenID)
+        LAMNativePhoneSimulator(prototype: LAMSimPrototype(name: project.name, content: AnyView(content)),
+                                prototypeVisibility: $showsProject)
+    }
+}
+
 @available(iOS 15.0, *)
 private struct StudioSimulatorProjectPreview: View {
     let project: StudioProject
