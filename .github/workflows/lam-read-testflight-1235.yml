@@ -1,0 +1,71 @@
+name: Read existing TestFlight build 1235
+on:
+  push:
+    branches: [ops/lam-read-testflight-1235]
+    paths: [.github/workflows/lam-read-testflight-1235.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Lire seulement la candidate 1235 et ses états TestFlight
+        env:
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/lam-asc-check"
+          "$RUNNER_TEMP/lam-asc-check/bin/python" -m pip --quiet install 'PyJWT[crypto]==2.10.1' 'requests==2.32.3'
+          "$RUNNER_TEMP/lam-asc-check/bin/python" - <<'PY'
+          from __future__ import annotations
+          import base64, os, re, time
+          import jwt, requests
+          APP="6836798813"
+          EXPECTED_PRE="3.1.2"
+          EXPECTED_BUILD="1235"
+          secret=os.environ["APP_STORE_CONNECT_PRIVATE_KEY"]
+          if "BEGIN PRIVATE KEY" not in secret: secret=base64.b64decode(secret).decode()
+          def authorization():
+              now=int(time.time())
+              return jwt.encode({"iss":os.environ["APP_STORE_CONNECT_ISSUER_ID"],"iat":now,"exp":now+600,"aud":"appstoreconnect-v1"}, secret, algorithm="ES256", headers={"kid":os.environ["APP_STORE_CONNECT_KEY_ID"],"typ":"JWT"})
+          base="https://api.appstoreconnect.apple.com/v1"
+          def read(path, query=None):
+              r=requests.get(base+path,params=query,headers={"Authorization":f"Bearer {authorization()}"},timeout=30,allow_redirects=False)
+              if r.status_code != 200: print(f"Apple GET HTTP {r.status_code}"); return None
+              return r.json()
+          def state(x): return x if isinstance(x,str) and re.fullmatch(r"[A-Z_]{1,60}",x) else "UNKNOWN"
+          for retry in range(1):
+              result=read("/builds",{"filter[app]":APP,"filter[version]":EXPECTED_BUILD,"include":"preReleaseVersion","limit":10})
+              if result is None: raise SystemExit(2)
+              versions={x["id"]:x["attributes"].get("version") for x in result.get("included",[]) if x.get("type")=="preReleaseVersions"}
+              matching=[b for b in result["data"] if b["attributes"].get("version")==EXPECTED_BUILD and
+                        versions.get((b.get("relationships",{}).get("preReleaseVersion",{}).get("data") or {}).get("id"))==EXPECTED_PRE]
+              if matching:
+                  b=matching[0]
+                  bid=b["id"]
+                  if re.fullmatch(r"[a-zA-Z0-9_-]+",bid) is None: raise SystemExit(2)
+                  a=b["attributes"]
+                  print("Build Apple : 3.1.2 (1235)")
+                  p=state(a.get("processingState"))
+                  print("Traitement Apple :", p, flush=True)
+                  if p in {"FAILED","INVALID"} or a.get("expired") is True: raise SystemExit(2)
+                  if p=="VALID":
+                      d=read(f"/builds/{bid}/buildBetaDetail")
+                      beta=state(d["data"]["attributes"].get("internalBuildState")) if d else "UNKNOWN"
+                      print("État TestFlight interne :",beta,flush=True)
+                      ga=read("/betaGroups",{"filter[app]":APP,"fields[betaGroups]":"hasAccessToAllBuilds,isInternalGroup","limit":200})
+                      gb=read(f"/builds/{bid}/betaGroups",{"fields[betaGroups]":"isInternalGroup","limit":200})
+                      all_builds=bool(ga and any(x["attributes"].get("isInternalGroup") is True and x["attributes"].get("hasAccessToAllBuilds") is True for x in ga["data"]))
+                      assigned=bool(gb and any(x["attributes"].get("isInternalGroup") is True for x in gb["data"]))
+                      if beta in {"READY_FOR_BETA_TESTING","IN_BETA_TESTING"} and (all_builds or assigned):
+                          print("Disponibilité TestFlight interne confirmée par Apple.")
+                          break
+              
+          else:
+              print("Disponibilité interne de la 1235 non confirmée.")
+              raise SystemExit(2)
+          PY
