@@ -1,0 +1,114 @@
+appId: com.localagentllm.apple
+name: "iPhone compact : centrage et navigation"
+---
+- launchApp:
+    clearState: true
+    permissions:
+      all: deny
+    arguments:
+      lamQACompact: "true"
+      AppleLanguages: "(fr)"
+- extendedWaitUntil:
+    visible:
+      id: '^(lam\.engine\.installer\.close|legacy\.menu\.button)$'
+    timeout: 35000
+- runFlow:
+    when:
+      visible:
+        id: lam.engine.installer.close
+    commands:
+      - tapOn:
+          id: lam.engine.installer.close
+- tapOn:
+    id: legacy.mode.vision
+- assertVisible:
+    id: legacy.vision.bureau
+- assertVisible:
+    id: legacy.vision.agent-picker
+- tapOn:
+    id: legacy.mode.chat
+- assertVisible:
+    id: sarah.composer.field
+- takeScreenshot: compact-top-bar
+- tapOn:
+    id: legacy.menu.button
+- tapOn:
+    id: legacy.menu.apps
+- tapOn:
+    id: lam.apps.create-app
+- assertVisible:
+    id: lam.app-studio.create-empty
+- swipe:
+    start: 0%, 45%
+    end: 70%, 45%
+    duration: 350
+- tapOn:
+    id: legacy.catalog.close
+- tapOn:
+    id: legacy.menu.button
+- tapOn:
+    id: legacy.menu.connections
+- assertVisible: "^Sur l’iPhone$"
+- tapOn:
+    id: legacy.catalog.close
+- tapOn:
+    id: legacy.menu.button
+- tapOn:
+    id: legacy.menu.settings
+- assertVisible:
+    id: lam.settings.language
+- tapOn:
+    id: lam.settings.language
+- assertVisible:
+    id: lam.settings.language.system
+- swipe:
+    start: 0%, 45%
+    end: 70%, 45%
+    duration: 350
+- scrollUntilVisible:
+    element:
+      id: legacy.settings.headphones
+    direction: DOWN
+- tapOn:
+    id: legacy.settings.headphones
+- assertVisible: "^AirPods et traduction$"
+- swipe:
+    start: 0%, 45%
+    end: 70%, 45%
+    duration: 350
+- scrollUntilVisible:
+    element:
+      id: legacy.settings.creation
+    direction: DOWN
+- tapOn:
+    id: legacy.settings.creation
+- assertVisible: "^Création locale$"
+- swipe:
+    start: 0%, 45%
+    end: 70%, 45%
+    duration: 350
+- scrollUntilVisible:
+    element:
+      id: legacy.settings.about
+    direction: DOWN
+- tapOn:
+    id: legacy.settings.about
+- assertVisible: "^À propos$"
+- swipe:
+    start: 0%, 45%
+    end: 70%, 45%
+    duration: 350
+- tapOn:
+    id: legacy.catalog.close
+- tapOn:
+    id: legacy.menu.button
+- tapOn:
+    id: legacy.menu.skills
+- tapOn:
+    id: legacy.skills.translate
+- assertVisible:
+    id: legacy.translate.title
+- tapOn:
+    id: legacy.mode.chat
+- assertVisible:
+    id: sarah.composer.field

@@ -56,12 +56,13 @@ def choose(group, pool):
     return None
 
 
-def create_compact_if_possible():
+def create_compact_if_possible(exact_only=False):
     inputs = json.loads(sim("list", "devicetypes", "-j", capture_output=True).stdout)
     runtimes = json.loads(sim("list", "runtimes", "-j", capture_output=True).stdout)["runtimes"]
     types = {x["name"]: x["identifier"] for x in inputs["devicetypes"]}
     allowed = [r for r in runtimes if ".iOS-" in r["identifier"] and r.get("isAvailable")]
-    for model in ("iPhone 7", "iPhone SE (3rd generation)", "iPhone SE (2nd generation)"):
+    models = ("iPhone 7",) if exact_only else ("iPhone 7", "iPhone SE (3rd generation)", "iPhone SE (2nd generation)")
+    for model in models:
         if model not in types:
             continue
         for runtime in reversed(allowed):
@@ -88,6 +89,15 @@ def audit():
     }
     if os.environ.get("LAM_QA_IPAD_ONLY") == "1":
         matrix.pop("compact")
+    compact_settings = os.environ.get("LAM_QA_COMPACT_SETTINGS_ONLY") == "1"
+    if compact_settings:
+        matrix = {"compact": BASE / "compact-settings.yaml"}
+        # Try to boot an exact model even when the runner does not precreate it.
+        exact = choose("compact", [entry for entry in pool if entry[1]["name"] == "iPhone 7" and ".iOS-15-" in entry[0]])
+        if exact is None:
+            exact = create_compact_if_possible(exact_only=True)
+        if exact is not None:
+            pool.insert(0, exact)
     for group, flow in matrix.items():
         dest = REPORT / group
         dest.mkdir(exist_ok=True)
