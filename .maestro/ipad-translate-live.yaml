@@ -28,12 +28,13 @@ appId: com.localagentllm.apple
 - takeScreenshot: ipad-chat-portrait
 - tapOn:
     id: sarah.menu.button
+# The iPad exposes the actual button label, but not the nested SwiftUI ID.
 - extendedWaitUntil:
     visible:
-      id: lam.drawer.skills
+      text: "^Skills$"
     timeout: 10000
 - tapOn:
-    id: lam.drawer.skills
+    text: "^Skills$"
 - extendedWaitUntil:
     visible:
       id: lam.skills.translate
