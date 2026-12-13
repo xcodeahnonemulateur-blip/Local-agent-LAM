@@ -2204,6 +2204,43 @@ private struct AboutSettingsView: View {
                 }
             }
 
+            Section("Traduction et voix locales") {
+                Label("OpenAI Whisper · whisper.cpp", systemImage: "waveform")
+                Text("La transcription vocale s’exécute sur l’iPhone avec le modèle Whisper d’OpenAI et le moteur libre whisper.cpp. Elle n’utilise pas d’API OpenAI en ligne.")
+                    .font(.footnote)
+                    .foregroundColor(.secondary)
+
+                #if canImport(Translation) && compiler(>=6.2)
+                if #available(iOS 26.0, *) {
+                    Label("Traduction Apple", systemImage: "character.bubble")
+                    Text("La traduction peut utiliser les packs Apple déjà installés, lorsque la paire de langues est prise en charge.")
+                        .font(.footnote)
+                        .foregroundColor(.secondary)
+                }
+                #endif
+                if TranslationEngine.shared.isGoogleOfflineAvailable {
+                    Label("Google ML Kit · traduction sur l’appareil", systemImage: "character.bubble")
+                    Text("Utilise les packs de langues Google déjà téléchargés. Une connexion peut être nécessaire la première fois pour installer ces packs.")
+                        .font(.footnote)
+                        .foregroundColor(.secondary)
+                }
+
+                Label("Voix de l’iPhone · Apple AVSpeechSynthesizer", systemImage: "speaker.wave.2")
+                Text("La lecture utilise les voix de synthèse iOS disponibles sur cet iPhone. Ce service système Apple ne nécessite pas d’abonnement dans LAM et n’est pas open source.")
+                    .font(.footnote)
+                    .foregroundColor(.secondary)
+            }
+            .accessibilityIdentifier("lam.about.local-technologies")
+
+            if #available(iOS 16.0, *) {
+                Section("Studio vidéo · doublage hébreu → français") {
+                    Text("Apple Vision peut lire les sous-titres visibles lorsque la reconnaissance de l’hébreu est disponible. Sinon, le Studio peut transcrire le son avec Whisper ou importer un fichier SRT.")
+                    Text("Une voix française de l’iPhone lit le texte traduit. AVFoundation ajuste le niveau du son original et exporte le mixage en MP4. Le traitement ne transmet pas la vidéo à un serveur.")
+                }
+                .font(.footnote)
+                .accessibilityIdentifier("lam.about.video-technologies")
+            }
+
             Section("Informations légales") {
                 NavigationLink(destination: LegalNoticesView()) {
                     SettingsHomeRow(
@@ -2348,6 +2385,16 @@ private struct LegalNoticesView: View {
                         .font(.footnote)
                         .foregroundColor(.secondary)
                     Link("Projet ACE-Step 1.5", destination: URL(string: "https://github.com/ace-step/ACE-Step-1.5")!)
+                }
+
+                if TranslationEngine.shared.isGoogleOfflineAvailable {
+                    Section("Google ML Kit · traduction sur l’appareil") {
+                        Text("Google ML Kit traite la traduction sur l’iPhone avec des packs de langues téléchargeables. L’indication « Traduit par Google » accompagne les résultats de ce moteur.")
+                            .font(.footnote)
+                        if let url = URL(string: "https://developers.google.com/ml-kit/language/translation/translation-terms") {
+                            Link("Conditions et attribution de la traduction ML Kit", destination: url)
+                        }
+                    }
                 }
 
                 Section("Composants Apple") {
