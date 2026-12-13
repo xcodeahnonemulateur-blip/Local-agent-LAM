@@ -1,0 +1,48 @@
+appId: com.localagentllm.apple
+name: "Le vrai iPhone du site démarre dans le Studio"
+---
+- launchApp:
+    clearState: true
+    permissions:
+      all: deny
+    arguments:
+      lamQACompact: "true"
+      AppleLanguages: "(fr)"
+- runFlow:
+    when:
+      visible:
+        id: lam.engine.installer
+    commands:
+      - tapOn: "^Fermer$"
+- extendedWaitUntil:
+    visible:
+      id: legacy.menu.button
+    timeout: 35000
+- tapOn:
+    id: legacy.menu.button
+- tapOn:
+    id: legacy.menu.apps
+- tapOn:
+    id: lam.apps.create-app
+- extendedWaitUntil:
+    visible:
+      id: lam.app-studio.create-empty
+    timeout: 12000
+- tapOn:
+    id: lam.app-studio.create-empty
+- extendedWaitUntil:
+    visible:
+      text: "Studio HTML first frame"
+    timeout: 15000
+- takeScreenshot: 01-studio-first-frame
+- tapOn:
+    id: lam.app-studio.code-tab
+- assertVisible:
+    id: lam.app-studio.code-editor
+- tapOn:
+    id: lam.app-studio.view-tab
+- assertVisible: "Studio HTML first frame"
+- tapOn:
+    id: lam.app-studio.add-button
+- assertVisible: "Studio HTML first frame"
+- takeScreenshot: 02-studio-edited-in-place
