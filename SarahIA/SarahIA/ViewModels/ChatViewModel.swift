@@ -1240,7 +1240,9 @@ public final class ChatViewModel: ObservableObject {
                            "cree un motion design", "cree moi un motion design",
                            "genere un motion design", "genere moi un motion design",
                            "ouvre motion design", "je veux creer un motion design",
-                           "ouvre l atelier motion design", "peux tu faire un motion design"]
+                           "ouvre l atelier motion design", "peux tu faire un motion design",
+                           "studio video", "ouvre le studio video", "doublage video",
+                           "double cette video", "double ma video"]
         return invocations.contains { phrase == $0 || phrase.hasPrefix($0 + " ") }
     }
 
@@ -1340,7 +1342,7 @@ public final class ChatViewModel: ObservableObject {
             let dismissVoice = isShowingVoiceOrbModal
             stopVoiceConversation()
             isShowingVoiceOrbModal = false
-            let reply = "🎬 Raphaël ouvre Motion Design. Choisis la vidéo, le titre et, si tu veux, une voix off. Rien ne sera envoyé en ligne."
+            let reply = "🎬 Raphaël ouvre le Studio vidéo. Importe ta vidéo pour la doubler en français ou ajouter un titre et une voix off. Rien ne sera envoyé en ligne."
             appendMessage(Message(content: reply, isFromUser: false))
             let conversation = currentConversationId
             DispatchQueue.main.asyncAfter(deadline: .now() + (dismissVoice ? 0.4 : 0)) { [weak self] in

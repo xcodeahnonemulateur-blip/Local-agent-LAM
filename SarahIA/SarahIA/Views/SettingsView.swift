@@ -1102,7 +1102,7 @@ struct SkillsSettingsView: View {
                 .accessibilityIdentifier("lam.skills.website")
                 if #available(iOS 16.0, *) {
                     Button { showsMotionDesign = true } label: {
-                        SettingsCapabilityTile(title: "Motion Design", detail: "Raphaël · Vidéo et voix off sur iPhone",
+                        SettingsCapabilityTile(title: "Studio vidéo", detail: "Doublage hors ligne, montage et voix off",
                                                icon: "film", tint: .pink, actionable: true)
                     }
                     .buttonStyle(.plain)

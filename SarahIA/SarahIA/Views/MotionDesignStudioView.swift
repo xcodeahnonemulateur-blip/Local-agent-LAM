@@ -3,6 +3,9 @@ import UniformTypeIdentifiers
 @preconcurrency import AVFoundation
 import CoreText
 import QuartzCore
+import Vision
+import AVKit
+import AudioToolbox
 
 /// Raphaël's local motion-design pilot. Present as a sheet only after an explicit user tap.
 @available(iOS 16.0, *)
@@ -10,6 +13,15 @@ import QuartzCore
 struct MotionDesignStudioView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var importOpen = false
+    @State private var importsSubtitles = false
+    @State private var dub = true
+    @State private var cues: [MotionDubCue] = []
+    @State private var captionMode = MotionCaptionMode.automatic
+    @State private var originalVolume = 0.19
+    @State private var dubVoiceID = ""
+    @State private var analysisStage: String?
+    @State private var dubTask: Task<Void, Never>?
+    @State private var preview: AVPlayer?
     @State private var input: URL?
     @State private var output: URL?
     @State private var title = ""
@@ -26,49 +38,76 @@ struct MotionDesignStudioView: View {
         NavigationStack {
             Form {
                 Section("Vidéo locale") {
-                    Button(input == nil ? "Importer une vidéo" : "Changer de vidéo") { importOpen = true }
+                    Button(input == nil ? "Importer une vidéo" : "Changer de vidéo") { importsSubtitles = false; importOpen = true }
                         .disabled(busy)
                     if let input { Label(input.lastPathComponent, systemImage: "film").lineLimit(1) }
+                    if let preview { VideoPlayer(player: preview).frame(height: 180) }
                     Text("Monte une vidéo jusqu’à 3 minutes. Rien n’est envoyé en ligne.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
-                Section("Animation") {
-                    TextField("Ton titre", text: $title)
-                        .onChange(of: title) { value in if value.count > 70 { title = String(value.prefix(70)) } }
-                    Picker("Entrée du titre", selection: $style) {
-                        ForEach(MotionTitleStyle.allCases) { Text($0.rawValue).tag($0) }
-                    }
+                Picker("Montage", selection: $dub) {
+                    Text("Doublage hébreu → français").tag(true)
+                    Text("Titre et voix off").tag(false)
                 }
-                Section("Voix off (facultative)") {
-                    TextField("Le texte à lire", text: $narration, axis: .vertical)
-                        .lineLimit(3...7)
-                        .onChange(of: narration) { value in
-                            if value.count > 800 { narration = String(value.prefix(800)) }
-                        }
-                    Picker("Voix de l’iPhone", selection: $voiceID) {
-                        Text("Choisir une voix").tag("")
-                        ForEach(voices, id: \.identifier) { voice in
-                            Text(Self.voiceLabel(voice)).tag(voice.identifier)
+                if dub { dubbingControls }
+                if !dub {
+                    Section("Animation") {
+                        TextField("Ton titre", text: $title)
+                            .onChange(of: title) { value in if value.count > 70 { title = String(value.prefix(70)) } }
+                        Picker("Entrée du titre", selection: $style) {
+                            ForEach(MotionTitleStyle.allCases) { Text($0.rawValue).tag($0) }
                         }
                     }
-                    Text("Voix système gratuites. La liste dépend des voix proposées par ton iPhone ; aucun téléchargement n’est lancé ici.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                    Section("Voix off (facultative)") {
+                        TextField("Le texte à lire", text: $narration, axis: .vertical)
+                            .lineLimit(3...7)
+                            .onChange(of: narration) { value in
+                                if value.count > 800 { narration = String(value.prefix(800)) }
+                            }
+                        Picker("Voix de l’iPhone", selection: $voiceID) {
+                            Text("Choisir une voix").tag("")
+                            ForEach(voices, id: \.identifier) { voice in
+                                Text(Self.voiceLabel(voice)).tag(voice.identifier)
+                            }
+                        }
+                        Text("Voix système gratuites. La liste dépend des voix proposées par ton iPhone ; aucun téléchargement n’est lancé ici.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
                 Section("MP4") {
-                    Button("Générer le montage") { export() }
-                        .disabled(busy || input == nil || cleanTitle.isEmpty || (!cleanNarration.isEmpty && voiceID.isEmpty))
-                    if busy { ProgressView("Préparation du montage sur l’iPhone…") }
+                    if dub {
+                        Button("Exporter la vidéo doublée") { exportDub() }
+                            .disabled(busy || input == nil || cues.isEmpty || cues.contains { $0.french.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+                    } else {
+                        Button("Générer le montage") { export() }
+                            .disabled(busy || input == nil || cleanTitle.isEmpty || (!cleanNarration.isEmpty && voiceID.isEmpty))
+                    }
+                    if busy { ProgressView(analysisStage ?? "Préparation du montage sur l’iPhone…") }
                     if let details { Text(details).font(.footnote) }
                     if let output, !busy { ShareLink(item: output) { Label("Partager le MP4", systemImage: "square.and.arrow.up") } }
                 }
             }
             .disabled(busy)
-            .navigationTitle("Motion Design")
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fermer") { dismiss() } } }
+            .navigationTitle("Studio vidéo")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    if let dubTask { Button("Annuler") { dubTask.cancel() } }
+                    else { Button("Fermer") { dismiss() }.disabled(busy) }
+                }
+            }
             .interactiveDismissDisabled(busy)
-            .fileImporter(isPresented: $importOpen, allowedContentTypes: [.movie]) { result in
+            .fileImporter(isPresented: $importOpen, allowedContentTypes: importsSubtitles
+                          ? [.plainText, UTType(filenameExtension: "srt") ?? .plainText] : [.movie]) { result in
+                if importsSubtitles {
+                    switch result {
+                    case .success(let url): analyzeDub(subtitles: url)
+                    case .failure(let error): details = error.localizedDescription
+                    }
+                    return
+                }
                 switch result {
-                case let .success(picked):
+                case .success(let picked):
+                    preview?.pause()
                     busy = true
                     details = nil
                     Task {
@@ -79,16 +118,127 @@ struct MotionDesignStudioView: View {
                             }.value
                             if let input { try? FileManager.default.removeItem(at: input.deletingLastPathComponent()) }
                             input = local
+                            preview = AVPlayer(url: local)
+                            cues = []
                             output = nil
                         } catch { details = error.localizedDescription }
                     }
                 case let .failure(error): details = error.localizedDescription
                 }
             }
+
         }
         .onDisappear {
+            preview?.pause()
             if let input, !busy { try? FileManager.default.removeItem(at: input.deletingLastPathComponent()) }
             // Exported items remain in temporary storage for an outstanding share sheet or OS cleanup.
+        }
+    }
+
+    private var dubbingControls: some View {
+        Group {
+            Section("Sous-titres ou voix d’origine") {
+                Picker("Source", selection: $captionMode) {
+                    ForEach(MotionCaptionMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                Button("Analyser et traduire sur l’iPhone") { analyzeDub() }.disabled(input == nil)
+                Button("Importer un fichier .srt") { importsSubtitles = true; importOpen = true }.disabled(input == nil)
+                Button("Préparer les langues (Internet, une fois)") {
+                    TranslationEngine.shared.prepareOfflinePacks(for: ["he", "fr"])
+                    details = "Préparation demandée. Relance l’analyse après le téléchargement des langues."
+                }
+                Text("Le doublage n’envoie ni son ni texte en ligne. Utilise les packs de traduction déjà installés et une voix française de l’iPhone.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            Section("Mixage") {
+                Picker("Voix française", selection: $dubVoiceID) {
+                    Text("Automatique").tag("")
+                    ForEach(voices.filter { $0.language.hasPrefix("fr-") }, id: \.identifier) {
+                        Text(Self.voiceLabel($0)).tag($0.identifier)
+                    }
+                }
+                Slider(value: $originalVolume, in: 0...1)
+                    .accessibilityLabel("Volume original pendant la voix française")
+                Text("Son original pendant la voix française : \(Int(originalVolume * 100)) %")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            if !cues.isEmpty {
+                Section("Vérifier et corriger le français") {
+                    ForEach($cues) { $cue in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(String(format: "%.1f s", cue.start)).font(.caption.monospacedDigit())
+                            Text(cue.hebrew).foregroundStyle(.secondary)
+                            TextField("Saisir la traduction", text: $cue.french, axis: .vertical)
+                        }
+                    }
+                    if cues.contains(where: \.google) {
+                        Text("Traduit par Google").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+
+    private func analyzeDub(subtitles: URL? = nil) {
+        guard let input, !busy else { return }
+        preview?.pause()
+        busy = true
+        output = nil
+        preview = AVPlayer(url: input)
+        details = nil
+        let mode = captionMode
+        analysisStage = "Détection du texte hébreu…"
+        dubTask = Task {
+            defer { busy = false; analysisStage = nil; dubTask = nil }
+            do {
+                let scanner = Task.detached(priority: .userInitiated) {
+                    try await MotionDubAnalysis.read(input, mode: mode, subtitles: subtitles)
+                }
+                let found = try await withTaskCancellationHandler(operation: {
+                    try await scanner.value
+                }, onCancel: { scanner.cancel() })
+                analysisStage = "Traduction sur l’iPhone…"
+                var translated: [MotionDubCue] = []
+                for item in found {
+                    try Task.checkCancellation()
+                    var cue = item
+                    if let result = await TranslationEngine.shared.translateDetailed(
+                        text: cue.hebrew, sourceLang: "he", targetLang: .french,
+                        quality: .best, allowModelDownload: false
+                    ), result.engine != .none, !MotionDubAnalysis.hasHebrew(result.text),
+                       result.text != cue.hebrew {
+                        cue.french = result.text
+                        cue.google = result.engine == .googleOffline
+                    }
+                    translated.append(cue)
+                }
+                try Task.checkCancellation()
+                cues = translated
+                let missing = cues.filter { $0.french.isEmpty }.count
+                let source = subtitles != nil ? "SRT" : (found.first?.source ?? "Analyse")
+                details = missing == 0 ? "\(source) : \(cues.count) passages. Relis le français avant d’exporter."
+                    : "\(source) : \(missing) passage(s) sans traduction fiable. Corrige-les ou installe les langues, puis relance l’analyse."
+            } catch is CancellationError { details = "Analyse annulée." }
+              catch { details = error.localizedDescription }
+        }
+    }
+
+    private func exportDub() {
+        guard let input, !busy, !cues.isEmpty else { return }
+        preview?.pause()
+        busy = true
+        output = nil
+        details = nil
+        analysisStage = "Création et mixage de la voix française…"
+        dubTask = Task {
+            defer { busy = false; analysisStage = nil; dubTask = nil }
+            do {
+                let result = try await MotionDesignExporter.renderDub(input: input, cues: cues, volume: Float(originalVolume), voiceID: dubVoiceID)
+                output = result
+                preview = AVPlayer(url: result)
+                details = "Le MP4 doublé est prêt."
+            } catch is CancellationError { details = "Export annulé." }
+              catch { details = error.localizedDescription }
         }
     }
 
@@ -119,6 +269,218 @@ struct MotionDesignStudioView: View {
                 details = "Le MP4 est prêt."
             } catch { details = error.localizedDescription }
         }
+    }
+}
+
+private enum MotionCaptionMode: String, CaseIterable {
+    case automatic = "Automatique"
+    case visual = "Sous-titres à l’écran"
+    case audio = "Piste audio (Whisper)"
+}
+
+private struct MotionDubCue: Identifiable {
+    let id = UUID()
+    var start: Double
+    var end: Double
+    let hebrew: String
+    let source: String
+    var french = ""
+    var google = false
+}
+
+private enum MotionDubError: LocalizedError {
+    case noCaptions, noAudio, unsupportedOCR, invalidSRT, emptyTranslation, longPassage(Double)
+    var errorDescription: String? {
+        switch self {
+        case .noCaptions: return "Aucun passage hébreu reconnu. Essaie la piste audio ou importe les sous-titres SRT."
+        case .noAudio: return "Piste audio absente ou moteur Whisper local indisponible."
+        case .unsupportedOCR: return "Cet iPhone ne reconnaît pas le texte hébreu à l’écran. Utilise Whisper ou un fichier SRT."
+        case .invalidSRT: return "Le fichier ne contient pas de sous-titres hébreux SRT valides pour cette vidéo."
+        case .emptyTranslation: return "Chaque passage doit avoir une traduction française avant le mixage."
+        case let .longPassage(time): return String(format: "La voix dépasse le passage à %.1f s. Raccourcis sa traduction sans perdre le sens.", time)
+        }
+    }
+}
+
+private enum MotionDubAnalysis {
+    private static let pcmRate = 16_000
+
+    static func hasHebrew(_ text: String) -> Bool {
+        text.unicodeScalars.contains { (0x05D0...0x05EA).contains($0.value) || (0xFB1D...0xFB4F).contains($0.value) }
+    }
+
+    static func read(_ file: URL, mode: MotionCaptionMode, subtitles: URL?) async throws -> [MotionDubCue] {
+        let asset = AVURLAsset(url: file)
+        guard let video = try await asset.loadTracks(withMediaType: .video).first else { throw MotionError.noVideo }
+        let range = try await video.load(.timeRange)
+        let duration = range.duration.seconds
+        guard duration.isFinite, duration > 0.1 else { throw MotionError.noVideo }
+        guard duration <= 180 else { throw MotionError.tooLong }
+        if let subtitles {
+            let open = subtitles.startAccessingSecurityScopedResource()
+            defer { if open { subtitles.stopAccessingSecurityScopedResource() } }
+            guard (try subtitles.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? Int.max) <= 1_000_000 else {
+                throw MotionDubError.invalidSRT
+            }
+            let cues = parseSRT(try String(contentsOf: subtitles, encoding: .utf8), duration: duration)
+            guard !cues.isEmpty else { throw MotionDubError.invalidSRT }
+            return cues
+        }
+        if mode != .audio {
+            do {
+                let found = try recognizeCaptions(asset, range: range)
+                if !found.isEmpty { return found }
+            } catch MotionDubError.unsupportedOCR {
+                if mode == .visual { throw MotionDubError.unsupportedOCR }
+            }
+        }
+        if mode != .visual {
+            guard LiveWhisperTranscriber.isAvailable,
+                  let sound = try await asset.loadTracks(withMediaType: .audio).first else { throw MotionDubError.noAudio }
+            let soundRange = try await sound.load(.timeRange)
+            let audioRange = soundRange.intersection(range)
+            let found = try await recognizeAudio(asset, track: sound, region: audioRange, origin: range.start)
+            if !found.isEmpty { return found }
+        }
+        throw MotionDubError.noCaptions
+    }
+
+    static func parseSRT(_ raw: String, duration: Double) -> [MotionDubCue] {
+        let lines = raw.replacingOccurrences(of: "\u{feff}", with: "")
+            .replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+            .replacingOccurrences(of: #"
+[	 ]*
++"#, with: "\n\n", options: .regularExpression)
+        var output: [MotionDubCue] = []
+        for block in lines.components(separatedBy: "\n\n") {
+            let rows = block.components(separatedBy: "\n")
+            guard let index = rows.firstIndex(where: { $0.contains("-->") }) else { continue }
+            let boundaries = rows[index].components(separatedBy: "-->")
+            guard boundaries.count == 2, let from = seconds(boundaries[0]), let to = seconds(boundaries[1]),
+                  from < duration, to > from else { continue }
+            let text = rows.dropFirst(index + 1).joined(separator: " ")
+                .replacingOccurrences(of: "<[^>]*>", with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty, text.count <= 350, hasHebrew(text) else { continue }
+            output.append(MotionDubCue(start: from, end: min(to, duration), hebrew: text, source: "SRT"))
+        }
+        return output.sorted { $0.start < $1.start }
+    }
+
+    private static func seconds(_ value: String) -> Double? {
+        let time = value.split(whereSeparator: \.isWhitespace).first ?? ""
+        let parts = time.replacingOccurrences(of: ",", with: ".").split(separator: ":")
+        guard parts.count == 3, let h = Int(parts[0]), let m = Int(parts[1]), let s = Double(parts[2]),
+              h >= 0, (0..<60).contains(m), s.isFinite, (0..<60).contains(s) else { return nil }
+        return Double(h) * 3600 + Double(m) * 60 + s
+    }
+
+    private static func recognizeCaptions(_ asset: AVAsset, range: CMTimeRange) throws -> [MotionDubCue] {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = true
+        guard let locale = try request.supportedRecognitionLanguages().first(where: {
+            $0 == "he" || $0.hasPrefix("he-")
+        }) else { throw MotionDubError.unsupportedOCR }
+        request.recognitionLanguages = [locale]
+        request.regionOfInterest = CGRect(x: 0.05, y: 0.04, width: 0.90, height: 0.34)
+        let images = AVAssetImageGenerator(asset: asset)
+        images.appliesPreferredTrackTransform = true
+        images.maximumSize = CGSize(width: 1280, height: 1280)
+        images.requestedTimeToleranceBefore = CMTime(seconds: 0.08, preferredTimescale: 600)
+        images.requestedTimeToleranceAfter = images.requestedTimeToleranceBefore
+        var output: [MotionDubCue] = []
+        let duration = range.duration.seconds
+        for second in stride(from: 0.0, to: duration, by: 0.5) {
+            try Task.checkCancellation()
+            let frame = CMTime(seconds: second, preferredTimescale: 600) + range.start
+            guard let image = try? images.copyCGImage(at: frame, actualTime: nil) else { continue }
+            let text: String = autoreleasepool {
+                guard (try? VNImageRequestHandler(cgImage: image, options: [:]).perform([request])) != nil else { return "" }
+                return (request.results ?? []).sorted { $0.boundingBox.midY > $1.boundingBox.midY }
+                    .compactMap { $0.topCandidates(1).first }
+                    .filter { $0.confidence >= 0.45 && hasHebrew($0.string) }
+                    .map(\.string).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            guard !text.isEmpty, text.count <= 350 else { continue }
+            let end = min(second + 0.5, duration)
+            if let last = output.last, last.hebrew == text, second <= last.end + 0.51 {
+                output[output.count - 1].end = end
+            } else {
+                output.append(MotionDubCue(start: second, end: end, hebrew: text, source: "Sous-titres à l’écran"))
+            }
+        }
+        return output.filter { $0.end - $0.start >= 0.70 }
+    }
+
+    private static func recognizeAudio(_ asset: AVAsset, track: AVAssetTrack,
+                                       region: CMTimeRange, origin: CMTime) async throws -> [MotionDubCue] {
+        guard region.isValid, region.duration.seconds > 0 else { throw MotionDubError.noAudio }
+        let reader = try AVAssetReader(asset: asset)
+        reader.timeRange = region
+        let format: [String: Any] = [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: pcmRate, AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true,
+            AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false
+        ]
+        let stream = AVAssetReaderAudioMixOutput(audioTracks: [track], audioSettings: format)
+        stream.alwaysCopiesSampleData = false
+        guard reader.canAdd(stream) else { throw MotionDubError.noAudio }
+        reader.add(stream)
+        guard reader.startReading() else { throw reader.error ?? MotionDubError.noAudio }
+        defer { if reader.status == .reading { reader.cancelReading() } }
+        var pcm: [Float] = []
+        var firstPTS: CMTime?
+        while let buffer = stream.copyNextSampleBuffer() {
+            try Task.checkCancellation()
+            if firstPTS == nil { firstPTS = CMSampleBufferGetPresentationTimeStamp(buffer) }
+            guard let format = CMSampleBufferGetFormatDescription(buffer),
+                  let spec = CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee,
+                  spec.mSampleRate == Double(pcmRate), spec.mChannelsPerFrame == 1,
+                  spec.mBitsPerChannel == 32, spec.mFormatFlags & kAudioFormatFlagIsFloat != 0,
+                  let block = CMSampleBufferGetDataBuffer(buffer) else { throw MotionDubError.noAudio }
+            let length = CMBlockBufferGetDataLength(block)
+            guard length % MemoryLayout<Float>.size == 0 else { throw MotionDubError.noAudio }
+            var part = [Float](repeating: 0, count: length / MemoryLayout<Float>.size)
+            let status = part.withUnsafeMutableBytes { bytes -> OSStatus in
+                guard let destination = bytes.baseAddress else { return noErr }
+                return CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: destination)
+            }
+            guard status == noErr else { throw MotionDubError.noAudio }
+            pcm.append(contentsOf: part)
+        }
+        guard reader.status == .completed else { throw reader.error ?? MotionDubError.noAudio }
+        var cues: [MotionDubCue] = []
+        let presentation = firstPTS?.isNumeric == true ? (firstPTS ?? region.start) : region.start
+        let offset = max(0, (presentation - origin).seconds)
+        // Prefer a quiet edge within the last 2.5 seconds of each 10-second chunk.
+        let hop = pcmRate / 5
+        func loudness(_ lo: Int, _ hi: Int) -> Float {
+            pcm[lo..<hi].reduce(Float(0)) { $0 + $1 * $1 } / Float(max(1, hi - lo))
+        }
+        var start = 0
+        while start < pcm.count {
+            try Task.checkCancellation()
+            let nominalEnd = min(pcm.count, start + pcmRate * 10)
+            var end = nominalEnd
+            if end < pcm.count {
+                end = stride(from: nominalEnd - hop * 12, through: nominalEnd, by: hop).min {
+                    loudness($0 - hop, $0) < loudness($1 - hop, $1)
+                } ?? nominalEnd
+            }
+            var first = start
+            var last = end
+            while first + hop < last && loudness(first, first + hop) < 0.000_03 { first += hop }
+            while last - hop > first && loudness(last - hop, last) < 0.000_03 { last -= hop }
+            if last - first >= pcmRate / 3, loudness(first, last) >= 0.000_03,
+               let text = await LiveWhisperTranscriber.shared.transcribe(Array(pcm[first..<last]), language: "he"),
+               hasHebrew(text), text.count <= 350 {
+                cues.append(MotionDubCue(start: offset + Double(first) / Double(pcmRate),
+                                         end: offset + Double(last) / Double(pcmRate), hebrew: text, source: "Whisper local"))
+            }
+            start = end
+        }
+        return cues
     }
 }
 
@@ -336,11 +698,128 @@ private enum MotionDesignExporter {
         return out
     }
 
-    private static func synthesize(_ text: String, voice: AVSpeechSynthesisVoice, to url: URL) async throws {
+    static func renderDub(input: URL, cues: [MotionDubCue], volume: Float, voiceID: String) async throws -> URL {
+        let source = AVURLAsset(url: input)
+        guard let video = try await source.loadTracks(withMediaType: .video).first else { throw MotionError.noVideo }
+        let range = try await video.load(.timeRange)
+        let duration = range.duration.seconds
+        guard duration.isFinite, duration > 0.1 else { throw MotionError.noVideo }
+        guard duration <= 180 else { throw MotionError.tooLong }
+        guard !cues.isEmpty, cues.allSatisfy({ !$0.french.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+        else { throw MotionDubError.emptyTranslation }
+
+        let frenchVoices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("fr-") }
+        let selected = voiceID.isEmpty
+            ? (frenchVoices.first { $0.language == "fr-FR" && $0.quality == .default } ?? frenchVoices.first)
+            : frenchVoices.first { $0.identifier == voiceID }
+        guard let voice = selected else { throw MotionError.noVoice }
+        let folder = try MotionLocalFiles.folder("Doublage")
+        let segments = folder.appendingPathComponent("segments", isDirectory: true)
+        var keep = false
+        defer { try? FileManager.default.removeItem(at: keep ? segments : folder) }
+        try FileManager.default.createDirectory(at: segments, withIntermediateDirectories: false)
+        let composition = AVMutableComposition()
+        guard let image = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid),
+              let narration = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
+        else { throw MotionError.exportFailed }
+        try image.insertTimeRange(range, of: video, at: .zero)
+        image.preferredTransform = try await video.load(.preferredTransform)
+        var originalControls: AVMutableAudioMixInputParameters?
+        if let sourceSound = try await source.loadTracks(withMediaType: .audio).first,
+           let target = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
+            let soundRange = try await sourceSound.load(.timeRange)
+            let overlap = range.intersection(soundRange)
+            if overlap.isValid, overlap.duration.seconds > 0 {
+                try target.insertTimeRange(overlap, of: sourceSound, at: overlap.start - range.start)
+                originalControls = AVMutableAudioMixInputParameters(track: target)
+            }
+        }
+
+        let ordered = cues.sorted { $0.start < $1.start }
+        var duck: [(start: Double, end: Double)] = []
+        func time(_ seconds: Double) -> CMTime { CMTime(seconds: seconds, preferredTimescale: 48_000) }
+        var position = 0.0
+        for (index, cue) in ordered.enumerated() {
+            try Task.checkCancellation()
+            let line = cue.french.trimmingCharacters(in: .whitespacesAndNewlines)
+            let start = max(position, cue.start)
+            let nextStart = index < ordered.count - 1 ? min(duration, ordered[index + 1].start) : duration
+            // A short extension into a pause is nicer than rushing every line.
+            let room = min(nextStart, cue.end + 1.2) - start
+            guard room >= 0.2, line.count <= 350 else { throw MotionDubError.longPassage(cue.start) }
+            let speechURL = segments.appendingPathComponent("voix-\(index).caf")
+            let rate = min(0.59, AVSpeechUtteranceDefaultSpeechRate + (Double(line.count) / room > 15 ? 0.08 : 0))
+            try await synthesize(line, voice: voice, to: speechURL, rate: rate)
+            let speech = AVURLAsset(url: speechURL)
+            guard let track = try await speech.loadTracks(withMediaType: .audio).first else { throw MotionError.audioFailed }
+            let segment = try await track.load(.timeRange)
+            let natural = segment.duration.seconds
+            guard natural.isFinite, natural > 0 else { throw MotionError.audioFailed }
+            // Never cut a word to fit the slot. Correct or shorten the French when too dense.
+            guard natural <= room * 1.22 else { throw MotionDubError.longPassage(cue.start) }
+            try narration.insertTimeRange(segment, of: track, at: time(start))
+            let fitted = min(room, natural)
+            if natural > room {
+                narration.scaleTimeRange(CMTimeRange(start: time(start), duration: segment.duration),
+                                         toDuration: time(fitted))
+            }
+            position = start + fitted
+            if let last = duck.last, start - last.end < 0.24 {
+                duck[duck.count - 1].end = position
+            } else {
+                duck.append((start, position))
+            }
+        }
+
+        let original = min(1, max(0, volume))
+        if let originalControls {
+            originalControls.setVolume(1, at: .zero)
+            for entry in duck {
+                let rampFrom = max(0, entry.start - 0.12)
+                if rampFrom < entry.start {
+                    originalControls.setVolumeRamp(fromStartVolume: 1, toEndVolume: original,
+                                                   timeRange: CMTimeRange(start: time(rampFrom), end: time(entry.start)))
+                }
+                originalControls.setVolume(original, at: time(entry.start))
+                let rampTo = min(duration, entry.end + 0.12)
+                if rampTo > entry.end {
+                    originalControls.setVolumeRamp(fromStartVolume: original, toEndVolume: 1,
+                                                   timeRange: CMTimeRange(start: time(entry.end), end: time(rampTo)))
+                }
+            }
+        }
+        let voiceControls = AVMutableAudioMixInputParameters(track: narration)
+        voiceControls.setVolume(0.94, at: .zero)
+        let mix = AVMutableAudioMix()
+        mix.inputParameters = [voiceControls] + (originalControls.map { [$0] } ?? [])
+        guard let session = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetHighestQuality),
+              session.supportedFileTypes.contains(.mp4) else { throw MotionError.exportFailed }
+        session.audioMix = mix
+        let output = folder.appendingPathComponent("Doublage français.mp4")
+        session.outputURL = output
+        session.outputFileType = .mp4
+        try await withTaskCancellationHandler(operation: {
+            try Task.checkCancellation()
+            try await withCheckedThrowingContinuation { (waiter: CheckedContinuation<Void, Error>) in
+                session.exportAsynchronously {
+                    switch session.status {
+                    case .completed: waiter.resume()
+                    case .cancelled: waiter.resume(throwing: CancellationError())
+                    default: waiter.resume(throwing: session.error ?? MotionError.exportFailed)
+                    }
+                }
+            }
+        }, onCancel: { session.cancelExport() })
+        keep = true
+        return output
+    }
+
+    private static func synthesize(_ text: String, voice: AVSpeechSynthesisVoice, to url: URL, rate: Float = AVSpeechUtteranceDefaultSpeechRate) async throws {
         let synth = AVSpeechSynthesizer()
         defer { _ = synth.stopSpeaking(at: .immediate) }
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = voice
+        utterance.rate = rate
         try await withCheckedThrowingContinuation { (waiter: CheckedContinuation<Void, Error>) in
             let writer = MotionSpeechWriter(url, continuation: waiter)
             synth.write(utterance) { writer.append($0) }
