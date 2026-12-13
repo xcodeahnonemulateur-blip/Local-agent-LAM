@@ -23,8 +23,10 @@ name: "iPhone compact : centrage et navigation"
     id: legacy.mode.vision
 - assertVisible:
     id: legacy.vision.bureau
+# SwiftUI merges the parent's ID onto the Menu on iOS 26.
+# "Sarah" is the actual picker label exposed in the captured hierarchy.
 - assertVisible:
-    id: legacy.vision.agent-picker
+    text: "^Sarah$"
 - tapOn:
     id: legacy.mode.chat
 - assertVisible:

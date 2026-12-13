@@ -32,10 +32,8 @@ jobs:
           [[ "$GITHUB_REF_NAME" == qa/lam-1236-compact-settings ]]
           xcodebuild -version | tee "$LAM_SIM_ARTIFACTS/xcode.txt"
           xcrun simctl list -j runtimes | tee "$LAM_SIM_ARTIFACTS/runtimes.json"
-          # Prefer the exact model and a real iOS 15 runtime when Xcode offers it.
-          if ! xcrun simctl list runtimes | grep -Eq '^iOS 15\.[5-9]'; then
-            python3 -c 'import subprocess; subprocess.run(["xcodebuild", "-downloadPlatform", "iOS", "-buildVersion", "15.5"], timeout=180, check=True)' > "$LAM_SIM_ARTIFACTS/ios15-install.txt" 2>&1 || true
-          fi
+          # iOS 15.5 was unavailable to Xcode 26.6 on this runner. Use iOS 15 if
+          # already present, or record the explicitly named compact fallback.
           xcrun simctl list -j runtimes | tee "$LAM_SIM_ARTIFACTS/runtimes-after.json"
           python3 .github/scripts/lam_qa_1236_devices.py patch
 

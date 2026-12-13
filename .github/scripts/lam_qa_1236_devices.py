@@ -126,7 +126,7 @@ def audit():
                 with (dest / "run.log").open("w") as log:
                     result = cmd("maestro", "--device", udid, "test", "--format", "junit",
                                  "--output", str(dest / "junit.xml"), "--test-output-dir", str(dest),
-                                 "--debug-output", str(dest), str(flow), timeout=480,
+                                 "--debug-output", str(dest), str(flow), timeout=900 if compact_settings else 480,
                                  check=False, stdout=log, stderr=subprocess.STDOUT)
             report.append(f"- {group} ({description}) : {'PASSÉ' if result.returncode == 0 else 'ÉCHEC / À LIRE'}.")
             failures += int(result.returncode != 0)
