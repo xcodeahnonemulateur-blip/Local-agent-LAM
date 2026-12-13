@@ -472,12 +472,21 @@ def test():
         phone, watch, desc = select_pair()
         lines.append(f"- Appareils réellement jumelés par CoreSimulator : {desc}.")
         OUT.write_text("\n".join(lines) + "\n")
-        sim("boot", phone, check=False)
-        sim("boot", watch, check=False)
-        sim("bootstatus", phone, "-b", timeout=380)
-        sim("bootstatus", watch, "-b", timeout=380)
-        pair_id, pair_info = paired(phone, watch)
-        lines.append(f"- Paire présente après démarrage : état CoreSimulator {pair_info.get('state', 'non retourné')}.")
+        # Concurrent first-boot migrations previously blocked both pair inventory and
+        # phone UI commands after bootstatus. Prove each phone is responsive before
+        # booting the already-paired Watch; pair metadata was checked by select_pair.
+        for device, label in ((phone, "iPhone"), (watch, "Watch")):
+            sim("boot", device, check=False)
+            sim("bootstatus", device, "-b", timeout=480)
+            for attempt in range(3):
+                probe = sim("listapps", device, check=False, timeout=50)
+                if probe.returncode == 0:
+                    lines.append(f"- {label} prêt après démarrage : inventaire embarqué accessible (essai {attempt + 1}).")
+                    break
+                time.sleep(8)
+            else:
+                raise RuntimeError(f"{label} CoreSimulator is not responding after boot; no app or notification result")
+        lines.append("- Inventaire de la paire vérifié avant démarrage ; état WatchConnectivity mesuré dans chaque app.")
         if not Path(os.environ["APP_PATH"]).is_dir() or not Path(os.environ["WATCH_APP_PATH"]).is_dir():
             raise RuntimeError("App non compilée")
         phone_app, watch_app = map(Path, (os.environ["APP_PATH"], os.environ["WATCH_APP_PATH"]))

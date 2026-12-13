@@ -1,1 +1,1 @@
-Trace each actual WatchConnectivity and notification callback during the locked iPhone request. No upload.
+Trace lock-screen delivery on a pair booted sequentially. Bounded app inventory readiness check. No upload.
