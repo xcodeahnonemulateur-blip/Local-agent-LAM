@@ -120,6 +120,16 @@ def patch():
     #endif
 
     func sceneChanged(_ phase: ScenePhase) {'''),
+        ("        resumeProbeSentAt = now\n        WCSession.default.sendMessage(payload, replyHandler:", '''        resumeProbeSentAt = now
+        #if DEBUG && targetEnvironment(simulator)
+        lamPairQAMark("watch-interactive-start-send")
+        #endif
+        WCSession.default.sendMessage(payload, replyHandler:'''),
+        ("                self.resumeProbeID = nil\n                self.requestOpenNotice(payload: payload, allowRelay: true)", '''                self.resumeProbeID = nil
+                #if DEBUG && targetEnvironment(simulator)
+                lamPairQAMark("watch-interactive-start-error")
+                #endif
+                self.requestOpenNotice(payload: payload, allowRelay: true)'''),
     ], WRITER)
     patch_one(PHONE, [
         ("            name: UIApplication.didBecomeActiveNotification, object: nil)\n    }", '''            name: UIApplication.didBecomeActiveNotification, object: nil)
@@ -463,7 +473,9 @@ def test():
                 lines.append(f"  - Toucher simulé de notification (pas de notification reçue) : ouvre l’écran={tap_opens}, aucun micro démarré={tap_no_mic}.")
             lines.append("  - Ces contrôles n’autorisent pas la sortie de bêta à eux seuls.")
         locked_ok = False
-        if phone_started and phone_screen and stopped:
+        lines.append(f"- Trafic Watch Start : envoi interactif={marker(w_dir, 'watch-interactive-start-send')}, erreur remontée par WCSession={marker(w_dir, 'watch-interactive-start-error')}.")
+        latest_phone = snapshot(p_dir, "phone", "before-lock") or {}
+        if watch_local_stop and latest_phone.get("sessionActive") is False:
             for marker_name in ("phone-entered-background", "phone-background-notice-enqueued", "phone-stopped-watch-source"):
                 (p_dir / ("lam-pair-" + marker_name)).unlink(missing_ok=True)
             (w_dir / "lam-pair-watch-command-start-ran").unlink(missing_ok=True)
@@ -482,7 +494,7 @@ def test():
             lines.append(f"- Notification locale demandée par LAM sur vrai relais : {notice_enqueued}; carte verrouillée touchée et écran ouvert : {locked_ok}.")
             command(w_dir, "stop")
         else:
-            lines.append("- Verrouillage et notification non exercés : les prérequis Start/Affichage/Stop au premier plan ne sont pas satisfaits.")
+            lines.append("- Verrouillage et notification non exercés : la montre ou le téléphone ne sont pas revenus à une session locale inactive.")
         status = 0 if phone_started and phone_screen and stopped and locked_ok else 1
     except (RuntimeError, ValueError, OSError, AssertionError, subprocess.SubprocessError) as e:
         lines.append(f"- Audit interrompu : {type(e).__name__} : {e}.")

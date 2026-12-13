@@ -1,6 +1,7 @@
 appId: com.localagentllm.apple
 name: Retour au Chat avant le test de la notification
 ---
+- setOrientation: LANDSCAPE_LEFT
 - tapOn:
     id: lam.translate-live.close
 - extendedWaitUntil:
