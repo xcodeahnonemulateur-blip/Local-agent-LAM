@@ -41,6 +41,35 @@ jobs:
           done
           echo "::error::Fin de la 1235 non confirmée. Aucune autre compilation lancée."
           exit 1
+      - name: Vérifier en lecture seule que la build 1236 ne figure pas chez Apple
+        env:
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/lam-asc-preflight"
+          "$RUNNER_TEMP/lam-asc-preflight/bin/python" -m pip --quiet install 'PyJWT[crypto]==2.10.1' 'requests==2.32.3'
+          "$RUNNER_TEMP/lam-asc-preflight/bin/python" - <<'PY'
+          import base64, os, time
+          import jwt, requests
+          key = os.environ["APP_STORE_CONNECT_PRIVATE_KEY"]
+          if "BEGIN PRIVATE KEY" not in key:
+              key = base64.b64decode(key).decode()
+          now = int(time.time())
+          auth = jwt.encode({"iss": os.environ["APP_STORE_CONNECT_ISSUER_ID"], "iat": now,
+                             "exp": now + 600, "aud": "appstoreconnect-v1"},
+                            key, algorithm="ES256", headers={"kid": os.environ["APP_STORE_CONNECT_KEY_ID"], "typ": "JWT"})
+          result = requests.get("https://api.appstoreconnect.apple.com/v1/builds",
+                                params={"filter[app]": "6836798813", "filter[version]": "1236", "limit": 1},
+                                headers={"Authorization": "Bearer " + auth}, timeout=30, allow_redirects=False)
+          if result.status_code != 200:
+              raise SystemExit(f"État Apple non vérifié (HTTP {result.status_code}) ; aucun lancement.")
+          data = result.json().get("data")
+          if not isinstance(data, list) or data:
+              raise SystemExit("Une build 1236 existe déjà, ou la réponse Apple est inattendue ; aucun lancement.")
+          print("Aucune build 1236 présente chez Apple.")
+          PY
       - name: Demander une seule compilation Codemagic
         id: start
         env:
