@@ -141,11 +141,14 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
 
     // MARK: - Démarrage / Arrêt
 
-    public func startPipeline(with languagePair: LiveLanguagePair) {
+    private var allowsAppleSpeechPrompt = true
+
+    public func startPipeline(with languagePair: LiveLanguagePair, allowAppleSpeechPrompt: Bool = true) {
         runOnMain { [weak self] in
             guard let self = self else { return }
             self.stopPipelineOnMain()
             self.currentLanguagePair = languagePair
+            self.allowsAppleSpeechPrompt = allowAppleSpeechPrompt
             self.isPipelineRunning = true
             self.hasShownUnavailableNotice = false
             self.appleEmptyTerminations = 0
@@ -171,7 +174,9 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
             // The on-device model can listen immediately, including while Apple’s
             // optional Speech permission is not determined. No cloud speech is required.
             self.startRecognitionSession()
-            guard !self.isRecognitionReady else { return }
+            // A Watch command may arrive before the phone user can answer a system dialog.
+            // Whisper and already-authorized on-device Speech still work without this prompt.
+            guard !self.isRecognitionReady, allowAppleSpeechPrompt else { return }
             self.requestSpeechAuthorizationIfNeeded { [weak self] authorized in
                 guard let self = self,
                       self.isPipelineRunning,
@@ -192,7 +197,7 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
                 || newPair.targetLanguage != self.currentLanguagePair.targetLanguage
             self.currentLanguagePair = newPair
             if needsRestart && self.isPipelineRunning {
-                self.startPipeline(with: newPair)
+                self.startPipeline(with: newPair, allowAppleSpeechPrompt: self.allowsAppleSpeechPrompt)
             } else if !newPair.isVoiceEnabled, self.speechSynthesizer.isSpeaking {
                 // Le bouton Muet coupe immédiatement la lecture puis reprend le micro.
                 self.speakingUtterance = nil

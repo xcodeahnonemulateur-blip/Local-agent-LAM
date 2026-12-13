@@ -258,7 +258,7 @@ public final class LiveTranslationSession: ObservableObject {
         } catch {
             lastError = "Sortie audio iPhone : \(error.localizedDescription)"
         }
-        pipeline.startPipeline(with: languagePair)
+        pipeline.startPipeline(with: languagePair, allowAppleSpeechPrompt: false)
         isActive = true
         beginWatchAudioMonitor()
         #if canImport(UIKit)
@@ -389,14 +389,14 @@ public final class LiveTranslationSession: ObservableObject {
         englishAccent = accent
         // Changing pronunciation only does not reset in-flight source recognition.
         if isActive && languagePair.sourceLanguage == "en" {
-            pipeline.startPipeline(with: languagePair)
+            pipeline.startPipeline(with: languagePair, allowAppleSpeechPrompt: microphoneSource != .watch)
         }
     }
 
     public func setLanguages(_ pair: LiveLanguagePair) {
         languagePair = pair
         if isActive {
-            pipeline.startPipeline(with: pair)
+            pipeline.startPipeline(with: pair, allowAppleSpeechPrompt: microphoneSource != .watch)
         }
     }
 
