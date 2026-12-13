@@ -366,9 +366,7 @@ private enum MotionDubAnalysis {
     static func parseSRT(_ raw: String, duration: Double) -> [MotionDubCue] {
         let lines = raw.replacingOccurrences(of: "\u{feff}", with: "")
             .replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
-            .replacingOccurrences(of: #"
-[	 ]*
-+"#, with: "\n\n", options: .regularExpression)
+            .replacingOccurrences(of: #"\n[\t ]*\n+"#, with: "\n\n", options: .regularExpression)
         var output: [MotionDubCue] = []
         for block in lines.components(separatedBy: "\n\n") {
             let rows = block.components(separatedBy: "\n")
