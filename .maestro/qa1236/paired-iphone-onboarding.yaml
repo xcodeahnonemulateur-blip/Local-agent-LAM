@@ -1,0 +1,36 @@
+appId: com.localagentllm.apple
+name: Premier lancement iPhone sans alerte bloquante
+---
+- launchApp:
+    stopApp: false
+    permissions:
+      notifications: allow
+    arguments:
+      lamPairedQA: "YES"
+- tapOn:
+    text: "^(Allow|Autoriser)$"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: '^(lam\.engine\.installer\.close|sarah\.mode\.chat)$'
+    timeout: 35000
+- runFlow:
+    when:
+      visible:
+        id: lam.engine.installer.close
+    commands:
+      - tapOn:
+          id: lam.engine.installer.close
+      - extendedWaitUntil:
+          notVisible:
+            id: lam.engine.installer.close
+          timeout: 10000
+- extendedWaitUntil:
+    visible:
+      id: sarah.mode.chat
+    timeout: 35000
+- assertVisible:
+    id: sarah.composer.field
+- assertNotVisible:
+    text: "^(Allow|Autoriser)$"
+- takeScreenshot: iphone-home-unobstructed

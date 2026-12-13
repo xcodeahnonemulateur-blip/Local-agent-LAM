@@ -1,0 +1,15 @@
+appId: com.localagentllm.apple
+name: L’écran iPhone répond au démarrage depuis la Watch
+---
+- tapOn:
+    text: "^(OK|Allow|Autoriser)$"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: lam.translate-live.microphone
+    timeout: 20000
+- assertVisible:
+    id: lam.translate-live.translated
+- assertVisible:
+    id: lam.translate-live.source
+- takeScreenshot: iphone-translate-live-from-watch
