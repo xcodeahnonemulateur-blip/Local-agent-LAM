@@ -1,0 +1,390 @@
+#!/usr/bin/env python3
+"""Pair real CoreSimulator runtimes, install both unsigned apps, exercise WatchConnectivity."""
+import json
+import os
+from pathlib import Path
+import plistlib
+import re
+import subprocess
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parents[2]
+REPORT = Path(os.environ.get("LAM_SIM_ARTIFACTS", "paired-sim-results")).resolve()
+WATCH = ROOT / "SarahIA/SarahiaWatch/SarahiaWatchApp.swift"
+PHONE = ROOT / "SarahIA/SarahIA/Services/SarahWatchBridge.swift"
+REPORT.mkdir(parents=True, exist_ok=True)
+LOG = REPORT / "simctl.txt"
+OUT = REPORT / "result.md"
+
+WRITER = '''
+#if DEBUG && targetEnvironment(simulator)
+private func lamPairQAMark(_ name: String) {
+    guard UserDefaults.standard.bool(forKey: "lamPairedQA") else { return }
+    let dir = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents")
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    try? Data("observed\\n".utf8).write(to: dir.appendingPathComponent("lam-pair-\\(name)"), options: .atomic)
+}
+private func lamPairQASnapshot(_ name: String, _ fields: [String: Any]) {
+    guard UserDefaults.standard.bool(forKey: "lamPairedQA"),
+          let data = try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys]) else { return }
+    let dir = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents")
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    try? data.write(to: dir.appendingPathComponent("lam-pair-\\(name)-snapshot.json"), options: .atomic)
+}
+#endif
+'''
+
+
+def patch_one(path, changes, append=""):
+    text = path.read_text()
+    for old, new in changes:
+        assert text.count(old) == 1, f"QA hook no longer matches {path.name}: {old[:80]}"
+        text = text.replace(old, new)
+    path.write_text(text + append)
+
+
+def patch():
+    patch_one(WATCH, [
+        ("            WatchHomeView()\n                .environmentObject(link)", '''            Group {
+                #if DEBUG && targetEnvironment(simulator)
+                if UserDefaults.standard.bool(forKey: "lamPairedQA") {
+                    WatchListeningView(mode: .translate)
+                        .task { await link.lamPairQAControl() }
+                } else {
+                    WatchHomeView()
+                }
+                #else
+                WatchHomeView()
+                #endif
+            }
+                .environmentObject(link)'''),
+        ("    func sceneChanged(_ phase: ScenePhase) {", '''    #if DEBUG && targetEnvironment(simulator)
+    @MainActor
+    func lamPairQAControl() async {
+        lamPairQAMark("watch-view")
+        let dir = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents")
+        while !Task.isCancelled {
+            let wc = WCSession.default
+            lamPairQASnapshot("watch", [
+                "active": sceneIsActive,
+                "activation": wc.activationState.rawValue,
+                "companionAppInstalled": wc.isCompanionAppInstalled,
+                "reachable": wc.isReachable,
+                "recordPermission": AVAudioSession.sharedInstance().recordPermission.rawValue,
+                "recordPermissionGranted": AVAudioSession.sharedInstance().recordPermission == .granted,
+                "isStarting": isStarting,
+                "waiting": isWaitingForStart,
+                "recording": isRecording,
+                "capturing": isMicCapturing,
+                "audioAcceptedByPhone": isPhoneReceiving,
+                "status": message
+            ])
+            if sceneIsActive { lamPairQAMark("watch-active") }
+            if WCSession.default.activationState == .activated {
+                lamPairQAMark("watch-wc-activated")
+                if WCSession.default.isCompanionAppInstalled { lamPairQAMark("watch-companion-installed") }
+                if WCSession.default.isReachable { lamPairQAMark("watch-phone-reachable") }
+            }
+            if isMicCapturing { lamPairQAMark("watch-mic-buffer") }
+            if isPhoneReceiving { lamPairQAMark("watch-audio-ack") }
+            for command in ["start", "stop"] {
+                let signal = dir.appendingPathComponent("lam-pair-command-\\(command)")
+                if FileManager.default.fileExists(atPath: signal.path) {
+                    try? FileManager.default.removeItem(at: signal)
+                    if command == "start" { start(mode: "translate") }
+                    else { stop() }
+                    lamPairQAMark("watch-command-\\(command)-ran")
+                }
+            }
+            do { try await Task.sleep(nanoseconds: 350_000_000) } catch { return }
+        }
+    }
+    #endif
+
+    func sceneChanged(_ phase: ScenePhase) {'''),
+    ], WRITER)
+    patch_one(PHONE, [
+        ("            name: UIApplication.didBecomeActiveNotification, object: nil)\n    }", '''            name: UIApplication.didBecomeActiveNotification, object: nil)
+        #if DEBUG && targetEnvironment(simulator)
+        if UserDefaults.standard.bool(forKey: "lamPairedQA") {
+            Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+                guard let self else { return }
+                let wc = WCSession.default
+                let state = UIApplication.shared.applicationState
+                let live = LiveTranslationSession.shared
+                let fields: [String: Any] = [
+                    "appState": state.rawValue, "active": state == .active,
+                    "activation": wc.activationState.rawValue, "paired": wc.isPaired,
+                    "watchAppInstalled": wc.isWatchAppInstalled, "reachable": wc.isReachable,
+                    "sessionActive": live.isActive, "watchIsSource": live.microphoneSource == .watch
+                ]
+                UNUserNotificationCenter.current().getNotificationSettings { settings in
+                    var snapshot = fields
+                    snapshot["notificationsAuthorized"] = settings.authorizationStatus == .authorized
+                    snapshot["notificationStatus"] = settings.authorizationStatus.rawValue
+                    lamPairQASnapshot("phone", snapshot)
+                }
+                withExtendedLifetime(self) {}
+            }
+        }
+        #endif
+    }'''),
+        ("        updateStatus(session)\n        DispatchQueue.main.async { SarahPushRelayClient.shared.syncWatchCredentials() }", '''        updateStatus(session)
+        #if DEBUG && targetEnvironment(simulator)
+        if state == .activated && session.isPaired { lamPairQAMark("phone-wc-paired") }
+        #endif
+        DispatchQueue.main.async { SarahPushRelayClient.shared.syncWatchCredentials() }'''),
+        ("        let live = LiveTranslationSession.shared\n        guard isFreshRequest(requestedAt), sessionAt.isFinite, sessionAt > 0,", '''        let live = LiveTranslationSession.shared
+        #if DEBUG && targetEnvironment(simulator)
+        lamPairQAMark("phone-received-start")
+        #endif
+        guard isFreshRequest(requestedAt), sessionAt.isFinite, sessionAt > 0,'''),
+        ("        NotificationCenter.default.post(name: .sarahPresentLiveTranslation, object: nil)\n        return readinessReply(live)", '''        NotificationCenter.default.post(name: .sarahPresentLiveTranslation, object: nil)
+        #if DEBUG && targetEnvironment(simulator)
+        lamPairQAMark("phone-started-watch-source")
+        if LiveSpeechTranslationPipeline.shared.isRecognitionReady { lamPairQAMark("phone-recognizer-ready") }
+        #endif
+        return readinessReply(live)'''),
+        ("            if live.isActive && live.microphoneSource == .watch { live.stop(notifyWatch: false) }",'''            if live.isActive && live.microphoneSource == .watch {
+                live.stop(notifyWatch: false)
+                #if DEBUG && targetEnvironment(simulator)
+                if !live.isActive { lamPairQAMark("phone-stopped-watch-source") }
+                #endif
+            }'''),
+        ("                            self.launchNoticeSessionAt = sessionAt",'''                            self.launchNoticeSessionAt = sessionAt
+                            #if DEBUG && targetEnvironment(simulator)
+                            lamPairQAMark("phone-background-notice-enqueued")
+                            #endif'''),
+    ], WRITER)
+    # Recognition model weights intentionally not downloaded; start/stop/transport can be tested independently.
+
+
+def sim(*args, timeout=100, check=True):
+    try:
+        p = subprocess.run(["xcrun", "simctl", *map(str, args)], check=False,
+                           capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired as e:
+        with LOG.open("a") as out:
+            out.write(f"\n{args!r}: timeout {timeout}s\n")
+        if check:
+            raise RuntimeError(f"simctl timed out: {args[:2]}") from e
+        return subprocess.CompletedProcess(args, 124, "", "timeout")
+    with LOG.open("a") as out:
+        out.write(f"\n{args!r} rc={p.returncode}\n{p.stdout}{p.stderr}")
+    if check and p.returncode:
+        raise RuntimeError(f"simctl failed: {args[:2]}")
+    return p
+
+
+def bundle(path):
+    return plistlib.loads((path / "Info.plist").read_bytes())["CFBundleIdentifier"]
+
+
+def versions():
+    listing = json.loads(sim("list", "-j").stdout)
+    r = [x for x in listing["runtimes"] if x.get("isAvailable")]
+    nums = lambda x: tuple(int(n) for n in x["version"].split("."))
+    ios = sorted((x for x in r if ".iOS-" in x["identifier"]),
+                 key=lambda x: (not x["version"].startswith("18."), nums(x)))
+    watch = sorted((x for x in r if ".watchOS-" in x["identifier"]), key=nums)
+    types = {x["name"]: x for x in listing["devicetypes"]}
+    phones = ["iPhone 14", "iPhone 15", "iPhone 16", "iPhone 17", "iPhone 17 Pro"]
+    watches = sorted((x for x in types if x.startswith("Apple Watch") and "(" in x),
+                     key=lambda x: (not x.startswith("Apple Watch SE"), x))
+    for p_os in ios:
+        phone_major = nums(p_os)[0]
+        matching = [x for x in watch if nums(x)[0] == phone_major or
+                    (phone_major < 20 and nums(x)[0] == phone_major - 7)]
+        for p in phones:
+            if p not in types:
+                continue
+            for w_os in matching:
+                for w in watches:
+                    p_type, w_type = types[p], types[w]
+                    if p_type.get("minRuntimeVersion", 0) > packed(nums(p_os)):
+                        continue
+                    if w_type.get("minRuntimeVersion", 0) > packed(nums(w_os)):
+                        continue
+                    yield p, p_os, p_type, w, w_os, w_type
+
+
+def packed(parts):
+    nums = (*parts, 0, 0)[:3]
+    return (nums[0] << 16) | (nums[1] << 8) | nums[2]
+
+
+def get_id(s):
+    return next(iter(re.findall(r"[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}", s)), None)
+
+
+def paired(phone, watch):
+    data = json.loads(sim("list", "pairs", "-j").stdout)["pairs"]
+    return next(((key, value) for key, value in data.items()
+                 if value.get("watch", {}).get("udid") == watch and
+                    (value.get("phone") or value.get("companion") or {}).get("udid") == phone), None)
+
+
+def select_pair():
+    sim("help", "pair", check=False)
+    sim("help", "pair_activate", check=False)
+    for count, (pn, pr, pt, wn, wr, wt) in enumerate(versions()):
+        if count >= 30:
+            break
+        p = sim("create", "LAM QA " + pn, pt["identifier"], pr["identifier"], check=False)
+        phone = get_id(p.stdout) if p.returncode == 0 else None
+        if not phone:
+            continue
+        w = sim("create", "LAM QA " + wn, wt["identifier"], wr["identifier"], check=False)
+        watch = get_id(w.stdout) if w.returncode == 0 else None
+        if not watch:
+            sim("delete", phone, check=False)
+            continue
+        outcome = sim("pair", watch, phone, check=False, timeout=45)
+        pair = paired(phone, watch)
+        if outcome.returncode != 0 and not pair:
+            sim("delete", watch, check=False)
+            sim("delete", phone, check=False)
+            continue
+        if not pair:
+            raise RuntimeError("simctl pair returned success but the pair was absent from inventory")
+        sim("pair_activate", pair[0], check=False, timeout=30)
+        return phone, watch, f'{pn} iOS {pr["version"]} / {wn} watchOS {wr["version"]}'
+    raise RuntimeError("No compatible iPhone/Apple Watch simulator pair could be created")
+
+
+def marker(path, name):
+    return (path / ("lam-pair-" + name)).is_file()
+
+
+def wait_for(path, name, timeout):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if marker(path, name):
+            return True
+        time.sleep(0.5)
+    return False
+
+
+def command(path, name):
+    (path / ("lam-pair-command-" + name)).touch()
+
+
+def data_dir(device, identifier):
+    return Path(sim("get_app_container", device, identifier, "data").stdout.strip()) / "Documents"
+
+
+def snapshot(path, identifier, label):
+    source = path / ("lam-pair-" + identifier + "-snapshot.json")
+    try:
+        values = json.loads(source.read_text())
+    except (OSError, ValueError):
+        return None
+    (REPORT / f"{identifier}-{label}.json").write_text(json.dumps(values, indent=2) + "\n")
+    return values
+
+
+def run_maestro(phone, name):
+    flow = ROOT / ".maestro/qa1236" / (name + ".yaml")
+    folder = REPORT / name
+    folder.mkdir(exist_ok=True)
+    env = dict(os.environ, MAESTRO_DRIVER_STARTUP_TIMEOUT="240000")
+    with (folder / "maestro.log").open("w") as log:
+        outcome = subprocess.run(["maestro", "--device", phone, "test",
+                                  "--test-output-dir", str(folder), "--debug-output", str(folder), str(flow)],
+                                 cwd=folder, stdout=log, stderr=subprocess.STDOUT, env=env, timeout=360)
+    return outcome.returncode == 0
+
+
+def test():
+    lines = ["# Audit des simulateurs iPhone ↔ Apple Watch", "",
+             "Aucun compte Apple ni dépôt TestFlight. Pas de modèle téléchargé, de voix réelle ni de montre physique."]
+    phone = watch = p_dir = w_dir = None
+    status = 1
+    try:
+        phone, watch, desc = select_pair()
+        lines.append(f"- Appareils réellement jumelés par CoreSimulator : {desc}.")
+        OUT.write_text("\n".join(lines) + "\n")
+        sim("boot", phone, check=False)
+        sim("boot", watch, check=False)
+        sim("bootstatus", phone, "-b", timeout=380)
+        sim("bootstatus", watch, "-b", timeout=380)
+        pair_id, pair_info = paired(phone, watch)
+        lines.append(f"- Paire présente après démarrage : état CoreSimulator {pair_info.get('state', 'non retourné')}.")
+        if not Path(os.environ["APP_PATH"]).is_dir() or not Path(os.environ["WATCH_APP_PATH"]).is_dir():
+            raise RuntimeError("App non compilée")
+        phone_app, watch_app = map(Path, (os.environ["APP_PATH"], os.environ["WATCH_APP_PATH"]))
+        phone_bundle, watch_bundle = map(bundle, (phone_app, watch_app))
+        assert plistlib.loads((watch_app / "Info.plist").read_bytes())["WKCompanionAppBundleIdentifier"] == phone_bundle
+        sim("install", phone, phone_app, timeout=120)
+        sim("install", watch, watch_app, timeout=120)
+        lines.append("- Les deux applications ont été installées.")
+        sim("privacy", watch, "grant", "microphone", watch_bundle, check=False)
+        sim("launch", phone, phone_bundle, "-lamPairedQA", "YES")
+        sim("io", phone, "screenshot", REPORT / "iphone-before-onboarding.png", check=False)
+        phone_home = run_maestro(phone, "paired-iphone-onboarding")
+        p_dir = data_dir(phone, phone_bundle)
+        wait_for(p_dir, "phone-snapshot.json", 10)
+        phone_pre = snapshot(p_dir, "phone", "before-watch") or {}
+        lines.append(f"- iPhone après autorisation et fermeture de l’installateur : {'accueil vérifié' if phone_home else 'accueil non confirmé, consulter la trace Maestro'}.")
+        lines.append(f"- Autorisation de notifications iOS : {phone_pre.get('notificationsAuthorized', 'non confirmée')}.")
+        sim("io", phone, "screenshot", REPORT / "iphone-after-onboarding.png", check=False)
+        OUT.write_text("\n".join(lines) + "\n")
+        if not phone_home:
+            raise RuntimeError("Écran d’accueil iPhone non confirmé après le prérequis")
+        sim("launch", watch, watch_bundle, "-lamPairedQA", "YES")
+        lines.append("- Exécutables iPhone et Watch réellement lancés.")
+        w_dir = data_dir(watch, watch_bundle)
+        watch_open = wait_for(w_dir, "watch-view", 35)
+        lines.append(f"- Écran Translate Live de la montre exécuté : {'oui' if watch_open else 'non confirmé'}.")
+        sim("io", phone, "screenshot", REPORT / "iphone-launch.png", check=False)
+        sim("io", watch, "screenshot", REPORT / "watch-translate-live.png", check=False)
+        OUT.write_text("\n".join(lines) + "\n")
+        if not watch_open:
+            raise RuntimeError("Watch SwiftUI hook did not start")
+        reachable = wait_for(w_dir, "watch-phone-reachable", 45)
+        lines.append(f"- Portée WatchConnectivity observée par la Watch : {'oui' if reachable else 'non confirmée'}.")
+        watch_pre = snapshot(w_dir, "watch", "before-start") or {}
+        lines.append(f"- Micro Watch Simulator autorisé par le système : {watch_pre.get('recordPermissionGranted', 'non confirmé')}.")
+        command(w_dir, "start")
+        watch_started = wait_for(w_dir, "watch-command-start-ran", 15)
+        assert watch_started, "Watch start command not executed"
+        phone_started = wait_for(p_dir, "phone-started-watch-source", 55)
+        phone_observed = marker(p_dir, "phone-received-start")
+        phone_live = snapshot(p_dir, "phone", "after-watch-start") or {}
+        watch_live = snapshot(w_dir, "watch", "after-start") or {}
+        lines.append(f"- Watch après LIVE : {watch_live.get('status', 'état non observé')!s}; WCSession active={watch_live.get('activation', '?')}, app iPhone installée={watch_live.get('companionAppInstalled', '?')}, joignable={watch_live.get('reachable', '?')}.")
+        lines.append(f"- iPhone pendant LIVE : premier plan={phone_live.get('active', '?')}, WCSession active={phone_live.get('activation', '?')}, jumelé={phone_live.get('paired', '?')}, app Watch installée={phone_live.get('watchAppInstalled', '?')}.")
+        lines.append(f"- Vrai message WatchConnectivity Watch → iPhone reçu : {'oui' if phone_observed else 'non confirmé'}.")
+        lines.append(f"- Session iPhone source Watch démarrée dans le code de production : {'oui' if phone_started else 'non confirmé'}.")
+        phone_screen = False
+        if phone_started:
+            sim("io", phone, "screenshot", REPORT / "iphone-after-watch-start.png", check=False)
+            phone_screen = run_maestro(phone, "paired-iphone-translate")
+        lines.append(f"- Écran iPhone Translate Live effectivement affiché : {'oui' if phone_screen else 'non confirmé'}.")
+        lines.append(f"- Buffer micro du simulateur produit : {'oui' if marker(w_dir, 'watch-mic-buffer') else 'non confirmé'}.")
+        lines.append(f"- Accusé audio iPhone : {'oui' if marker(w_dir, 'watch-audio-ack') else 'non confirmé (modèle de reconnaissance non provisionné)'}.")
+        command(w_dir, "stop")
+        stopped = wait_for(p_dir, "phone-stopped-watch-source", 30) if phone_started else False
+        lines.append(f"- Stop depuis la montre ferme la session iPhone : {'oui' if stopped else 'non confirmé'}.")
+        lines.append("- Notification iPhone en arrière-plan et reconnexion après perte de transport : non vérifiées dans ce scénario.")
+        status = 0 if phone_started and phone_screen and stopped else 1
+    except (RuntimeError, ValueError, OSError, AssertionError, subprocess.SubprocessError) as e:
+        lines.append(f"- Audit interrompu : {type(e).__name__} : {e}.")
+    finally:
+        if p_dir: snapshot(p_dir, "phone", "final")
+        if w_dir: snapshot(w_dir, "watch", "final")
+        if phone or watch:
+            for uid, slug in ((phone, "iphone-final"), (watch, "watch-final")):
+                if uid:
+                    sim("io", uid, "screenshot", REPORT / (slug + ".png"), check=False, timeout=20)
+        OUT.write_text("\n".join(lines) + "\n")
+        print(OUT.read_text())
+    return status
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "patch":
+        patch()
+    else:
+        sys.exit(test())
