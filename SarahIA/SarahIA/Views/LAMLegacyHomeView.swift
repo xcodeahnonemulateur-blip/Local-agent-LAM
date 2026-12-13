@@ -307,6 +307,7 @@ struct LAMLegacyHomeView: View {
                         presentedSheet = nil
                         open(.translate)
                     } label: { Label("Translate Live", systemImage: "waveform") }
+                    .accessibilityIdentifier("legacy.skills.translate")
                     NavigationLink(destination: LAMAppsHubView()) {
                         Label("Create App", systemImage: "square.grid.2x2")
                     }
@@ -339,6 +340,19 @@ struct LAMLegacyHomeView: View {
                         NavigationLink(destination: ConnectionsSettingsView()) {
                             Label("Connexions", systemImage: "at")
                         }
+                        .accessibilityIdentifier("legacy.settings.connections")
+                        NavigationLink(destination: AirPodsTranslationSettingsView()) {
+                            Label("Écouteurs et traduction", systemImage: "airpodspro")
+                        }
+                        .accessibilityIdentifier("legacy.settings.headphones")
+                        NavigationLink(destination: LocalGenerationSettingsView()) {
+                            Label("Création locale", systemImage: "wand.and.stars")
+                        }
+                        .accessibilityIdentifier("legacy.settings.creation")
+                        NavigationLink(destination: AboutSettingsView()) {
+                            Label("À propos", systemImage: "info.circle")
+                        }
+                        .accessibilityIdentifier("legacy.settings.about")
                     }
                 }
                 .navigationTitle("Réglages")
@@ -353,6 +367,7 @@ struct LAMLegacyHomeView: View {
     private var closeCatalogToolbar: some ToolbarContent {
         ToolbarItem(placement: .navigationBarTrailing) {
             Button("Terminé") { presentedSheet = nil }
+                .accessibilityIdentifier("legacy.catalog.close")
         }
     }
 
@@ -427,6 +442,7 @@ private struct LegacyTranslateLiveView: View {
     var body: some View {
         VStack(spacing: 10) {
             Text("Translate Live").font(.title2.bold())
+                .accessibilityIdentifier("legacy.translate.title")
             HStack {
                 Menu("\(pair.sourceFlag) \(pair.sourceName) → \(pair.targetFlag) \(pair.targetName)") {
                     Button("Hébreu → Français") { select("he", "fr") }

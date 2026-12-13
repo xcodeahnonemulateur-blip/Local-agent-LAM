@@ -1410,7 +1410,7 @@ private struct AgentVoicePickerView: View {
 }
 
 @available(iOS 15.0, *)
-private struct LocalGenerationSettingsView: View {
+struct LocalGenerationSettingsView: View {
     @AppStorage("sarahAllowCloudGeneration") private var allowCloudGeneration: Bool = false
     @StateObject private var downloader = GenerativeModelDownloader.shared
     @State private var musicDownloadProgress: Double = 0
@@ -2148,7 +2148,7 @@ private struct DataAndConversationsSettingsView: View {
 }
 
 @available(iOS 15.0, *)
-private struct AboutSettingsView: View {
+struct AboutSettingsView: View {
     private var appVersion: String {
         let shortVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
@@ -2442,7 +2442,7 @@ public enum AirPodsTranslationSupport {
 }
 
 @available(iOS 15.0, *)
-private struct AirPodsTranslationSettingsView: View {
+struct AirPodsTranslationSettingsView: View {
     @AppStorage("sarah.airpods.offerTranslation") private var offerTranslation = false
     @AppStorage("sarah.airpods.heardLanguage") private var heardLanguage = "he"
     @State private var connectedName: String?

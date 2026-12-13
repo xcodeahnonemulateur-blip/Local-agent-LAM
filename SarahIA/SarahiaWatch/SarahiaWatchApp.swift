@@ -1177,7 +1177,15 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
             let session = WCSession.default
             let stopMessage: [String: Any] = ["type": "watch.stop", "mode": mode,
                 "sessionStartedAt": sessionStartedAt.timeIntervalSince1970, "stoppedAt": lastExplicitStopAt]
-            if session.isReachable {
+            if mode == "translate" {
+                // isReachable is a snapshot. Queue the same dated Stop even when
+                // the interactive link is up, so wrist-down/link changes cannot
+                // leave the phone translating after a best-effort send.
+                session.transferUserInfo(stopMessage)
+                if session.isReachable {
+                    session.sendMessage(stopMessage, replyHandler: nil, errorHandler: nil)
+                }
+            } else if session.isReachable {
                 session.sendMessage(stopMessage, replyHandler: nil, errorHandler: { _ in
                     session.transferUserInfo(stopMessage)
                 })
