@@ -27,28 +27,40 @@ enum LAMInterfaceColors {
 /// Navigation controls shared by the lightweight and standard homes.
 @available(iOS 15.0, *)
 enum LAMHomeChrome {
-    static func mode(_ title: String, icon: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private static let darkInk = Color(red: 0.965, green: 0.925, blue: 0.954)
+    private static let darkSurface = Color(red: 0.188, green: 0.165, blue: 0.204)
+    private static let darkSelection = Color(red: 0.306, green: 0.188, blue: 0.270)
+
+    static func mode(_ title: String, icon: String, selected: Bool, onDarkCanvas: Bool = false,
+                     action: @escaping () -> Void) -> some View {
+        let color = onDarkCanvas ? darkInk : (selected ? LAMInterfaceColors.ink : LAMInterfaceColors.muted)
+        let surface = onDarkCanvas ? (selected ? darkSelection : darkSurface) : (selected ? LAMInterfaceColors.rose : LAMInterfaceColors.surface)
+        return Button(action: action) {
             Label(LocalizedStringKey(title), systemImage: icon)
                 .font(.system(size: 13, weight: .semibold, design: .rounded))
-                .foregroundColor(selected ? LAMInterfaceColors.ink : LAMInterfaceColors.muted)
+                .lineLimit(1)
+                .minimumScaleFactor(0.80)
+                .foregroundColor(color)
                 .padding(.horizontal, 13)
-                .frame(minHeight: 44)
-                .background(Capsule().fill(selected ? LAMInterfaceColors.rose : LAMInterfaceColors.surface))
-                .overlay(Capsule().strokeBorder(LAMInterfaceColors.ink.opacity(0.10)))
+                .frame(minWidth: 44, minHeight: 44)
+                .background(Capsule().fill(surface))
+                .overlay(Capsule().strokeBorder(color.opacity(onDarkCanvas ? 0.26 : 0.10)).allowsHitTesting(false))
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    static func menu(action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    static func menu(onDarkCanvas: Bool = false, action: @escaping () -> Void) -> some View {
+        let color = onDarkCanvas ? darkInk : LAMInterfaceColors.ink
+        return Button(action: action) {
             Image(systemName: "line.3.horizontal")
                 .font(.system(size: 17, weight: .semibold))
-                .foregroundColor(LAMInterfaceColors.ink)
+                .foregroundColor(color)
                 .frame(width: 44, height: 44)
-                .background(Circle().fill(LAMInterfaceColors.surface))
-                .overlay(Circle().strokeBorder(LAMInterfaceColors.ink.opacity(0.10)))
+                .background(Circle().fill(onDarkCanvas ? darkSurface : LAMInterfaceColors.surface))
+                .overlay(Circle().strokeBorder(color.opacity(onDarkCanvas ? 0.26 : 0.10)).allowsHitTesting(false))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Ouvrir le menu")
