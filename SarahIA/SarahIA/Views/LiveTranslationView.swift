@@ -10,6 +10,8 @@ import UIKit
 @available(iOS 16.2, *)
 public struct LiveTranslationView: View {
     @Environment(\.locale) private var appLocale
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @ScaledMetric(relativeTo: .title) private var transcriptTextSize: CGFloat = 34
     @ObservedObject private var session = LiveTranslationSession.shared
     @Environment(\.dismiss) private var dismiss
     @State private var showSettings = false
@@ -36,23 +38,20 @@ public struct LiveTranslationView: View {
     public var body: some View {
         GeometryReader { geometry in
             let landscape = geometry.size.width > geometry.size.height
-            VStack(spacing: 0) {
-                header.frame(height: landscape ? 42 : 58)
-                VStack(spacing: 0) {
-                    panel(label: "\(pair.targetFlag)  \((appLocale.localizedString(forLanguageCode: pair.targetLanguage) ?? pair.targetName).uppercased(with: appLocale))", content: translatedText,
-                          placeholder: "La traduction s'affichera ici",
-                          color: Color(red: 0.008, green: 0.02, blue: 0.075),
-                          direction: direction(for: pair.targetLanguage))
-                    Rectangle().fill(Color.cyan).frame(height: 1)
-                    panel(label: "\(pair.sourceFlag)  \((appLocale.localizedString(forLanguageCode: pair.sourceLanguage) ?? pair.sourceName).uppercased(with: appLocale))", content: originalText,
-                          placeholder: "Le texte entendu s’affichera ici",
-                          color: Color(red: 0.015, green: 0.21, blue: 0.63),
-                          direction: direction(for: pair.sourceLanguage))
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-                footer.frame(height: landscape ? 54 : 74)
+            let tablet = UIDevice.current.userInterfaceIdiom == .pad
+            // A narrow iPad window (Split View / Stage Manager) uses the single-column layout.
+            let sideBySide = tablet && horizontalSizeClass == .regular
+                && landscape && geometry.size.width >= 760
+            VStack(spacing: tablet ? 8 : 0) {
+                header(forTablet: tablet)
+                    .frame(minHeight: tablet ? 54 : (landscape ? 42 : 58))
+                transcriptPanels(sideBySide: sideBySide, tablet: tablet)
+                footer(forTablet: tablet)
+                    .frame(minHeight: tablet ? 72 : (landscape ? 54 : 74))
             }
-            .padding(.horizontal, landscape ? 9 : 12)
+            .padding(.horizontal, tablet ? 20 : (landscape ? 9 : 12))
+            .frame(maxWidth: tablet ? 1280 : .infinity, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.black.ignoresSafeArea())
         }
         .preferredColorScheme(.dark)
@@ -74,16 +73,18 @@ public struct LiveTranslationView: View {
         }
     }
 
-    private var header: some View {
+    private func header(forTablet tablet: Bool) -> some View {
         HStack(spacing: 8) {
             Button {
                 session.stop()
                 dismiss()
             } label: {
                 Image(systemName: "chevron.left")
-                    .frame(width: 32, height: 32)
+                    .frame(width: tablet ? 44 : 32, height: tablet ? 44 : 32)
                     .background(Circle().fill(Color.white.opacity(0.12)))
             }
+            .accessibilityLabel("Retour")
+            .accessibilityIdentifier("lam.translate-live.close")
             Image(systemName: "infinity")
                 .font(.title2.weight(.bold))
                 .foregroundStyle(LinearGradient(colors: [.blue, .purple],
@@ -92,7 +93,7 @@ public struct LiveTranslationView: View {
             Spacer(minLength: 4)
             HStack(spacing: 5) {
                 Circle().fill(session.isActive && session.recognitionNotice == nil ? .red : .gray).frame(width: 8, height: 8)
-                Text(LocalizedStringKey(session.isActive ? (session.microphoneSource == .watch ? "WATCH" : "IPHONE") : "PRÊT"))
+                Text(LocalizedStringKey(session.isActive ? (session.microphoneSource == .watch ? "WATCH" : (tablet ? "IPAD" : "IPHONE")) : "PRÊT"))
                     .font(.system(size: 14, weight: .bold))
             }
             .padding(.horizontal, 10).padding(.vertical, 5)
@@ -102,29 +103,73 @@ public struct LiveTranslationView: View {
             Image(systemName: "waveform").foregroundStyle(.blue)
             Button { showSettings = true } label: {
                 Image(systemName: "gearshape.fill")
-                    .frame(width: 32, height: 32)
+                    .frame(width: tablet ? 44 : 32, height: tablet ? 44 : 32)
                     .background(Circle().fill(Color.white.opacity(0.12)))
             }
             .accessibilityLabel("Réglages de Translate Live")
+            .accessibilityIdentifier("lam.translate-live.settings")
         }
         .foregroundStyle(.white)
     }
 
+    @ViewBuilder
+    private func transcriptPanels(sideBySide: Bool, tablet: Bool) -> some View {
+        if sideBySide {
+            HStack(spacing: 0) {
+                sourcePanel(tablet: tablet)
+                Rectangle().fill(Color.cyan).frame(width: 1).accessibilityHidden(true)
+                translatedPanel(tablet: tablet)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("lam.translate-live.layout.columns")
+        } else {
+            VStack(spacing: 0) {
+                translatedPanel(tablet: tablet)
+                Rectangle().fill(Color.cyan).frame(height: 1).accessibilityHidden(true)
+                sourcePanel(tablet: tablet)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("lam.translate-live.layout.stack")
+        }
+    }
+
+    private func translatedPanel(tablet: Bool) -> some View {
+        let name = (appLocale.localizedString(forLanguageCode: pair.targetLanguage) ?? pair.targetName)
+            .uppercased(with: appLocale)
+        return panel(label: "\(pair.targetFlag)  \(name)", content: translatedText,
+                     placeholder: "La traduction s'affichera ici",
+                     color: Color(red: 0.008, green: 0.02, blue: 0.075),
+                     direction: direction(for: pair.targetLanguage), tablet: tablet,
+                     id: "lam.translate-live.translated")
+    }
+
+    private func sourcePanel(tablet: Bool) -> some View {
+        let name = (appLocale.localizedString(forLanguageCode: pair.sourceLanguage) ?? pair.sourceName)
+            .uppercased(with: appLocale)
+        return panel(label: "\(pair.sourceFlag)  \(name)", content: originalText,
+                     placeholder: "Le texte entendu s’affichera ici",
+                     color: Color(red: 0.015, green: 0.21, blue: 0.63),
+                     direction: direction(for: pair.sourceLanguage), tablet: tablet,
+                     id: "lam.translate-live.source")
+    }
+
     private func panel(label: String, content: String, placeholder: LocalizedStringKey,
-                       color: Color, direction: LayoutDirection) -> some View {
+                       color: Color, direction: LayoutDirection, tablet: Bool, id: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(label).font(.system(size: 12, weight: .bold))
+            Text(label).font(tablet ? .subheadline.bold() : .system(size: 12, weight: .bold))
                 .foregroundStyle(Color.white.opacity(0.75))
-                .padding(.leading, 12).padding(.top, 7)
+                .padding(.leading, tablet ? 20 : 12).padding(.top, tablet ? 14 : 7)
             ScrollViewReader { reader in
                 ScrollView(showsIndicators: false) {
                     VStack {
                         (content.isEmpty ? Text(placeholder) : Text(verbatim: content))
-                            .font(.system(size: 34, weight: .bold))
+                            .font(.system(size: transcriptTextSize, weight: .bold))
                             .foregroundStyle(content.isEmpty ? .white.opacity(0.45) : .white)
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: .infinity)
-                            .padding(.horizontal, 12)
+                            .padding(.horizontal, tablet ? 20 : 12)
                         Color.clear.frame(height: 1).id("bottom")
                     }
                     .frame(maxWidth: .infinity)
@@ -139,9 +184,11 @@ public struct LiveTranslationView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(color)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(id)
     }
 
-    private var footer: some View {
+    private func footer(forTablet tablet: Bool) -> some View {
         HStack {
             // Bouton clavier masqué tant que la saisie au clavier n'existe pas :
             // un bouton sans fonction est refusé par la vérification App Store (2.1).
@@ -161,17 +208,23 @@ public struct LiveTranslationView: View {
                                        startPoint: .leading, endPoint: .trailing), lineWidth: 3))
                     .shadow(color: .blue.opacity(0.7), radius: 8)
             }
-            .accessibilityLabel(Text(LocalizedStringKey(!session.isActive ? "Démarrer sur l’iPhone" : (session.isMuted ? "Réactiver le micro" : "Couper le micro"))))
+            .accessibilityLabel(Text(LocalizedStringKey(!session.isActive
+                ? (tablet ? "Démarrer sur l’iPad" : "Démarrer sur l’iPhone")
+                : (session.isMuted ? "Réactiver le micro" : "Couper le micro"))))
+            .accessibilityIdentifier("lam.translate-live.microphone")
             Spacer()
             Button { session.toggleVoice() } label: {
                 Image(systemName: session.languagePair.isVoiceEnabled
                       ? "speaker.wave.2.fill" : "speaker.slash.fill")
-                    .frame(width: 38, height: 38)
+                    .frame(width: tablet ? 44 : 38, height: tablet ? 44 : 38)
                     .background(Circle().fill(.white.opacity(0.12)))
             }
+            .accessibilityLabel(Text(session.languagePair.isVoiceEnabled ? "Couper la voix" : "Activer la voix"))
+            .accessibilityIdentifier("lam.translate-live.voice")
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 10)
+        .frame(maxWidth: tablet ? 420 : .infinity)
         .overlay(alignment: .top) {
             if let error = session.lastError ?? session.recognitionNotice {
                 Text(error).font(.system(size: 10))
@@ -434,6 +487,8 @@ private struct LiveTranslationSettingsView: View {
 enum SarahTranslationOrientation {
     static var isLive = false
     static func setLive(_ value: Bool) {
+        // iPad follows the window/device, including when a Translate Live cover is open.
+        guard UIDevice.current.userInterfaceIdiom != .pad else { return }
         isLive = value
         if #available(iOS 16.0, *) {
             guard let scene = UIApplication.shared.connectedScenes
