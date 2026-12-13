@@ -63,9 +63,11 @@ struct LAMLegacyHomeView: View {
                             .padding(.top, 56)
                             .environment(\.colorScheme, .dark)
                     }
-                    topBar.frame(maxHeight: .infinity, alignment: .top)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Only the header itself is overlaid; its transparent area must not cover the scene or composer.
+                .overlay(alignment: .top) { topBar }
+                .allowsHitTesting(!drawerOpen)
                 .accessibilityHidden(drawerOpen)
 
                 if drawerOpen {
@@ -126,19 +128,21 @@ struct LAMLegacyHomeView: View {
     }
 
     private var topBar: some View {
-        ZStack {
-            HStack {
-
-                LAMHomeChrome.menu { setDrawer(true) }
-                    .accessibilityIdentifier("legacy.menu.button")
-                Spacer()
-            }
+        HStack(spacing: 0) {
+            LAMHomeChrome.menu(onDarkCanvas: true) { setDrawer(true) }
+                .accessibilityIdentifier("legacy.menu.button")
             HStack(spacing: 8) {
-                LAMHomeChrome.mode("Vision", icon: "eye.fill", selected: tab == .studio) { open(.studio) }
+                LAMHomeChrome.mode("Vision", icon: "eye.fill", selected: tab == .studio, onDarkCanvas: true) { open(.studio) }
                     .accessibilityIdentifier("legacy.mode.vision")
-                LAMHomeChrome.mode("Chat", icon: "bubble.left.and.bubble.right.fill", selected: tab == .chat) { open(.chat) }
+                LAMHomeChrome.mode("Chat", icon: "bubble.left.and.bubble.right.fill", selected: tab == .chat, onDarkCanvas: true) { open(.chat) }
                     .accessibilityIdentifier("legacy.mode.chat")
             }
+            .frame(maxWidth: .infinity, alignment: .center)
+
+            // Mirror the menu's 44-pt rail to center the modes on the screen, not in the leftover space.
+            Color.clear.frame(width: 44, height: 44)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
         .padding(.horizontal, 12)
         .padding(.top, 6)
@@ -302,6 +306,7 @@ struct LAMLegacyHomeView: View {
                         presentedSheet = nil
                         open(.translate)
                     } label: { Label("Translate Live", systemImage: "waveform") }
+                    .accessibilityIdentifier("legacy.skills.translate")
                     NavigationLink(destination: LAMAppsHubView()) {
                         Label("Create App", systemImage: "square.grid.2x2")
                     }
@@ -334,6 +339,19 @@ struct LAMLegacyHomeView: View {
                         NavigationLink(destination: ConnectionsSettingsView()) {
                             Label("Connexions", systemImage: "at")
                         }
+                        .accessibilityIdentifier("legacy.settings.connections")
+                        NavigationLink(destination: AirPodsTranslationSettingsView()) {
+                            Label("Écouteurs et traduction", systemImage: "airpodspro")
+                        }
+                        .accessibilityIdentifier("legacy.settings.headphones")
+                        NavigationLink(destination: LocalGenerationSettingsView()) {
+                            Label("Création locale", systemImage: "wand.and.stars")
+                        }
+                        .accessibilityIdentifier("legacy.settings.creation")
+                        NavigationLink(destination: AboutSettingsView()) {
+                            Label("À propos", systemImage: "info.circle")
+                        }
+                        .accessibilityIdentifier("legacy.settings.about")
                     }
                 }
                 .navigationTitle("Réglages")
@@ -348,6 +366,7 @@ struct LAMLegacyHomeView: View {
     private var closeCatalogToolbar: some ToolbarContent {
         ToolbarItem(placement: .navigationBarTrailing) {
             Button("Terminé") { presentedSheet = nil }
+                .accessibilityIdentifier("legacy.catalog.close")
         }
     }
 
@@ -422,6 +441,7 @@ private struct LegacyTranslateLiveView: View {
     var body: some View {
         VStack(spacing: 10) {
             Text("Translate Live").font(.title2.bold())
+                .accessibilityIdentifier("legacy.translate.title")
             HStack {
                 Menu("\(pair.sourceFlag) \(pair.sourceName) → \(pair.targetFlag) \(pair.targetName)") {
                     Button("Hébreu → Français") { select("he", "fr") }
