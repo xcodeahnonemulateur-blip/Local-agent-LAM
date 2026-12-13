@@ -256,6 +256,7 @@ private struct LiveTranslationSettingsView: View {
                     } label: {
                         Label("Inverser les langues", systemImage: "arrow.left.arrow.right")
                     }
+                    OfflineLiveLanguageRow(source: pair.sourceLanguage, target: pair.targetLanguage)
                     #if canImport(Translation) && compiler(>=6.2)
                     if #available(iOS 26.0, *) {
                         AppleOfflineTranslationPackRow(source: pair.sourceLanguage, target: pair.targetLanguage)
@@ -506,3 +507,69 @@ private struct AppleOfflineTranslationPackRow: View {
     }
 }
 #endif
+
+/// Readiness of the exact selected direction, not a network reachability guess.
+struct OfflineLiveLanguageRow: View {
+    let source: String
+    let target: String
+    @State private var status: TranslationEngine.LivePackState?
+    @State private var usesApple = false
+    @State private var requested = false
+
+    private var engine: TranslationEngine { .shared }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            switch status {
+            case .none:
+                Label("Vérification des langues hors ligne…", systemImage: "internaldrive")
+            case .some(.ready):
+                Label("Langues installées sur l’iPhone", systemImage: "checkmark.circle")
+            case .some(.downloading):
+                Label("Téléchargement des langues…", systemImage: "arrow.down.circle")
+            case .some(.unavailable):
+                if engine.isGoogleOfflineAvailable {
+                    Button {
+                        guard !requested else { return }
+                        requested = true
+                        engine.prepareOfflinePacks(for: [source, target])
+                    } label: {
+                        Label(requested ? "Préparation des langues…" : "Installer les langues hors ligne",
+                              systemImage: "arrow.down.circle")
+                    }
+                    .disabled(requested)
+                    Text("Internet est nécessaire pour l’installation des langues, pas pour traduire ensuite.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else {
+                    Label("Packs hors ligne indisponibles pour cette paire", systemImage: "info.circle")
+                }
+            }
+        }
+        .accessibilityIdentifier("lam.translate-live.offline-pack")
+        .task(id: "\(source)|\(target)") {
+            usesApple = false
+            requested = false
+            status = nil
+            while !Task.isCancelled {
+                #if canImport(Translation) && compiler(>=6.2)
+                if #available(iOS 26.0, *) {
+                    let apple = await engine.onDeviceStatus(from: source, to: target)
+                    guard !Task.isCancelled else { return }
+                    if case .installed = apple { usesApple = true } else { usesApple = false }
+                }
+                #endif
+                let current = usesApple ? TranslationEngine.LivePackState.ready
+                    : engine.livePackState(from: source, to: target)
+                if status != current { status = current }
+                if current != .unavailable { requested = false }
+                do { try await Task.sleep(nanoseconds: 1_200_000_000) } catch { return }
+                if requested { requested = false }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: TranslationEngine.offlinePairFinished)) { note in
+            guard note.userInfo?["pair"] as? String == "\(source)|\(target)", !usesApple else { return }
+            status = engine.livePackState(from: source, to: target)
+            requested = false
+        }
+    }
+}

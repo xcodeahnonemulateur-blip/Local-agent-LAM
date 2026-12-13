@@ -7,17 +7,14 @@ import Speech
 import whisper
 #endif
 
-/// Pipeline de traduction vocale en temps réel — fonctionne aussi bien avec que sans Internet.
+/// Pipeline de traduction vocale locale. Une connexion peut être nécessaire au téléchargement initial
+/// des langues, mais ni l'audio ni le texte de la conversation ne sont envoyés à un traducteur distant.
 ///
-/// Reconnaissance de la voix (choix automatique, réévalué à chaque phrase) :
-/// - **Apple** (iOS) quand elle est disponible : avec Internet, ou sans si l'iPhone la gère hors ligne.
-/// - **Whisper** sur l'iPhone (même moteur et même modèle que le mode vocal) dès qu'Apple n'est pas
-///   disponible, par exemple hors ligne.
+/// Reconnaissance : Whisper embarqué ou Apple Speech uniquement si la reconnaissance locale est possible.
 ///
 /// Déroulé :
-/// 1. Pendant que la personne parle : sous-titres immédiats (texte reconnu + traduction rapide).
-/// 2. À la première pause (~0,8 s) : la phrase est figée, traduite par le pack Google hors ligne
-///    (gratuit, avec ou sans Internet), puis prononcée.
+/// 1. Pendant que la personne parle : aperçu du texte reconnu et de la traduction.
+/// 2. Après une pause : transcription finale, traduction par le moteur local, puis lecture si activée.
 /// 3. Pendant que Sarah parle, le micro est ignoré : le téléphone ne retraduit jamais sa propre voix.
 ///    L'écoute reprend toute seule dès que la voix a fini.
 public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDelegate, AVSpeechSynthesizerDelegate {
@@ -55,6 +52,8 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
     // Whisper
     private let whisperSampleRate: Double = 16_000
     private let whisperVoiceThresholdDB: Float = -45
+    private let whisperMinimumVoicedFrames = 1_600 // 100 ms of speech, excluding pre-roll and silence
+    private let whisperEndSilenceFrames = 16_000 // 1 second on the audio timeline
     private let whisperPartialInterval: TimeInterval = 2.5
     private let whisperMinimumSpeech: Double = 0.5
     private let whisperMaximumSegment: Double = 25
@@ -73,7 +72,9 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
     private var _isMicSuspended = false
     private var _whisperSamples: [Float] = []
     private var _whisperHasSpeech = false
-    private var _whisperLastVoice: CFTimeInterval = 0
+    private var _whisperLastVoiceFrame = 0
+    private var _whisperVoicedFrames = 0
+    private var _whisperStreamID = UUID()
     private var _whisperFinalizeRequested = false
     private var _converter: AVAudioConverter?
     private var _converterInputFormat: AVAudioFormat?
@@ -352,6 +353,9 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         _mode = .unavailable
         _whisperSamples.removeAll(keepingCapacity: true)
         _whisperHasSpeech = false
+        _whisperLastVoiceFrame = 0
+        _whisperVoicedFrames = 0
+        _whisperStreamID = UUID()
         _whisperFinalizeRequested = false
         audioLock.unlock()
 
@@ -382,7 +386,16 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
     // MARK: - Mode Apple
 
     private func startAppleSession() {
-        guard let recognizer = localSpeechRecognizer else { return }
+        guard let recognizer = localSpeechRecognizer, recognizer.supportsOnDeviceRecognition else {
+            if LiveWhisperTranscriber.isAvailable {
+                currentRecognitionMode = .whisper
+                startWhisperSession()
+            } else {
+                currentRecognitionMode = .unavailable
+                showUnavailableNoticeOnce()
+            }
+            return
+        }
 
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
@@ -391,7 +404,8 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
             request.addsPunctuation = true
         }
         // Sur l'iPhone quand c'est possible (plus rapide, marche sans Internet)
-        request.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition
+        // Never allow Apple Speech to forward the recording, even if its availability changes.
+        request.requiresOnDeviceRecognition = true
 
         let generation = recognitionGeneration
 
@@ -432,8 +446,8 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         }
 
         if error != nil {
-            // Fin de session côté iOS (Internet coupé, limite de durée, silence prolongé…) :
-            // on termine la phrase et on relance — le moteur est rechoisi (Whisper si plus d'Internet).
+            // Fin de session côté iOS (limite de durée, interruption ou silence prolongé).
+            // Le moteur local est sélectionné de nouveau pour la prochaine phrase.
             if !currentOriginalText.isEmpty {
                 finalizeAppleSegment()
             } else {
@@ -491,6 +505,9 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         _mode = .whisper
         _whisperSamples.removeAll(keepingCapacity: true)
         _whisperHasSpeech = false
+        _whisperLastVoiceFrame = 0
+        _whisperVoicedFrames = 0
+        _whisperStreamID = UUID()
         _whisperFinalizeRequested = false
         audioLock.unlock()
 
@@ -505,9 +522,7 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
 
         let rms = sqrtf(chunk.reduce(Float(0)) { $0 + $1 * $1 } / Float(chunk.count))
         let db = 20 * log10f(max(rms, 0.000_001))
-        let now = CACurrentMediaTime()
-
-        var shouldFinalize = false
+        var streamToFinalize: UUID?
 
         audioLock.lock()
         if _mode == .whisper && !_whisperFinalizeRequested {
@@ -515,27 +530,34 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
 
             if db >= whisperVoiceThresholdDB {
                 _whisperHasSpeech = true
-                _whisperLastVoice = now
+                _whisperLastVoiceFrame = _whisperSamples.count
+                _whisperVoicedFrames += chunk.count
             }
 
-            let duration = Double(_whisperSamples.count) / whisperSampleRate
+            let quietFrames = _whisperSamples.count - _whisperLastVoiceFrame
+            if _whisperHasSpeech && _whisperVoicedFrames < whisperMinimumVoicedFrames
+                && quietFrames >= whisperEndSilenceFrames {
+                // A short impulse isn't a sentence. Keep only the pre-roll for the next speaker.
+                _whisperHasSpeech = false
+                _whisperVoicedFrames = 0
+                _whisperLastVoiceFrame = 0
+            }
             if !_whisperHasSpeech {
-                // Avant la parole : on ne garde qu'un court « pré-roll »
                 let keep = Int(whisperPreRoll * whisperSampleRate)
                 if _whisperSamples.count > keep {
                     _whisperSamples.removeFirst(_whisperSamples.count - keep)
                 }
-            } else if (duration >= whisperMinimumSpeech && now - _whisperLastVoice >= endOfSentenceSilence)
-                        || duration >= whisperMaximumSegment {
+            } else if quietFrames >= whisperEndSilenceFrames
+                        || _whisperSamples.count >= Int(whisperMaximumSegment * whisperSampleRate) {
                 _whisperFinalizeRequested = true
-                shouldFinalize = true
+                streamToFinalize = _whisperStreamID
             }
         }
         audioLock.unlock()
 
-        if shouldFinalize {
+        if let streamToFinalize {
             DispatchQueue.main.async { [weak self] in
-                self?.finalizeWhisperSegment()
+                self?.finalizeWhisperSegment(streamID: streamToFinalize)
             }
         }
     }
@@ -591,10 +613,11 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         let isWhisper = _mode == .whisper
         let hasSpeech = _whisperHasSpeech
         let finalizing = _whisperFinalizeRequested
+        let voicedFrames = _whisperVoicedFrames
         let snapshot = _whisperSamples
         audioLock.unlock()
 
-        guard isWhisper, hasSpeech, !finalizing,
+        guard isWhisper, hasSpeech, !finalizing, voicedFrames >= whisperMinimumVoicedFrames,
               Double(snapshot.count) / whisperSampleRate >= whisperMinimumSpeech else { return }
 
         let requestID = UUID()
@@ -618,17 +641,20 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
         }
     }
 
-    private func finalizeWhisperSegment() {
+    private func finalizeWhisperSegment(streamID: UUID) {
         guard isPipelineRunning else { return }
 
         audioLock.lock()
-        guard _mode == .whisper else {
+        guard _mode == .whisper, _whisperStreamID == streamID, _whisperFinalizeRequested else {
             audioLock.unlock()
             return
         }
         let samples = _whisperSamples
         _whisperSamples.removeAll(keepingCapacity: true)
         _whisperHasSpeech = false
+        _whisperLastVoiceFrame = 0
+        _whisperVoicedFrames = 0
+        _whisperStreamID = UUID()
         _whisperFinalizeRequested = false
         audioLock.unlock()
 
@@ -650,8 +676,16 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
             await MainActor.run {
                 guard let self = self, self.isPipelineRunning,
                       self.pipelineEpoch == epoch else { return }
-                let text = (finalText ?? partialText).trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !text.isEmpty else { return }
+                guard let text = finalText?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
+                    if !partialText.isEmpty {
+                        // An interim guess must never become a spoken final translation.
+                        self.publishItem(id: segmentId, isSpeech: true, original: partialText,
+                                         originalLanguage: pair.sourceLanguage,
+                                         translated: "Traduction indisponible · phrase mal entendue. Réessaie.",
+                                         targetLanguage: pair.targetLanguage, isFinal: true)
+                    }
+                    return
+                }
                 self.translateAndSpeak(text: text, segmentId: segmentId, pair: pair, partial: partial, willSpeak: willSpeak)
             }
         }

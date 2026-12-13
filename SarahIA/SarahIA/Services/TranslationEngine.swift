@@ -72,6 +72,25 @@ public final class TranslationEngine {
 
     public private(set) var lastEngineUsed: EngineUsed = .none
 
+    // These are exact phrases confirmed in production feedback, not substring substitutions.
+    private let offlineTransportDict: [String: String] = [
+        "fr|he|à pied": "ברגל",
+        "fr|he|en voiture": "במכונית",
+        "fr|he|je suis à pied": "אני ברגל",
+        "fr|he|je vais à pied": "אני הולך ברגל",
+        "fr|he|je suis en voiture": "אני במכונית",
+        "fr|he|non, à pied": "לא, ברגל",
+        "fr|he|pas à pied": "לא ברגל",
+        "he|fr|ברגל": "À pied",
+        "he|fr|במכונית": "En voiture",
+        "he|fr|אני ברגל": "Je suis à pied",
+        "he|fr|אני הולך ברגל": "Je vais à pied",
+        "he|fr|אני הולכת ברגל": "Je vais à pied",
+        "he|fr|אני במכונית": "Je suis en voiture",
+        "he|fr|לא, ברגל": "Non, à pied",
+        "he|fr|לא ברגל": "Pas à pied",
+    ]
+
     private let fastLocalDict: [String: String] = [
         // FR -> HE
         "fr|he|bonjour": "שלום",
@@ -247,6 +266,11 @@ public final class TranslationEngine {
         let source = normalizedSource(sourceLang, text: clean)
         if source == target { return TranslationResult(text: clean, engine: .none) }
 
+        let normalizedKey = "\(source)|\(target)|\(Self.normalizedExactLookup(clean, source: source))"
+        if let localMatch = offlineTransportDict[normalizedKey] {
+            return record(TranslationResult(text: localMatch, engine: .dictionary))
+        }
+
         let cacheKey = "\(source)|\(target)|\(clean)"
         let cached = cachedResult(cacheKey)
         if let cached, cached.engine == .onDevice { return record(cached) }
@@ -258,7 +282,7 @@ public final class TranslationEngine {
         }
 
         let dictKey = "\(source)|\(target)|\(clean.lowercased())"
-        if let localMatch = fastLocalDict[dictKey] {
+        if let localMatch = fastLocalDict[dictKey] ?? fastLocalDict[normalizedKey] {
             return record(TranslationResult(text: localMatch, engine: .dictionary))
         }
         if let cached { return record(cached) }
@@ -282,7 +306,7 @@ public final class TranslationEngine {
 
     static let offlinePairFinished = Notification.Name("SarahTranslationOfflinePairFinished")
 
-    enum LivePackState { case unavailable, downloading, ready }
+    enum LivePackState: Equatable { case unavailable, downloading, ready }
 
     func livePackState(from source: String, to target: String) -> LivePackState {
         GoogleOfflineTranslator.shared.livePackState(from: source, to: target)
@@ -380,6 +404,27 @@ public final class TranslationEngine {
     }
 
     // MARK: - Utilitaires
+
+    /// Normalize only whole-phrase dictionary lookups; translator input stays untouched.
+    static func normalizedExactLookup(_ text: String, source: String) -> String {
+        var kept = String.UnicodeScalarView()
+        for scalar in text.lowercased().unicodeScalars {
+            let code = scalar.value
+            switch code {
+            case 0x061C, 0x200E...0x200F, 0x202A...0x202E, 0x2066...0x2069:
+                continue // directional marks copied from captions
+            case 0x0591...0x05BD, 0x05BF, 0x05C1...0x05C2, 0x05C4...0x05C5, 0x05C7:
+                if source != "he" { kept.append(scalar) } // Hebrew vowels and cantillation, not letters or punctuation
+            case 0x2019, 0x02BC:
+                kept.append("'")
+            default:
+                kept.append(scalar)
+            }
+        }
+        let terminal = CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters)
+        return String(kept).trimmingCharacters(in: terminal)
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
 
     private func normalizedSource(_ sourceLang: String, text: String) -> String {
         switch sourceLang {

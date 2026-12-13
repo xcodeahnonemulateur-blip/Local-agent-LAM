@@ -1,0 +1,9 @@
+# Translate Live : contrôle hébreu ↔ français hors ligne
+
+1. Sur un iPhone compatible, ouvrir **Traduire → Translate Live**. Sur un iPhone récent, ouvrir les réglages de Translate Live (roue dentée). Sélectionner hébreu → français et vérifier l'état des langues.
+2. Partir d'une installation sans packs. Désactiver le réseau : l'interface ne doit pas annoncer « Langues installées ». Rétablir le réseau, toucher **Installer les langues hors ligne** si nécessaire et attendre « Langues installées sur l’iPhone ».
+3. Activer le mode avion et couper aussi Wi-Fi et Bluetooth (pour le test micro iPhone). Redémarrer Translate Live. Dire `אני הולכת ברגל`, puis `אני במכונית` : le texte d'origine doit rester visible, et la traduction doit distinguer **Je vais à pied** et **Je suis en voiture**. Essayer aussi une phrase inconnue du petit glossaire, par exemple `נצא מחר בבוקר אם לא ירד גשם`, pour tester le moteur général et pas uniquement un cas embarqué.
+4. Inverser les langues, répéter « Je suis à pied » et « Je suis en voiture », puis une phrase plus longue ; vérifier le texte et, si activée, la lecture vocale. Couvrir iOS 15 (micro iPhone, Whisper de base) et un iPhone récent disposant d'un modèle de reconnaissance amélioré.
+5. Avec le micro Watch, en essai distinct, reproduire parole courte, pause, parole et inversion de langue, avec des écouteurs si la lecture est activée. Une livraison groupée de paquets ne doit pas modifier l'interprétation de la pause. Un bruit bref ne doit pas devenir une phrase ; un aperçu dont la transcription finale échoue ne doit pas être lu comme une traduction définitive.
+
+Les tests hors appareil contrôlent la logique de décision et, si Swift est installé, six phrases du glossaire via le code Swift de l’application sans modèles. Ils ne mesurent ni la précision sur de vrais enregistrements ni le comportement des packs sur iPhone.

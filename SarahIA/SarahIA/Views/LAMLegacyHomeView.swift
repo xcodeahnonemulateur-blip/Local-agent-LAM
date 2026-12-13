@@ -436,6 +436,9 @@ private struct LegacyTranslateLiveView: View {
                     .accessibilityLabel("Inverser les langues")
             }
             .padding(.horizontal)
+            OfflineLiveLanguageRow(source: pair.sourceLanguage, target: pair.targetLanguage)
+                .font(.footnote)
+                .padding(.horizontal)
             if let error = session.lastError ?? session.recognitionNotice {
                 Text(error).font(.footnote).foregroundColor(.secondary)
                     .padding(.horizontal)
