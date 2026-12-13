@@ -2,15 +2,42 @@ appId: com.localagentllm.apple
 ---
 - launchApp
 - setOrientation: PORTRAIT
-- assertVisible:
-    id: sarah.mode.chat
+# Wait until the app has chosen Chat or the first-launch engine installer.
+# Never identify a localized "Later" button or race the launch animation.
+- extendedWaitUntil:
+    visible:
+      id: '^(lam\.engine\.installer\.close|sarah\.mode\.chat)$'
+    timeout: 20000
+- runFlow:
+    when:
+      visible:
+        id: lam.engine.installer.close
+    commands:
+      - tapOn:
+          id: lam.engine.installer.close
+      - extendedWaitUntil:
+          notVisible:
+            id: lam.engine.installer.close
+          timeout: 10000
+- extendedWaitUntil:
+    visible:
+      id: sarah.mode.chat
+    timeout: 10000
 - assertVisible:
     id: sarah.composer.field
 - takeScreenshot: ipad-chat-portrait
 - tapOn:
     id: sarah.menu.button
+- extendedWaitUntil:
+    visible:
+      id: lam.drawer.skills
+    timeout: 10000
 - tapOn:
     id: lam.drawer.skills
+- extendedWaitUntil:
+    visible:
+      id: lam.skills.translate
+    timeout: 10000
 - tapOn:
     id: lam.skills.translate
 - extendedWaitUntil:
@@ -42,8 +69,10 @@ appId: com.localagentllm.apple
 - takeScreenshot: ipad-translate-landscape
 - tapOn:
     id: lam.translate-live.close
-- assertVisible:
-    id: sarah.mode.chat
+- extendedWaitUntil:
+    visible:
+      id: sarah.mode.chat
+    timeout: 10000
 - assertVisible:
     id: sarah.composer.field
 - takeScreenshot: ipad-chat-landscape
