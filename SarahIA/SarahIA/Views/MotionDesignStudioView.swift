@@ -19,6 +19,7 @@ struct MotionDesignStudioView: View {
     @State private var captionMode = MotionCaptionMode.automatic
     @State private var originalVolume = 0.19
     @State private var dubVoiceID = ""
+    @State private var voicePreview = AVSpeechSynthesizer()
     @State private var analysisStage: String?
     @State private var dubTask: Task<Void, Never>?
     @State private var preview: AVPlayer?
@@ -129,6 +130,7 @@ struct MotionDesignStudioView: View {
 
         }
         .onDisappear {
+            voicePreview.stopSpeaking(at: .immediate)
             preview?.pause()
             if let input, !busy { try? FileManager.default.removeItem(at: input.deletingLastPathComponent()) }
             // Exported items remain in temporary storage for an outstanding share sheet or OS cleanup.
@@ -157,6 +159,7 @@ struct MotionDesignStudioView: View {
                         Text(Self.voiceLabel($0)).tag($0.identifier)
                     }
                 }
+                Button { playDubVoice() } label: { Label("Écouter la voix française", systemImage: "speaker.wave.2") }
                 Slider(value: $originalVolume, in: 0...1)
                     .accessibilityLabel("Volume original pendant la voix française")
                 Text("Son original pendant la voix française : \(Int(originalVolume * 100)) %")
@@ -177,6 +180,20 @@ struct MotionDesignStudioView: View {
                 }
             }
         }
+    }
+
+    private func playDubVoice() {
+        guard let voice = MotionDesignExporter.frenchVoice(voiceID: dubVoiceID) else {
+            details = "Aucune voix française n’est disponible sur cet iPhone."
+            return
+        }
+        preview?.pause()
+        voicePreview.stopSpeaking(at: .immediate)
+        let line = cues.first(where: { !$0.french.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })?.french
+            ?? "Bonjour, voici la voix française du Studio vidéo. Le son original reste audible en arrière-plan."
+        let utterance = AVSpeechUtterance(string: line)
+        utterance.voice = voice
+        voicePreview.speak(utterance)
     }
 
     private func analyzeDub(subtitles: URL? = nil) {
@@ -225,6 +242,7 @@ struct MotionDesignStudioView: View {
 
     private func exportDub() {
         guard let input, !busy, !cues.isEmpty else { return }
+        voicePreview.stopSpeaking(at: .immediate)
         preview?.pause()
         busy = true
         output = nil
@@ -698,6 +716,12 @@ private enum MotionDesignExporter {
         return out
     }
 
+    static func frenchVoice(voiceID: String) -> AVSpeechSynthesisVoice? {
+        let french = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("fr-") }
+        if !voiceID.isEmpty { return french.first { $0.identifier == voiceID } }
+        return french.first { $0.language == "fr-FR" && $0.quality == .default } ?? french.first
+    }
+
     static func renderDub(input: URL, cues: [MotionDubCue], volume: Float, voiceID: String) async throws -> URL {
         let source = AVURLAsset(url: input)
         guard let video = try await source.loadTracks(withMediaType: .video).first else { throw MotionError.noVideo }
@@ -708,11 +732,7 @@ private enum MotionDesignExporter {
         guard !cues.isEmpty, cues.allSatisfy({ !$0.french.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
         else { throw MotionDubError.emptyTranslation }
 
-        let frenchVoices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("fr-") }
-        let selected = voiceID.isEmpty
-            ? (frenchVoices.first { $0.language == "fr-FR" && $0.quality == .default } ?? frenchVoices.first)
-            : frenchVoices.first { $0.identifier == voiceID }
-        guard let voice = selected else { throw MotionError.noVoice }
+        guard let voice = frenchVoice(voiceID: voiceID) else { throw MotionError.noVoice }
         let folder = try MotionLocalFiles.folder("Doublage")
         let segments = folder.appendingPathComponent("segments", isDirectory: true)
         var keep = false
