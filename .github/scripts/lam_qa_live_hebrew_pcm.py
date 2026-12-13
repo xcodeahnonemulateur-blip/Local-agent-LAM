@@ -27,8 +27,8 @@ def patch():
     assert s.count(old) == 1
     s = s.replace(old, r'''        observeScreenAndAudioEvents()
         #if DEBUG && targetEnvironment(simulator)
-        if UserDefaults.standard.bool(forKey: "lamLivePCMFixture") {
-            DispatchQueue.main.async { [weak self] in self?.installQAWatchPCMFixture() }
+        if ProcessInfo.processInfo.environment["LAM_LIVE_PCM_FIXTURE"] == "1" {
+            Task { @MainActor [weak self] in self?.installQAWatchPCMFixture() }
         }
         #endif
     }
@@ -38,10 +38,12 @@ def patch():
         let docs = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents")
         try? FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
         let signal = docs.appendingPathComponent("qa-hebrew-input.pcm")
-        _ = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] _ in
+        try? Data("fixture-ready".utf8).write(to: docs.appendingPathComponent("qa-hebrew-ready"), options: .atomic)
+        let timer = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in
             guard let self,
                   let bytes = try? Data(contentsOf: signal), !bytes.isEmpty else { return }
             try? FileManager.default.removeItem(at: signal)
+            try? Data("input-read".utf8).write(to: docs.appendingPathComponent("qa-hebrew-input-read"), options: .atomic)
             Task { @MainActor in
                 self.stop(notifyWatch: false)
                 self.setLanguages(.init(sourceLanguage: "he", targetLanguage: "fr", isVoiceEnabled: false))
@@ -53,6 +55,7 @@ def patch():
                     try? await Task.sleep(nanoseconds: 250_000_000)
                 }
                 let ready = self.pipeline.isRecognitionReady
+                try? Data("recognition-ready=\(ready)".utf8).write(to: docs.appendingPathComponent("qa-hebrew-recognition-stage"), options: .atomic)
                 var consumed = 0
                 if ready {
                     for start in stride(from: 0, to: bytes.count, by: 2_560) {
@@ -81,16 +84,19 @@ def patch():
                 self.stop(notifyWatch: false)
             }
         }
+        RunLoop.main.add(timer, forMode: .common)
     }
     #endif''')
     f.write_text(s)
     root = ROOT / "SarahIA/SarahIA/SarahIAApp.swift"
     rs = root.read_text()
-    anchor = "        if #available(iOS 16.2, *) {\n            hostingController ="
+    anchor = "        _ = SarahWatchBridge.shared // Activation légère de WatchConnectivity\n"
     assert rs.count(anchor) == 1
     # Retain this session in DEBUG even if installer/View has not mounted yet.
     rs = rs.replace(anchor, '''        #if DEBUG && targetEnvironment(simulator)
-        if UserDefaults.standard.bool(forKey: "lamLivePCMFixture") { _ = LiveTranslationSession.shared }
+        if ProcessInfo.processInfo.environment["LAM_LIVE_PCM_FIXTURE"] == "1" {
+            DispatchQueue.main.async { _ = LiveTranslationSession.shared }
+        }
         #endif
 '''+anchor)
     root.write_text(rs)
@@ -134,16 +140,40 @@ def test():
         sim("install", udid, app_path)
         data = Path(sim("get_app_container", udid, app, "data", capture_output=True).stdout.strip()) / "Documents"
         data.mkdir(exist_ok=True)
+        markers = ("qa-hebrew-ready", "qa-hebrew-input-read", "qa-hebrew-recognition-stage")
+        def collect_failure(reason, index):
+            evidence = {m: (data / m).read_text() if (data / m).is_file() else None for m in markers}
+            evidence["pendingPCM"] = (data / "qa-hebrew-input.pcm").exists()
+            evidence["reason"] = reason
+            (REPORT / f"qa-hebrew-stage-{index}.json").write_text(json.dumps(evidence))
+            print(json.dumps(evidence), flush=True)
+            with (REPORT / "qa-hebrew-app.log").open("w") as log:
+                sp.run(["xcrun", "simctl", "spawn", udid, "log", "show", "--last", "4m",
+                        "--predicate", 'process == "SarahIA"', "--style", "compact"],
+                       timeout=35, check=False, stdout=log, stderr=sp.STDOUT)
+        for marker in markers:
+            (data / marker).unlink(missing_ok=True)
+        sim("launch", "--terminate-running-process", udid, app,
+            env={**os.environ, "SIMCTL_CHILD_LAM_LIVE_PCM_FIXTURE": "1"})
+        deadline = time.monotonic() + 50
+        while not (data / markers[0]).exists() and time.monotonic() < deadline: time.sleep(1)
+        if not (data / markers[0]).exists():
+            collect_failure("Le harnais n'a pas démarré", "startup")
+            return 1
         for i, (_, wanted, forbidden) in enumerate(PHRASES):
+            for marker in markers[1:]:
+                (data / marker).unlink(missing_ok=True)
             out = data / "qa-hebrew-result.json"
             out.unlink(missing_ok=True)
             signal = data / "qa-hebrew-input.pending"
             signal.write_bytes((REPORT / f"phrase-{i}.pcm").read_bytes())
             signal.replace(data / "qa-hebrew-input.pcm")
-            if i == 0: sim("launch", udid, app, "-lamLivePCMFixture", "YES")
+
             deadline = time.monotonic() + 120
             while not out.exists() and time.monotonic() < deadline: time.sleep(1)
-            if not out.exists(): raise RuntimeError("Le pipeline natif n'a produit aucun résultat de diagnostic.")
+            if not out.exists():
+                collect_failure("Le pipeline n'a pas renvoyé de résultat", i)
+                return 1
             data_bytes = out.read_bytes()
             (REPORT / f"qa-hebrew-result-{i}.json").write_bytes(data_bytes)
             r = json.loads(data_bytes)

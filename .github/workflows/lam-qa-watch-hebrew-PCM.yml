@@ -2,7 +2,7 @@ name: Translate Live - Vérifier le moteur hébreu local
 
 on:
   push:
-    branches: [qa/lam-watch-hebrew-pcm]
+    branches: [qa/lam-watch-hebrew-pcm-stages]
     paths: [.github/workflows/lam-qa-watch-hebrew-PCM.yml]
 
 permissions:
