@@ -1,0 +1,34 @@
+name: Halt TestFlight 1236
+on:
+  push:
+    branches: [ops/lam-stop-testflight-1236]
+    paths: [.github/workflows/lam-stop-testflight-1236.yml]
+permissions:
+  contents: read
+jobs:
+  cancel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Stop the exact running Codemagic build
+        env:
+          CM_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$CM_TOKEN"
+          URL='https://api.codemagic.io/api/v3/builds/6b1ef12e538ca2c67a773e42'
+          STATUS=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST "$URL/cancel" -H "x-auth-token: $CM_TOKEN")
+          echo "Cancellation HTTP $STATUS"
+          case "$STATUS" in
+            2*|409) ;;
+            404|405) STATUS=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST 'https://api.codemagic.io/builds/6b1ef12e538ca2c67a773e42/cancel' -H "x-auth-token: $CM_TOKEN")
+                     echo "Legacy cancellation HTTP $STATUS" ;;
+          esac
+          case "$STATUS" in 2*|409) ;; *) exit 1 ;; esac
+          for _ in $(seq 1 12); do
+            STATE=$(curl -fsS --max-time 15 'https://api.codemagic.io/builds/6b1ef12e538ca2c67a773e42' -H "x-auth-token: $CM_TOKEN" | jq -r '.build.status // .data.status // .status // "unknown"')
+            echo "Codemagic state: $STATE"
+            case "$STATE" in canceled|cancelled|aborted) exit 0 ;; finished|success|succeeded|failed) exit 2 ;; esac
+            sleep 3
+          done
+          exit 3
