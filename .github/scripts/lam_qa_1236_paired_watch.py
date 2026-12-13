@@ -113,6 +113,36 @@ def patch():
                 let wc = WCSession.default
                 let state = UIApplication.shared.applicationState
                 let live = LiveTranslationSession.shared
+                let dir = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents")
+                let signal = dir.appendingPathComponent("lam-pair-command-local-start")
+                if state == .active, FileManager.default.fileExists(atPath: signal.path) {
+                    try? FileManager.default.removeItem(at: signal)
+                    let now = Date().timeIntervalSince1970
+                    let payload: [String: Any] = ["type": "watch.start", "mode": "translate",
+                        "requestedAt": now, "sessionStartedAt": now, "voice": false]
+                    self.session(wc, didReceiveMessage: payload) { _ in
+                        if live.isActive && live.microphoneSource == .watch { lamPairQAMark("phone-local-start") }
+                    }
+                    UserDefaults.standard.set(now, forKey: "lamPairLocalQATimestamp")
+                }
+                let stopSignal = dir.appendingPathComponent("lam-pair-command-local-stop")
+                if state == .active, FileManager.default.fileExists(atPath: stopSignal.path) {
+                    try? FileManager.default.removeItem(at: stopSignal)
+                    self.session(wc, didReceiveMessage: ["type": "watch.stop", "stoppedAt": Date().timeIntervalSince1970])
+                    DispatchQueue.main.async {
+                        if !live.isActive { lamPairQAMark("phone-local-stop") }
+                    }
+                }
+                let staleSignal = dir.appendingPathComponent("lam-pair-command-local-stale")
+                if state == .active, FileManager.default.fileExists(atPath: staleSignal.path) {
+                    try? FileManager.default.removeItem(at: staleSignal)
+                    let now = Date().timeIntervalSince1970
+                    let oldSession = UserDefaults.standard.double(forKey: "lamPairLocalQATimestamp")
+                    self.session(wc, didReceiveMessage: ["type": "watch.resume", "mode": "translate",
+                        "requestedAt": now, "sessionStartedAt": oldSession]) { reply in
+                        if reply["terminal"] as? Bool == true && !live.isActive { lamPairQAMark("phone-local-stale-rejected") }
+                    }
+                }
                 let fields: [String: Any] = [
                     "appState": state.rawValue, "active": state == .active,
                     "activation": wc.activationState.rawValue, "paired": wc.isPaired,
@@ -319,6 +349,8 @@ def test():
         sim("install", phone, phone_app, timeout=120)
         sim("install", watch, watch_app, timeout=120)
         lines.append("- Les deux applications ont été installées.")
+        sim("listapps", phone, check=False, timeout=30)
+        sim("listapps", watch, check=False, timeout=30)
         sim("privacy", watch, "grant", "microphone", watch_bundle, check=False)
         sim("launch", phone, phone_bundle, "-lamPairedQA", "YES")
         sim("io", phone, "screenshot", REPORT / "iphone-before-onboarding.png", check=False)
@@ -368,6 +400,22 @@ def test():
         stopped = wait_for(p_dir, "phone-stopped-watch-source", 30) if phone_started else False
         lines.append(f"- Stop depuis la montre ferme la session iPhone : {'oui' if stopped else 'non confirmé'}.")
         lines.append("- Notification iPhone en arrière-plan et reconnexion après perte de transport : non vérifiées dans ce scénario.")
+        watch_stop_processed = wait_for(w_dir, "watch-command-stop-ran", 15)
+        time.sleep(2)
+        watch_state = snapshot(w_dir, "watch", "local-stop") or {}
+        watch_local_stop = watch_stop_processed and all(watch_state.get(k) is False for k in ("isStarting", "waiting", "recording", "capturing"))
+        lines.append(f"- Contrôle local Watch Stop : {'arrêt vérifié' if watch_local_stop else 'non confirmé'}.")
+        if not phone_started and not phone_observed:
+            lines.append("- Diagnostic local iPhone, messages synthétiques injectés au délégué, PAS de transport Apple :")
+            command(p_dir, "local-start")
+            local_start = wait_for(p_dir, "phone-local-start", 25)
+            local_ui = run_maestro(phone, "paired-iphone-translate") if local_start else False
+            command(p_dir, "local-stop")
+            local_stop = wait_for(p_dir, "phone-local-stop", 20) if local_start else False
+            command(p_dir, "local-stale")
+            local_stale = wait_for(p_dir, "phone-local-stale-rejected", 20) if local_stop else False
+            lines.append(f"  - Démarrer : {local_start}; interface : {local_ui}; Stop : {local_stop}; ancien Resume refusé : {local_stale}.")
+            lines.append("  - Ces contrôles n’autorisent pas la sortie de bêta à eux seuls.")
         status = 0 if phone_started and phone_screen and stopped else 1
     except (RuntimeError, ValueError, OSError, AssertionError, subprocess.SubprocessError) as e:
         lines.append(f"- Audit interrompu : {type(e).__name__} : {e}.")

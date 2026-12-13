@@ -1,1 +1,1 @@
-Paired iPhone and Watch QA: retry after validating onboarding YAML and literal regex.
+Isolate Watch transport vs iPhone relay; local fallback is diagnostic only.
