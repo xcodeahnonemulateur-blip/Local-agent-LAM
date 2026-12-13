@@ -1,0 +1,13 @@
+appId: com.apple.springboard
+name: Notification Translate Live sur iPhone verrouillé
+---
+- pressKey: lock
+- extendedWaitUntil:
+    visible:
+      text: "Ta montre est prête.*"
+    timeout: 100000
+- assertVisible:
+    text: "^Translate Live$"
+- takeScreenshot: iphone-locked-delivered-watch-notice
+- tapOn:
+    text: "^Translate Live$"

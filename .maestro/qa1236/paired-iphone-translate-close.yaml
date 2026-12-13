@@ -1,0 +1,9 @@
+appId: com.localagentllm.apple
+name: Retour au Chat avant le test de la notification
+---
+- tapOn:
+    id: lam.translate-live.close
+- extendedWaitUntil:
+    visible:
+      id: sarah.mode.chat
+    timeout: 20000
