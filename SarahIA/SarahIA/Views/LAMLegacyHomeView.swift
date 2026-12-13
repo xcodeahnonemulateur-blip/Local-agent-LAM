@@ -97,9 +97,10 @@ struct LAMLegacyHomeView: View {
         .onReceive(NotificationCenter.default.publisher(for: AppDelegate.engineProgressNotification)) { _ in
             presentPendingEngineProgress()
         }
-        .onReceive(NotificationCenter.default.publisher(for: .sarahPresentLiveTranslation)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: .sarahPresentLiveTranslation)) { notice in
             let current = LiveTranslationSession.shared
-            guard current.isActive, current.microphoneSource == .watch else { return }
+            let fromWatchNotice = notice.userInfo?["watchNotificationTap"] as? Bool == true
+            guard fromWatchNotice || (current.isActive && current.microphoneSource == .watch) else { return }
             open(.translate)
         }
     }

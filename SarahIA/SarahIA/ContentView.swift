@@ -26,6 +26,7 @@ public struct ContentView: View {
     @State private var drawerLastTranslation: CGFloat = 0
     @StateObject private var engine = SarahEnginePackInstaller.shared
     @State private var showEngineInstaller = false
+    @State private var openedWatchNotification = false
     @State private var isShowingStartupAnimation = true
     @State private var didScheduleStartupDismissal = false
     @State private var startupEngineDecisionResolved = false
@@ -124,6 +125,13 @@ public struct ContentView: View {
         .fullScreenCover(isPresented: $showEngineInstaller) {
             SarahEngineInstallerView(engine: engine)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .sarahPresentLiveTranslation)) { notice in
+            guard notice.userInfo?["watchNotificationTap"] as? Bool == true else { return }
+            openedWatchNotification = true
+            showEngineInstaller = false
+            isShowingSettings = false
+            viewModel.closeDrawer()
+        }
         .onReceive(NotificationCenter.default.publisher(for: AppDelegate.engineProgressNotification)) { _ in
             presentPendingEngineProgress()
         }
@@ -166,7 +174,9 @@ public struct ContentView: View {
             // mode vocal ouvre l'interface immédiatement.
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.35) {
                 // Do not keep a second inference context in RAM while the chat loads.
-                if !engine.isInstalled && !LiveTranslationSession.shared.isActive { showEngineInstaller = true }
+                if !openedWatchNotification && !engine.isInstalled && !LiveTranslationSession.shared.isActive {
+                    showEngineInstaller = true
+                }
                 startupEngineDecisionResolved = true
                 // Réutilise les langues système téléchargées ; prépare autrement le secours local.
                 TranslationEngine.shared.prepareOfflinePacks(for: ["he", "fr", "en"])

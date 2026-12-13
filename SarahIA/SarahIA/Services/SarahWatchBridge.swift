@@ -235,8 +235,11 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
     // Notification callbacks may run during cold UIScene creation, before the app is active.
     func resumeTranslationFromNotification(_ info: [AnyHashable: Any]) {
         guard info["watchTranslation"] as? Bool == true,
-              let sent = info["requestedAt"] as? Double, isFreshRequest(sent),
-              sent > suppressedLaunchAt, sent > lastNotificationTapAt else { return }
+              let sent = info["requestedAt"] as? Double, isFreshRequest(sent) else { return }
+        let sessionAt = (info["sessionStartedAt"] as? Double) ?? sent
+        guard sessionAt.isFinite, sessionAt > 0, sessionAt <= sent + 1,
+              sessionAt > suppressedLaunchAt, sent > lastNotificationTapAt,
+              activeWatchRequestAt.map({ sessionAt >= $0 }) ?? true else { return }
         guard UIApplication.shared.applicationState == .active else {
             let existing = pendingNotification?["requestedAt"] as? Double ?? 0
             if sent >= existing { pendingNotification = info }
@@ -245,13 +248,11 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
         lastNotificationTapAt = sent
         pendingNotification = nil
         removeLaunchNotice()
-        let live = LiveTranslationSession.shared
-        if live.isActive && live.microphoneSource == .watch,
-           activeWatchRequestAt.map({ sent >= $0 }) ?? true {
-            NotificationCenter.default.post(name: .sarahPresentLiveTranslation, object: nil)
-        }
-        // Never send a generic iphone.start on tap. Existing pending/recording Watch
-        // sessions resolve via watch.start/watch.resume after the app is foregrounded.
+        // A tap must navigate even if WatchConnectivity has not retried Start yet.
+        // Do not open the iPhone microphone or manufacture a Watch session here.
+        NotificationCenter.default.post(name: .sarahPresentLiveTranslation, object: nil,
+                                        userInfo: ["watchNotificationTap": true])
+        // Existing Watch sessions still resolve via watch.start/watch.resume.
     }
 
     func resumePendingNotification() {
@@ -273,6 +274,20 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
         launchNoticeSessionAt = nil
         noticeInFlightForSessionAt = nil
         failedNoticeSessionAt = nil
+    }
+
+    private func watchNoticeImage() -> UNNotificationAttachment? {
+        guard let data = UIImage(named: "WatchTranslateNotice")?.pngData() else { return nil }
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("watch-translate-" + UUID().uuidString)
+            .appendingPathExtension("png")
+        do {
+            try data.write(to: url, options: .atomic)
+            return try UNNotificationAttachment(identifier: "translate-live-watch", url: url)
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            return nil // A text-only notification is better than no prompt.
+        }
     }
 
     private func scheduleLocalLaunchNotice(voice: Bool?, requestedAt: Double, sessionAt: Double) {
@@ -297,11 +312,13 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
                     return
                 }
                 let content = UNMutableNotificationContent()
-                content.title = "Local Agent LAM · Translate Live"
-                content.body = "Ta montre attend l’iPhone. Touche cette notification pour reprendre la traduction."
+                content.title = "Translate Live"
+                content.body = "Ta montre est prête. Touche ici pour lancer la traduction."
+                if let watchImage = self.watchNoticeImage() { content.attachments = [watchImage] }
                 content.sound = .default
                 content.interruptionLevel = .active
-                content.userInfo = ["watchTranslation": true, "requestedAt": requestedAt]
+                content.userInfo = ["watchTranslation": true, "requestedAt": requestedAt,
+                                    "sessionStartedAt": sessionAt]
                 if let voice { content.userInfo["voice"] = voice }
                 center.add(UNNotificationRequest(identifier: self.watchLaunchNoticeID, content: content, trigger: nil)) { error in
                     DispatchQueue.main.async {
