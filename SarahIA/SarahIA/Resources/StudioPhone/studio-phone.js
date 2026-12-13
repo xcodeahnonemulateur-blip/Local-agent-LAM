@@ -197,6 +197,7 @@
             updateIcon();
             window.openApp(projectAppID);
         }
+        requestAnimationFrame(() => requestAnimationFrame(() => emit({ type: 'ready' })));
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
     else start();
