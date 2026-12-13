@@ -17,6 +17,8 @@ struct MotionDesignStudioView: View {
     @State private var dub = true
     @State private var cues: [MotionDubCue] = []
     @State private var captionMode = MotionCaptionMode.automatic
+    @State private var dubStartText = ""
+    @State private var subtitlesAreFrench = false
     @State private var originalVolume = 0.19
     @State private var dubVoiceID = ""
     @State private var voicePreview = AVSpeechSynthesizer()
@@ -43,7 +45,7 @@ struct MotionDesignStudioView: View {
                         .disabled(busy)
                     if let input { Label(input.lastPathComponent, systemImage: "film").lineLimit(1) }
                     if let preview { VideoPlayer(player: preview).frame(height: 180) }
-                    Text("Monte une vidéo jusqu’à 3 minutes. Rien n’est envoyé en ligne.")
+                    Text(dub ? "Doublage sans limite fixe de durée. Rien n’est envoyé en ligne." : "Titre animé : vidéo de 3 minutes maximum.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 Picker("Montage", selection: $dub) {
@@ -121,6 +123,7 @@ struct MotionDesignStudioView: View {
                             input = local
                             preview = AVPlayer(url: local)
                             cues = []
+                            dubStartText = ""
                             output = nil
                         } catch { details = error.localizedDescription }
                     }
@@ -143,7 +146,12 @@ struct MotionDesignStudioView: View {
                 Picker("Source", selection: $captionMode) {
                     ForEach(MotionCaptionMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
+                TextField("Début du doublage (ex. 1:25)", text: $dubStartText)
+                    .accessibilityLabel("Début du doublage")
+                Text("Laisse vide pour analyser depuis le début. Indique un temps pour garder une introduction française intacte.")
+                    .font(.footnote).foregroundStyle(.secondary)
                 Button("Analyser et traduire sur l’iPhone") { analyzeDub() }.disabled(input == nil)
+                Toggle("Mon fichier SRT est déjà en français", isOn: $subtitlesAreFrench)
                 Button("Importer un fichier .srt") { importsSubtitles = true; importOpen = true }.disabled(input == nil)
                 Button("Préparer les langues (Internet, une fois)") {
                     TranslationEngine.shared.prepareOfflinePacks(for: ["he", "fr"])
@@ -198,28 +206,33 @@ struct MotionDesignStudioView: View {
 
     private func analyzeDub(subtitles: URL? = nil) {
         guard let input, !busy else { return }
+        guard let start = MotionDubAnalysis.startOffset(dubStartText) else {
+            details = "Indique le début en minutes et secondes, par exemple 1:25."
+            return
+        }
         preview?.pause()
         busy = true
         output = nil
         preview = AVPlayer(url: input)
         details = nil
-        let mode = captionMode
+        let mode = captionMode, usesFrenchSRT = subtitlesAreFrench
         analysisStage = "Détection du texte hébreu…"
         dubTask = Task {
             defer { busy = false; analysisStage = nil; dubTask = nil }
             do {
                 let scanner = Task.detached(priority: .userInitiated) {
-                    try await MotionDubAnalysis.read(input, mode: mode, subtitles: subtitles)
+                    try await MotionDubAnalysis.read(input, mode: mode, subtitles: subtitles, start: start, frenchSRT: usesFrenchSRT)
                 }
                 let found = try await withTaskCancellationHandler(operation: {
                     try await scanner.value
                 }, onCancel: { scanner.cancel() })
                 analysisStage = "Traduction sur l’iPhone…"
                 var translated: [MotionDubCue] = []
-                for item in found {
+                for (index, item) in found.enumerated() {
                     try Task.checkCancellation()
+                    if index % 20 == 0 { analysisStage = "Traduction : \(index + 1) / \(found.count) passages…" }
                     var cue = item
-                    if let result = await TranslationEngine.shared.translateDetailed(
+                    if cue.french.isEmpty, let result = await TranslationEngine.shared.translateDetailed(
                         text: cue.hebrew, sourceLang: "he", targetLang: .french,
                         quality: .best, allowModelDownload: false
                     ), result.engine != .none, !MotionDubAnalysis.hasHebrew(result.text),
@@ -251,7 +264,9 @@ struct MotionDesignStudioView: View {
         dubTask = Task {
             defer { busy = false; analysisStage = nil; dubTask = nil }
             do {
-                let result = try await MotionDesignExporter.renderDub(input: input, cues: cues, volume: Float(originalVolume), voiceID: dubVoiceID)
+                let result = try await MotionDesignExporter.renderDub(input: input, cues: cues, volume: Float(originalVolume), voiceID: dubVoiceID) { done, total in
+                    analysisStage = "Voix et mixage : \(done) / \(total) passages…"
+                }
                 output = result
                 preview = AVPlayer(url: result)
                 details = "Le MP4 doublé est prêt."
@@ -307,16 +322,40 @@ private struct MotionDubCue: Identifiable {
 }
 
 private enum MotionDubError: LocalizedError {
-    case noCaptions, noAudio, unsupportedOCR, invalidSRT, emptyTranslation, longPassage(Double)
+    case noCaptions, noAudio, unsupportedOCR, invalidSRT, emptyTranslation, startBeyondVideo, longPassage(Double)
     var errorDescription: String? {
         switch self {
         case .noCaptions: return "Aucun passage hébreu reconnu. Essaie la piste audio ou importe les sous-titres SRT."
         case .noAudio: return "Piste audio absente ou moteur Whisper local indisponible."
         case .unsupportedOCR: return "Cet iPhone ne reconnaît pas le texte hébreu à l’écran. Utilise Whisper ou un fichier SRT."
-        case .invalidSRT: return "Le fichier ne contient pas de sous-titres hébreux SRT valides pour cette vidéo."
+        case .invalidSRT: return "Aucun sous-titre SRT valide pour la langue et la partie choisies."
+        case .startBeyondVideo: return "Le début du doublage doit être avant la fin de la vidéo."
         case .emptyTranslation: return "Chaque passage doit avoir une traduction française avant le mixage."
         case let .longPassage(time): return String(format: "La voix dépasse le passage à %.1f s. Raccourcis sa traduction sans perdre le sens.", time)
         }
+    }
+}
+
+/// A forward-only mask for already-captioned moments, keeping hours-long clips linear.
+private struct MotionDubCueCoverage {
+    let cues: [MotionDubCue]
+    private var cursor = 0
+
+    init(_ cues: [MotionDubCue]) { self.cues = cues.sorted { $0.start < $1.start } }
+
+    mutating func gaps(from: Double, to: Double) -> [(Double, Double)] {
+        while cursor < cues.count, cues[cursor].end <= from { cursor += 1 }
+        var index = cursor
+        var position = from
+        var uncovered: [(Double, Double)] = []
+        while index < cues.count, cues[index].start < to {
+            let item = cues[index]
+            if item.start > position { uncovered.append((position, item.start)) }
+            position = max(position, min(to, item.end))
+            index += 1
+        }
+        if position < to { uncovered.append((position, to)) }
+        return uncovered
     }
 }
 
@@ -327,43 +366,69 @@ private enum MotionDubAnalysis {
         text.unicodeScalars.contains { (0x05D0...0x05EA).contains($0.value) || (0xFB1D...0xFB4F).contains($0.value) }
     }
 
-    static func read(_ file: URL, mode: MotionCaptionMode, subtitles: URL?) async throws -> [MotionDubCue] {
+    static func read(_ file: URL, mode: MotionCaptionMode, subtitles: URL?,
+                     start: Double = 0, frenchSRT: Bool = false) async throws -> [MotionDubCue] {
         let asset = AVURLAsset(url: file)
         guard let video = try await asset.loadTracks(withMediaType: .video).first else { throw MotionError.noVideo }
         let range = try await video.load(.timeRange)
         let duration = range.duration.seconds
         guard duration.isFinite, duration > 0.1 else { throw MotionError.noVideo }
-        guard duration <= 180 else { throw MotionError.tooLong }
+        guard start.isFinite, start >= 0, start < duration else { throw MotionDubError.startBeyondVideo }
+        let startTime = CMTime(seconds: start, preferredTimescale: 48_000) + range.start
+        let analysisRange = CMTimeRange(start: startTime, end: range.end)
         if let subtitles {
             let open = subtitles.startAccessingSecurityScopedResource()
             defer { if open { subtitles.stopAccessingSecurityScopedResource() } }
             guard (try subtitles.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? Int.max) <= 1_000_000 else {
                 throw MotionDubError.invalidSRT
             }
-            let cues = parseSRT(try String(contentsOf: subtitles, encoding: .utf8), duration: duration)
+            let cues = parseSRT(try String(contentsOf: subtitles, encoding: .utf8), duration: duration,
+                                start: start, frenchSRT: frenchSRT)
             guard !cues.isEmpty else { throw MotionDubError.invalidSRT }
             return cues
         }
+        var visual: [MotionDubCue] = []
         if mode != .audio {
             do {
-                let found = try recognizeCaptions(asset, range: range)
-                if !found.isEmpty { return found }
-            } catch MotionDubError.unsupportedOCR {
-                if mode == .visual { throw MotionDubError.unsupportedOCR }
+                visual = try recognizeCaptions(asset, range: analysisRange, timelineOffset: start)
+            } catch {
+                if mode == .visual || error is CancellationError { throw error }
             }
         }
-        if mode != .visual {
-            guard LiveWhisperTranscriber.isAvailable,
-                  let sound = try await asset.loadTracks(withMediaType: .audio).first else { throw MotionDubError.noAudio }
-            let soundRange = try await sound.load(.timeRange)
-            let audioRange = soundRange.intersection(range)
-            let found = try await recognizeAudio(asset, track: sound, region: audioRange, origin: range.start)
-            if !found.isEmpty { return found }
+        if mode == .visual {
+            guard !visual.isEmpty else { throw MotionDubError.noCaptions }
+            return visual
         }
-        throw MotionDubError.noCaptions
+        guard LiveWhisperTranscriber.isAvailable,
+              let sound = try await asset.loadTracks(withMediaType: .audio).first else {
+            guard !visual.isEmpty else { throw MotionDubError.noAudio }
+            return visual
+        }
+        // OCR is preferred where a Hebrew caption exists; analyze the gaps using
+        // automatic speech language detection instead of forcing a French intro to Hebrew.
+        let soundRange = try await sound.load(.timeRange)
+        let audioRange = soundRange.intersection(analysisRange)
+        guard audioRange.isValid, audioRange.duration.seconds > 0 else {
+            guard !visual.isEmpty else { throw MotionDubError.noAudio }
+            return visual
+        }
+        let inferred = try await recognizeAudio(asset, track: sound, region: audioRange, origin: range.start, ignore: visual)
+        let found = (visual + inferred).sorted { $0.start < $1.start }
+        guard !found.isEmpty else { throw MotionDubError.noCaptions }
+        return found
     }
 
-    static func parseSRT(_ raw: String, duration: Double) -> [MotionDubCue] {
+    static func startOffset(_ raw: String) -> Double? {
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.isEmpty { return 0 }
+        if let direct = Double(value), direct.isFinite, direct >= 0 { return direct }
+        let fields = value.split(separator: ":", omittingEmptySubsequences: false)
+        if fields.count == 2 { return seconds("0:" + value) }
+        return seconds(value)
+    }
+
+    static func parseSRT(_ raw: String, duration: Double, start: Double = 0,
+                         frenchSRT: Bool = false) -> [MotionDubCue] {
         let lines = raw.replacingOccurrences(of: "\u{feff}", with: "")
             .replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
             .replacingOccurrences(of: #"\n[\t ]*\n+"#, with: "\n\n", options: .regularExpression)
@@ -373,12 +438,13 @@ private enum MotionDubAnalysis {
             guard let index = rows.firstIndex(where: { $0.contains("-->") }) else { continue }
             let boundaries = rows[index].components(separatedBy: "-->")
             guard boundaries.count == 2, let from = seconds(boundaries[0]), let to = seconds(boundaries[1]),
-                  from < duration, to > from else { continue }
+                  from < duration, to > from, to > start else { continue }
             let text = rows.dropFirst(index + 1).joined(separator: " ")
                 .replacingOccurrences(of: "<[^>]*>", with: "", options: .regularExpression)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty, text.count <= 350, hasHebrew(text) else { continue }
-            output.append(MotionDubCue(start: from, end: min(to, duration), hebrew: text, source: "SRT"))
+            guard !text.isEmpty, text.count <= 350, frenchSRT ? !hasHebrew(text) : hasHebrew(text) else { continue }
+            output.append(MotionDubCue(start: max(from, start), end: min(to, duration), hebrew: text,
+                                       source: frenchSRT ? "SRT français" : "SRT hébreu", french: frenchSRT ? text : ""))
         }
         return output.sorted { $0.start < $1.start }
     }
@@ -391,7 +457,7 @@ private enum MotionDubAnalysis {
         return Double(h) * 3600 + Double(m) * 60 + s
     }
 
-    private static func recognizeCaptions(_ asset: AVAsset, range: CMTimeRange) throws -> [MotionDubCue] {
+    private static func recognizeCaptions(_ asset: AVAsset, range: CMTimeRange, timelineOffset: Double) throws -> [MotionDubCue] {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true
@@ -419,18 +485,20 @@ private enum MotionDubAnalysis {
                     .map(\.string).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
             }
             guard !text.isEmpty, text.count <= 350 else { continue }
-            let end = min(second + 0.5, duration)
-            if let last = output.last, last.hebrew == text, second <= last.end + 0.51 {
+            let begin = timelineOffset + second
+            let end = timelineOffset + min(second + 0.5, duration)
+            if let last = output.last, last.hebrew == text, begin <= last.end + 0.51 {
                 output[output.count - 1].end = end
             } else {
-                output.append(MotionDubCue(start: second, end: end, hebrew: text, source: "Sous-titres à l’écran"))
+                output.append(MotionDubCue(start: begin, end: end, hebrew: text, source: "Sous-titres à l’écran"))
             }
         }
         return output.filter { $0.end - $0.start >= 0.70 }
     }
 
     private static func recognizeAudio(_ asset: AVAsset, track: AVAssetTrack,
-                                       region: CMTimeRange, origin: CMTime) async throws -> [MotionDubCue] {
+                                       region: CMTimeRange, origin: CMTime,
+                                       ignore: [MotionDubCue] = []) async throws -> [MotionDubCue] {
         guard region.isValid, region.duration.seconds > 0 else { throw MotionDubError.noAudio }
         let reader = try AVAssetReader(asset: asset)
         reader.timeRange = region
@@ -445,59 +513,100 @@ private enum MotionDubAnalysis {
         reader.add(stream)
         guard reader.startReading() else { throw reader.error ?? MotionDubError.noAudio }
         defer { if reader.status == .reading { reader.cancelReading() } }
+        var cues: [MotionDubCue] = []
         var pcm: [Float] = []
-        var firstPTS: CMTime?
+        var packetOrigin: Double?
+        let windowSize = pcmRate * 10
+        var coverage = MotionDubCueCoverage(ignore)
+
         while let buffer = stream.copyNextSampleBuffer() {
             try Task.checkCancellation()
-            if firstPTS == nil { firstPTS = CMSampleBufferGetPresentationTimeStamp(buffer) }
-            guard let format = CMSampleBufferGetFormatDescription(buffer),
-                  let spec = CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee,
-                  spec.mSampleRate == Double(pcmRate), spec.mChannelsPerFrame == 1,
-                  spec.mBitsPerChannel == 32, spec.mFormatFlags & kAudioFormatFlagIsFloat != 0,
-                  let block = CMSampleBufferGetDataBuffer(buffer) else { throw MotionDubError.noAudio }
-            let length = CMBlockBufferGetDataLength(block)
-            guard length % MemoryLayout<Float>.size == 0 else { throw MotionDubError.noAudio }
-            var part = [Float](repeating: 0, count: length / MemoryLayout<Float>.size)
-            let status = part.withUnsafeMutableBytes { bytes -> OSStatus in
-                guard let destination = bytes.baseAddress else { return noErr }
-                return CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: destination)
+            let sourceTime = (CMSampleBufferGetPresentationTimeStamp(buffer) - origin).seconds
+            let part = try samples(from: buffer)
+            if let previous = packetOrigin, sourceTime.isFinite,
+               abs(sourceTime - (previous + Double(pcm.count) / Double(pcmRate))) > 0.30 {
+                // A timestamp gap must not shift all subsequent voice cues.
+                try await appendCue(pcm, offset: previous, coverage: &coverage, to: &cues)
+                pcm.removeAll(keepingCapacity: true)
+                packetOrigin = nil
             }
-            guard status == noErr else { throw MotionDubError.noAudio }
-            pcm.append(contentsOf: part)
+            if packetOrigin == nil {
+                packetOrigin = sourceTime.isFinite ? max(0, sourceTime) : max(0, (region.start - origin).seconds)
+            }
+            // Limit decoded audio RAM to a small window even for a feature-length file.
+            var consumed = 0
+            while consumed < part.count {
+                let count = min(windowSize - pcm.count, part.count - consumed)
+                pcm.append(contentsOf: part[consumed..<(consumed + count)])
+                consumed += count
+                if pcm.count == windowSize, let beginning = packetOrigin {
+                    let end = quietCut(pcm)
+                    try await appendCue(Array(pcm[..<end]), offset: beginning, coverage: &coverage, to: &cues)
+                    pcm.removeFirst(end)
+                    packetOrigin = beginning + Double(end) / Double(pcmRate)
+                }
+            }
         }
         guard reader.status == .completed else { throw reader.error ?? MotionDubError.noAudio }
-        var cues: [MotionDubCue] = []
-        let presentation = firstPTS?.isNumeric == true ? (firstPTS ?? region.start) : region.start
-        let offset = max(0, (presentation - origin).seconds)
-        // Prefer a quiet edge within the last 2.5 seconds of each 10-second chunk.
-        let hop = pcmRate / 5
-        func loudness(_ lo: Int, _ hi: Int) -> Float {
-            pcm[lo..<hi].reduce(Float(0)) { $0 + $1 * $1 } / Float(max(1, hi - lo))
+        if let packetOrigin { try await appendCue(pcm, offset: packetOrigin, coverage: &coverage, to: &cues) }
+        return cues
+    }
+
+    private static func samples(from buffer: CMSampleBuffer) throws -> [Float] {
+        guard let format = CMSampleBufferGetFormatDescription(buffer),
+              let spec = CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee,
+              spec.mSampleRate == Double(pcmRate), spec.mChannelsPerFrame == 1,
+              spec.mBitsPerChannel == 32, spec.mFormatFlags & kAudioFormatFlagIsFloat != 0,
+              let block = CMSampleBufferGetDataBuffer(buffer) else { throw MotionDubError.noAudio }
+        let length = CMBlockBufferGetDataLength(block)
+        guard length % MemoryLayout<Float>.size == 0 else { throw MotionDubError.noAudio }
+        var part = [Float](repeating: 0, count: length / MemoryLayout<Float>.size)
+        let status = part.withUnsafeMutableBytes { bytes -> OSStatus in
+            guard let destination = bytes.baseAddress else { return noErr }
+            return CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: destination)
         }
-        var start = 0
-        while start < pcm.count {
+        guard status == noErr else { throw MotionDubError.noAudio }
+        return part
+    }
+
+    private static func energy(_ pcm: [Float], from: Int, to: Int) -> Float {
+        pcm[from..<to].reduce(Float(0)) { $0 + $1 * $1 } / Float(max(1, to - from))
+    }
+
+    private static func quietCut(_ pcm: [Float]) -> Int {
+        let hop = pcmRate / 5
+        guard pcm.count > hop * 13 else { return pcm.count }
+        return stride(from: pcm.count - hop * 12, through: pcm.count, by: hop).min {
+            energy(pcm, from: $0 - hop, to: $0) < energy(pcm, from: $1 - hop, to: $1)
+        } ?? pcm.count
+    }
+
+    private static func appendCue(_ pcm: [Float], offset: Double, coverage: inout MotionDubCueCoverage,
+                                  to cues: inout [MotionDubCue]) async throws {
+        if pcm.isEmpty { return }
+        let windowEnd = offset + Double(pcm.count) / Double(pcmRate)
+        for uncovered in coverage.gaps(from: offset, to: windowEnd) {
             try Task.checkCancellation()
-            let nominalEnd = min(pcm.count, start + pcmRate * 10)
-            var end = nominalEnd
-            if end < pcm.count {
-                end = stride(from: nominalEnd - hop * 12, through: nominalEnd, by: hop).min {
-                    loudness($0 - hop, $0) < loudness($1 - hop, $1)
-                } ?? nominalEnd
-            }
-            var first = start
-            var last = end
-            while first + hop < last && loudness(first, first + hop) < 0.000_03 { first += hop }
-            while last - hop > first && loudness(last - hop, last) < 0.000_03 { last -= hop }
-            if last - first >= pcmRate / 3, loudness(first, last) >= 0.000_03,
-               let text = await LiveWhisperTranscriber.shared.transcribe(Array(pcm[first..<last]), language: "he"),
-               hasHebrew(text), text.count <= 350 {
+            let hop = pcmRate / 5
+            var first = max(0, min(pcm.count, Int(((uncovered.0 - offset) * Double(pcmRate)).rounded())))
+            var last = max(first, min(pcm.count, Int(((uncovered.1 - offset) * Double(pcmRate)).rounded())))
+            while first + hop < last && energy(pcm, from: first, to: first + hop) < 0.000_03 { first += hop }
+            while last - hop > first && energy(pcm, from: last - hop, to: last) < 0.000_03 { last -= hop }
+            if last - first >= pcmRate / 3, energy(pcm, from: first, to: last) >= 0.000_03,
+               let text = await LiveWhisperTranscriber.shared.transcribe(Array(pcm[first..<last]), language: nil),
+               isPredominantlyHebrew(text), text.count <= 350 {
                 cues.append(MotionDubCue(start: offset + Double(first) / Double(pcmRate),
                                          end: offset + Double(last) / Double(pcmRate), hebrew: text, source: "Whisper local"))
             }
-            start = end
         }
-        return cues
     }
+
+    private static func isPredominantlyHebrew(_ text: String) -> Bool {
+        let letters = text.unicodeScalars.filter { CharacterSet.letters.contains($0) }
+        let hebrew = letters.filter { (0x05D0...0x05EA).contains($0.value) || (0xFB1D...0xFB4F).contains($0.value) }
+        return !hebrew.isEmpty && hebrew.count * 2 > letters.count
+    }
+
 }
 
 enum MotionTitleStyle: String, CaseIterable, Identifiable {
@@ -720,13 +829,13 @@ private enum MotionDesignExporter {
         return french.first { $0.language == "fr-FR" && $0.quality == .default } ?? french.first
     }
 
-    static func renderDub(input: URL, cues: [MotionDubCue], volume: Float, voiceID: String) async throws -> URL {
+    static func renderDub(input: URL, cues: [MotionDubCue], volume: Float, voiceID: String,
+                          progress: ((Int, Int) -> Void)? = nil) async throws -> URL {
         let source = AVURLAsset(url: input)
         guard let video = try await source.loadTracks(withMediaType: .video).first else { throw MotionError.noVideo }
         let range = try await video.load(.timeRange)
         let duration = range.duration.seconds
         guard duration.isFinite, duration > 0.1 else { throw MotionError.noVideo }
-        guard duration <= 180 else { throw MotionError.tooLong }
         guard !cues.isEmpty, cues.allSatisfy({ !$0.french.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
         else { throw MotionDubError.emptyTranslation }
 
@@ -759,6 +868,7 @@ private enum MotionDesignExporter {
         var position = 0.0
         for (index, cue) in ordered.enumerated() {
             try Task.checkCancellation()
+            progress?(index + 1, ordered.count)
             let line = cue.french.trimmingCharacters(in: .whitespacesAndNewlines)
             let start = max(position, cue.start)
             let nextStart = index < ordered.count - 1 ? min(duration, ordered[index + 1].start) : duration
