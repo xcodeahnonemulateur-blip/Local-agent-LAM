@@ -11,6 +11,7 @@ import AVFoundation
 /// déplacer la barre de saisie. Le mode vocal reste indépendant de cette vue.
 @available(iOS 16.2, *)
 public struct ChatScreenView: View {
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @ObservedObject var viewModel: ChatViewModel
     @ObservedObject private var keyboard = KeyboardObserver.shared
     @Binding var isShowingSettings: Bool
@@ -105,6 +106,10 @@ public struct ChatScreenView: View {
         }
     }
 
+    private var readingColumnWidth: CGFloat {
+        UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .regular ? 780 : .infinity
+    }
+
     public var body: some View {
         ZStack {
             modernBackground
@@ -191,6 +196,7 @@ public struct ChatScreenView: View {
                             viewModel.isShowingVAICodingStudio = true
                         }
                     )
+                    .frame(maxWidth: readingColumnWidth, maxHeight: .infinity)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
@@ -199,6 +205,8 @@ public struct ChatScreenView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             composerDock
+                .frame(maxWidth: readingColumnWidth)
+                .frame(maxWidth: .infinity)
         }
         .photosPicker(
             isPresented: $isShowingPhotoPicker,
