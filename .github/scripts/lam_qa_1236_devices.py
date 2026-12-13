@@ -86,6 +86,8 @@ def audit():
         "iPad": ROOT / ".maestro/ipad-translate-live.yaml",
         "compact": BASE / "compact-toolbar.yaml",
     }
+    if os.environ.get("LAM_QA_IPAD_ONLY") == "1":
+        matrix.pop("compact")
     for group, flow in matrix.items():
         dest = REPORT / group
         dest.mkdir(exist_ok=True)

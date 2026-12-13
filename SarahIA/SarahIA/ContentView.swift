@@ -28,6 +28,7 @@ public struct ContentView: View {
     @State private var showEngineInstaller = false
     @State private var isShowingStartupAnimation = true
     @State private var didScheduleStartupDismissal = false
+    @State private var startupEngineDecisionResolved = false
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.layoutDirection) private var layoutDirection
@@ -59,6 +60,8 @@ public struct ContentView: View {
                     isShowingSettings: $isShowingSettings
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Keep accessibility on the real foreground, not Chat behind its startup cover.
+                .accessibilityHidden(!startupEngineDecisionResolved || showEngineInstaller)
                 .zIndex(0)
 
                 if drawerDragProgress != nil || viewModel.isDrawerOpen || drawerProgress > 0 {
@@ -164,6 +167,7 @@ public struct ContentView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.35) {
                 // Do not keep a second inference context in RAM while the chat loads.
                 if !engine.isInstalled && !LiveTranslationSession.shared.isActive { showEngineInstaller = true }
+                startupEngineDecisionResolved = true
                 // Réutilise les langues système téléchargées ; prépare autrement le secours local.
                 TranslationEngine.shared.prepareOfflinePacks(for: ["he", "fr", "en"])
             }
@@ -1545,6 +1549,7 @@ struct SarahEngineInstallerView: View {
                             .background(LAMInterfaceColors.card, in: Circle())
                     }
                     .accessibilityLabel(packText("Fermer"))
+                    .accessibilityIdentifier("lam.engine.installer.close")
                 }
                 VStack(spacing: 10) {
                     SarahPackProgressMark(percent: percent, side: 88)
