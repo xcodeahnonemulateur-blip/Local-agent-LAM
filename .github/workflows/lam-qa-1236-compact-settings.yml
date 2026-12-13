@@ -130,3 +130,5 @@ jobs:
           path: ${{ runner.temp }}/lam-qa-diagnostics.tar.gz
           if-no-files-found: warn
           retention-days: 7
+
+# Revalidate after an iOS 15-compatible ToolbarItem builder adjustment.
