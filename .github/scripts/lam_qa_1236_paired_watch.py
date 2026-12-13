@@ -131,6 +131,38 @@ def patch():
                 #endif
                 self.requestOpenNotice(payload: payload, allowRelay: true)'''),
     ], WRITER)
+    # Instrument the genuine failure path only in the unsigned simulator app.
+    watch_source = WATCH.read_text()
+    old = "    private func captureStartFailed(mode: String, error: Error) {"
+    assert watch_source.count(old) == 1
+    watch_source = watch_source.replace(old, old + """
+        #if DEBUG && targetEnvironment(simulator)
+        let failure = error as NSError
+        let format = stage == "format-or-engine" ? audioEngine.inputNode.outputFormat(forBus: 0) : nil
+        lamPairQASnapshot("watch-capture-error", [
+            "stage": stage, "domain": failure.domain, "code": failure.code,
+            "sampleRate": format?.sampleRate ?? 0, "channels": Int(format?.channelCount ?? 0),
+            "hasStartedCapture": hasStartedCapture, "active": sceneIsActive
+        ])
+        #endif
+""").replace("mode: String, error: Error) {", "mode: String, error: Error, stage: String) {", 1)
+    failure = "captureStartFailed(mode: mode, error: error)"
+    assert watch_source.count(failure) == 2
+    before, mid, after = watch_source.split(failure)
+    watch_source = (before + 'captureStartFailed(mode: mode, error: error, stage: "category")' + mid
+                    + 'captureStartFailed(mode: mode, error: error, stage: "format-or-engine")' + after)
+    old = "self.captureStartFailed(mode: mode, error: failure)"
+    assert watch_source.count(old) == 1
+    WATCH.write_text(watch_source.replace(old, 'self.captureStartFailed(mode: mode, error: failure, stage: "activation")'))
+    app = ROOT / "SarahIA/SarahIA/SarahIAApp.swift"
+    old = "        NotificationService.shared.clearBadge()\n        let info = response.notification.request.content.userInfo"
+    patch_one(app, [(old, old + """
+        #if DEBUG && targetEnvironment(simulator)
+        if info["watchTranslation"] as? Bool == true,
+           response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+            lamPairQAMark("phone-real-notice-tap")
+        }
+        #endif""")], WRITER)
     patch_one(PHONE, [
         ("            name: UIApplication.didBecomeActiveNotification, object: nil)\n    }", '''            name: UIApplication.didBecomeActiveNotification, object: nil)
         #if DEBUG && targetEnvironment(simulator)
@@ -224,6 +256,18 @@ def patch():
         ("                            self.launchNoticeSessionAt = sessionAt",'''                            self.launchNoticeSessionAt = sessionAt
                             #if DEBUG && targetEnvironment(simulator)
                             lamPairQAMark("phone-background-notice-enqueued")
+                            let qaNoticeID = self.watchLaunchNoticeID
+                            if UserDefaults.standard.bool(forKey: "lamPairedQA") {
+                                for delay in [0.2, 1.0, 3.0, 8.0] {
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                                        center.getDeliveredNotifications { notices in
+                                            if notices.contains(where: { $0.request.identifier == qaNoticeID }) {
+                                                lamPairQAMark("phone-notice-delivered-inventory")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             #endif'''),
     ], WRITER)
     # Recognition model weights intentionally not downloaded; start/stop/transport can be tested independently.
@@ -424,6 +468,10 @@ def test():
         phone_observed = marker(p_dir, "phone-received-start")
         phone_live = snapshot(p_dir, "phone", "after-watch-start") or {}
         watch_live = snapshot(w_dir, "watch", "after-start") or {}
+        capture_error = snapshot(w_dir, "watch-capture-error", "after-start")
+        if capture_error:
+            lines.append("- Échec d’activation/capture (étape et code) : " + json.dumps(capture_error, sort_keys=True))
+
         lines.append(f"- Watch après LIVE : {watch_live.get('status', 'état non observé')!s}; WCSession active={watch_live.get('activation', '?')}, app iPhone installée={watch_live.get('companionAppInstalled', '?')}, joignable={watch_live.get('reachable', '?')}.")
         lines.append(f"- iPhone pendant LIVE : premier plan={phone_live.get('active', '?')}, WCSession active={phone_live.get('activation', '?')}, jumelé={phone_live.get('paired', '?')}, app Watch installée={phone_live.get('watchAppInstalled', '?')}.")
         lines.append(f"- Vrai message WatchConnectivity Watch → iPhone reçu : {'oui' if phone_observed else 'non confirmé'}.")
@@ -488,6 +536,10 @@ def test():
                 locked_ok = flow.result()
             notice_enqueued = marker(p_dir, "phone-background-notice-enqueued")
             watch_ran = marker(w_dir, "watch-command-start-ran")
+            inventory_delivered = marker(p_dir, "phone-notice-delivered-inventory")
+            actual_tap = marker(p_dir, "phone-real-notice-tap")
+            lines.append(f"- Notification Apple inventaire présente : {inventory_delivered} ; callback de toucher réellement observé : {actual_tap}.")
+
             phone_opened = run_maestro(phone, "paired-iphone-translate") if locked_ok else False
             locked_ok = phone_background and watch_ran and notice_enqueued and locked_ok and phone_opened
             lines.append(f"- iPhone passé en arrière-plan par verrouillage : {phone_background}; commande lancée sur la Watch : {watch_ran}.")

@@ -1,1 +1,3 @@
 Validate locked-screen delivery and lifecycle handlers in simulator without any synthetic push.
+
+Diagnostic étapes du micro et livraison réelle UNUserNotificationCenter.
