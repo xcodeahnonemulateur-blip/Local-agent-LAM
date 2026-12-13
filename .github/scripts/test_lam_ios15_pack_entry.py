@@ -64,8 +64,11 @@ class LegacyPackEntry(unittest.TestCase):
     def test_legacy_shell_uses_top_modes_and_real_translate_entry(self):
         shell = legacy.split("private enum LegacyAppearance", 1)[0]
         self.assertIn('@State private var tab: Tab = .chat', shell)
-        self.assertIn('LAMHomeChrome.mode("Vision", icon: "eye.fill", selected: tab == .studio)', shell)
-        self.assertIn('LAMHomeChrome.mode("Chat", icon: "bubble.left.and.bubble.right.fill", selected: tab == .chat)', shell)
+        self.assertIn('LAMHomeChrome.mode("Vision", icon: "eye.fill", selected: tab == .studio, onDarkCanvas: true) { open(.studio) }', shell)
+        self.assertIn('LAMHomeChrome.mode("Chat", icon: "bubble.left.and.bubble.right.fill", selected: tab == .chat, onDarkCanvas: true) { open(.chat) }', shell)
+        self.assertIn('.overlay(alignment: .top) { topBar }', shell)
+        self.assertIn('LAMHomeChrome.menu(onDarkCanvas: true) { setDrawer(true) }', shell)
+        self.assertIn('Color.clear.frame(width: 44, height: 44)\n                .allowsHitTesting(false)', shell)
         for label in ("Chat", "Vision", "Vision A", "Traduire"):
             self.assertNotIn(f'drawerRow("{label}"', shell)
         self.assertIn('Label("Translate Live", systemImage: "waveform")', shell)

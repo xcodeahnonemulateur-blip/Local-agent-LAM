@@ -15,8 +15,8 @@ class WristAudioTests(unittest.TestCase):
     def test_wrist_down_does_not_stop_or_reconfigure_the_microphone(self):
         with (WATCH / "Info.plist").open("rb") as info:
             self.assertIn("audio", plistlib.load(info)["UIBackgroundModes"])
-        inactive = section("func didEnterBackground()", "func didBecomeActive()")
-        self.assertIn("flushBacklog()", inactive)
+        inactive = section("func sceneChanged(", "guard phase == .active else")
+        self.assertIn("checkTranslationLink()", inactive)
         for action in ("stop()", "setActive", "recoverCaptureIfNeeded", "startAudioCapture"):
             self.assertNotIn(action, inactive)
         self.assertIn('mode == "translate" ? .record : .playAndRecord', SOURCE)
@@ -24,10 +24,11 @@ class WristAudioTests(unittest.TestCase):
     def test_interruption_preserves_translation_intent_and_retries(self):
         audio = section("private func observeAudioInterruptions()", "private func scheduleCaptureRecovery(")
         self.assertIn("reason == .appWasSuspended || wasSuspended", audio)
-        self.assertIn("scheduleCaptureRecovery(after: resumePromptly ? 0.20 : 1.0", audio)
+        self.assertIn("guard resumePromptly else", audio)
+        self.assertIn("scheduleCaptureRecovery(after: 0.20, force: true)", audio)
         self.assertNotIn("self.stop()", audio)
         self.assertIn("self.audioEngine = AVAudioEngine()", audio)
-        self.assertIn('let keepTranslationRequested = mode == "translate"', SOURCE)
+        self.assertIn('hasStartedCapture || sceneIsActive', SOURCE)
 
     def test_stop_invalidates_scheduled_recovery_and_old_buffers(self):
         stop = section("func stop(notifyPhone:", "func togglePhoneVoice()")
@@ -37,6 +38,36 @@ class WristAudioTests(unittest.TestCase):
         self.assertIn('guard isRecording, mode == "translate", !audioInterrupted', retry)
         self.assertIn("captureID = nil", stop)
         self.assertIn("guard self.captureID == captureID", SOURCE)
+
+    def test_dim_and_wake_use_link_recovery_without_restart(self):
+        scene = section("func sceneChanged(", "func session(")
+        self.assertEqual(scene.count("checkTranslationLink()"), 2)
+        link = section("private func checkTranslationLink()", "func start(mode:")
+        for forbidden in ("audioEngine.stop", "setActive", "startAudioCapture", "self.stop("):
+            self.assertNotIn(forbidden, link)
+        self.assertLess(link.index("flushBacklog()"), link.index("requestPhoneResumeIfNeeded()"))
+        self.assertNotIn("backlog.removeAll()", link)
+
+    def test_late_probe_reply_cannot_override_newer_reconnect_or_stop(self):
+        probe = section("private func requestPhoneResumeIfNeeded()", "func stop(")
+        self.assertIn("now - resumeProbeSentAt >= linkReplyDeadline", probe)
+        self.assertEqual(probe.count("self.resumeProbeID == probeID"), 2)
+        self.assertEqual(probe.count("self.startEpoch == epoch"), 2)
+        self.assertIn("resumeProbeSentAt = now", probe)
+        stop = section("func stop(notifyPhone:", "func togglePhoneVoice()")
+        self.assertIn("resumeProbeID = nil", stop)
+
+    def test_stalled_ack_expires_without_replaying_batch(self):
+        enqueue = section("private func enqueue(", "private func pruneBacklog()")
+        self.assertIn("flushBacklog()", enqueue)  # tap delivery, not only the UI watchdog
+        flush = section("private func flushBacklog()", "private func finishAudioBatch(")
+        self.assertIn("now - outstandingBatchSentAt >= linkReplyDeadline", flush)
+        self.assertNotIn("backlog.insert", flush)
+        self.assertIn("phoneReceiverReady = false", flush)
+        self.assertIn("reportPhoneAudio(accepted: false", flush)
+        send = section("private func flushBacklog()", "private func reportPhoneAudio(")
+        self.assertIn("outstandingBatchSentAt = ProcessInfo.processInfo.systemUptime", send)
+        self.assertIn("self.outstandingBatch == batchID", send)
 
 
 if __name__ == "__main__":

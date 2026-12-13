@@ -63,9 +63,11 @@ struct LAMLegacyHomeView: View {
                             .padding(.top, 56)
                             .environment(\.colorScheme, .dark)
                     }
-                    topBar.frame(maxHeight: .infinity, alignment: .top)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Only the header itself is overlaid; its transparent area must not cover the scene or composer.
+                .overlay(alignment: .top) { topBar }
+                .allowsHitTesting(!drawerOpen)
                 .accessibilityHidden(drawerOpen)
 
                 if drawerOpen {
@@ -126,19 +128,21 @@ struct LAMLegacyHomeView: View {
     }
 
     private var topBar: some View {
-        ZStack {
-            HStack {
-
-                LAMHomeChrome.menu { setDrawer(true) }
-                    .accessibilityIdentifier("legacy.menu.button")
-                Spacer()
-            }
+        HStack(spacing: 0) {
+            LAMHomeChrome.menu(onDarkCanvas: true) { setDrawer(true) }
+                .accessibilityIdentifier("legacy.menu.button")
             HStack(spacing: 8) {
-                LAMHomeChrome.mode("Vision", icon: "eye.fill", selected: tab == .studio) { open(.studio) }
+                LAMHomeChrome.mode("Vision", icon: "eye.fill", selected: tab == .studio, onDarkCanvas: true) { open(.studio) }
                     .accessibilityIdentifier("legacy.mode.vision")
-                LAMHomeChrome.mode("Chat", icon: "bubble.left.and.bubble.right.fill", selected: tab == .chat) { open(.chat) }
+                LAMHomeChrome.mode("Chat", icon: "bubble.left.and.bubble.right.fill", selected: tab == .chat, onDarkCanvas: true) { open(.chat) }
                     .accessibilityIdentifier("legacy.mode.chat")
             }
+            .frame(maxWidth: .infinity, alignment: .center)
+
+            // Mirror the menu's 44-pt rail to center the modes on the screen, not in the leftover space.
+            Color.clear.frame(width: 44, height: 44)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
         .padding(.horizontal, 12)
         .padding(.top, 6)

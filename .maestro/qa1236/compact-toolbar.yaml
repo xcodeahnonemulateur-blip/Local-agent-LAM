@@ -1,0 +1,38 @@
+appId: com.localagentllm.apple
+name: "Compact iOS 15 : commandes Vision, Chat et discussions"
+---
+- launchApp:
+    clearState: true
+    permissions:
+      all: deny
+    arguments:
+      lamQACompact: "true"
+      AppleLanguages: "(fr)"
+- runFlow:
+    when:
+      visible:
+        id: lam.engine.installer
+    commands:
+      - tapOn: "^Fermer$"
+- extendedWaitUntil:
+    visible:
+      id: legacy.menu.button
+    timeout: 35000
+- tapOn:
+    id: legacy.mode.vision
+- extendedWaitUntil:
+    visible:
+      id: legacy.vision.bureau
+    timeout: 12000
+- tapOn:
+    id: legacy.mode.chat
+- extendedWaitUntil:
+    visible:
+      id: sarah.composer.field
+    timeout: 12000
+- takeScreenshot: 01-compact-centre
+- tapOn:
+    id: legacy.menu.button
+- assertVisible:
+    id: legacy.menu.apps
+- takeScreenshot: 02-compact-menu

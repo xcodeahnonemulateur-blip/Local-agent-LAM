@@ -1,0 +1,50 @@
+appId: com.localagentllm.apple
+---
+- launchApp
+- setOrientation: PORTRAIT
+- assertVisible:
+    id: sarah.mode.chat
+- assertVisible:
+    id: sarah.composer.field
+- takeScreenshot: ipad-chat-portrait
+- tapOn:
+    id: sarah.menu.button
+- tapOn:
+    id: lam.drawer.skills
+- tapOn:
+    id: lam.skills.translate
+- extendedWaitUntil:
+    visible:
+      id: lam.translate-live.layout.stack
+    timeout: 10000
+- assertVisible:
+    id: lam.translate-live.translated
+- assertVisible:
+    id: lam.translate-live.source
+- assertVisible:
+    id: lam.translate-live.microphone
+- assertVisible:
+    id: lam.translate-live.settings
+- takeScreenshot: ipad-translate-portrait
+- setOrientation: LANDSCAPE_LEFT
+- extendedWaitUntil:
+    visible:
+      id: lam.translate-live.layout.columns
+    timeout: 10000
+- assertVisible:
+    id: lam.translate-live.translated
+- assertVisible:
+    id: lam.translate-live.source
+- assertVisible:
+    id: lam.translate-live.microphone
+- assertVisible:
+    id: lam.translate-live.voice
+- takeScreenshot: ipad-translate-landscape
+- tapOn:
+    id: lam.translate-live.close
+- assertVisible:
+    id: sarah.mode.chat
+- assertVisible:
+    id: sarah.composer.field
+- takeScreenshot: ipad-chat-landscape
+- setOrientation: PORTRAIT
