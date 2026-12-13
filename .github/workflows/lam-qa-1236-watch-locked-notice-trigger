@@ -1,3 +1,5 @@
 Validate locked-screen delivery and lifecycle handlers in simulator without any synthetic push.
 
 Diagnostic étapes du micro et livraison réelle UNUserNotificationCenter.
+
+Tester un arrêt à la fois immédiat et mis en file, sans distribution.

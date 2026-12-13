@@ -130,6 +130,11 @@ def patch():
                 lamPairQAMark("watch-interactive-start-error")
                 #endif
                 self.requestOpenNotice(payload: payload, allowRelay: true)'''),
+        ('                session.transferUserInfo(stopMessage)\n                if session.isReachable {', """                session.transferUserInfo(stopMessage)
+                #if DEBUG && targetEnvironment(simulator)
+                lamPairQAMark("watch-translate-stop-queued")
+                #endif
+                if session.isReachable {"""),
     ], WRITER)
     # Instrument the genuine failure path only in the unsigned simulator app.
     watch_source = WATCH.read_text()
@@ -503,6 +508,7 @@ def test():
         watch_state = snapshot(w_dir, "watch", "local-stop") or {}
         watch_local_stop = watch_stop_processed and all(watch_state.get(k) is False for k in ("isStarting", "waiting", "recording", "capturing"))
         lines.append(f"- Contrôle local Watch Stop : {'arrêt vérifié' if watch_local_stop else 'non confirmé'}.")
+        lines.append(f"- Arrêt Translate Live réellement mis en file WatchConnectivity : {marker(w_dir, 'watch-translate-stop-queued')}.")
         if not phone_started and not phone_observed:
             lines.append("- Diagnostic local iPhone, messages synthétiques injectés au délégué, PAS de transport Apple :")
             command(p_dir, "local-start")

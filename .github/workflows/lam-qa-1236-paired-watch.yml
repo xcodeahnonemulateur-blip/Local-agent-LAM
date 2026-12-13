@@ -2,7 +2,7 @@ name: LAM 1236 - Jumelage iPhone Apple Watch
 
 on:
   push:
-    branches: [qa/lam-1236-watch-audio-diagnostic]
+    branches: [qa/lam-watch-durable-stop]
     paths: [.github/workflows/lam-qa-1236-watch-locked-notice-trigger]
 
 permissions:
