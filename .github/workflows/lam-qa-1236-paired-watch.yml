@@ -104,6 +104,19 @@ jobs:
           grep -qi 'WATCHOSSIMULATOR' "$LAM_SIM_ARTIFACTS/watch-platform.txt"
           echo "WATCH_APP_PATH=$WATCH" >> "$GITHUB_ENV"
 
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Installer Maestro (CLI open source)
+        run: |
+          set -euo pipefail
+          installer="$RUNNER_TEMP/install-maestro"
+          curl -fLsS --retry 3 --max-time 60 https://get.maestro.mobile.dev -o "$installer"
+          bash "$installer"
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+
       - name: Jumeler, démarrer et tester Translate Live
         run: |
           python3 .github/scripts/lam_qa_1236_paired_watch.py test

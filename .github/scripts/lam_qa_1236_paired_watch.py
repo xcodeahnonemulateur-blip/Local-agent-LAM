@@ -25,6 +25,13 @@ private func lamPairQAMark(_ name: String) {
     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     try? Data("observed\\n".utf8).write(to: dir.appendingPathComponent("lam-pair-\\(name)"), options: .atomic)
 }
+private func lamPairQASnapshot(_ name: String, _ fields: [String: Any]) {
+    guard UserDefaults.standard.bool(forKey: "lamPairedQA"),
+          let data = try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys]) else { return }
+    let dir = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents")
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    try? data.write(to: dir.appendingPathComponent("lam-pair-\\(name)-snapshot.json"), options: .atomic)
+}
 #endif
 '''
 
@@ -58,6 +65,21 @@ def patch():
         lamPairQAMark("watch-view")
         let dir = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents")
         while !Task.isCancelled {
+            let wc = WCSession.default
+            lamPairQASnapshot("watch", [
+                "active": sceneIsActive,
+                "activation": wc.activationState.rawValue,
+                "companionAppInstalled": wc.isCompanionAppInstalled,
+                "reachable": wc.isReachable,
+                "recordPermission": AVAudioSession.sharedInstance().recordPermission.rawValue,
+                "recordPermissionGranted": AVAudioSession.sharedInstance().recordPermission == .granted,
+                "isStarting": isStarting,
+                "waiting": isWaitingForStart,
+                "recording": isRecording,
+                "capturing": isMicCapturing,
+                "audioAcceptedByPhone": isPhoneReceiving,
+                "status": message
+            ])
             if sceneIsActive { lamPairQAMark("watch-active") }
             if WCSession.default.activationState == .activated {
                 lamPairQAMark("watch-wc-activated")
@@ -83,6 +105,31 @@ def patch():
     func sceneChanged(_ phase: ScenePhase) {'''),
     ], WRITER)
     patch_one(PHONE, [
+        ("            name: UIApplication.didBecomeActiveNotification, object: nil)\n    }", '''            name: UIApplication.didBecomeActiveNotification, object: nil)
+        #if DEBUG && targetEnvironment(simulator)
+        if UserDefaults.standard.bool(forKey: "lamPairedQA") {
+            Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+                guard let self else { return }
+                let wc = WCSession.default
+                let state = UIApplication.shared.applicationState
+                let live = LiveTranslationSession.shared
+                let fields: [String: Any] = [
+                    "appState": state.rawValue, "active": state == .active,
+                    "activation": wc.activationState.rawValue, "paired": wc.isPaired,
+                    "watchAppInstalled": wc.isWatchAppInstalled, "reachable": wc.isReachable,
+                    "sessionActive": live.isActive, "watchIsSource": live.microphoneSource == .watch
+                ]
+                UNUserNotificationCenter.current().getNotificationSettings { settings in
+                    var snapshot = fields
+                    snapshot["notificationsAuthorized"] = settings.authorizationStatus == .authorized
+                    snapshot["notificationStatus"] = settings.authorizationStatus.rawValue
+                    lamPairQASnapshot("phone", snapshot)
+                }
+                withExtendedLifetime(self) {}
+            }
+        }
+        #endif
+    }'''),
         ("        updateStatus(session)\n        DispatchQueue.main.async { SarahPushRelayClient.shared.syncWatchCredentials() }", '''        updateStatus(session)
         #if DEBUG && targetEnvironment(simulator)
         if state == .activated && session.isPaired { lamPairQAMark("phone-wc-paired") }
@@ -227,10 +274,32 @@ def data_dir(device, identifier):
     return Path(sim("get_app_container", device, identifier, "data").stdout.strip()) / "Documents"
 
 
+def snapshot(path, identifier, label):
+    source = path / ("lam-pair-" + identifier + "-snapshot.json")
+    try:
+        values = json.loads(source.read_text())
+    except (OSError, ValueError):
+        return None
+    (REPORT / f"{identifier}-{label}.json").write_text(json.dumps(values, indent=2) + "\n")
+    return values
+
+
+def run_maestro(phone, name):
+    flow = ROOT / ".maestro/qa1236" / (name + ".yaml")
+    folder = REPORT / name
+    folder.mkdir(exist_ok=True)
+    env = dict(os.environ, MAESTRO_DRIVER_STARTUP_TIMEOUT="240000")
+    with (folder / "maestro.log").open("w") as log:
+        outcome = subprocess.run(["maestro", "--device", phone, "test",
+                                  "--test-output-dir", str(folder), "--debug-output", str(folder), str(flow)],
+                                 cwd=folder, stdout=log, stderr=subprocess.STDOUT, env=env, timeout=360)
+    return outcome.returncode == 0
+
+
 def test():
     lines = ["# Audit des simulateurs iPhone ↔ Apple Watch", "",
              "Aucun compte Apple ni dépôt TestFlight. Pas de modèle téléchargé, de voix réelle ni de montre physique."]
-    phone = watch = None
+    phone = watch = p_dir = w_dir = None
     status = 1
     try:
         phone, watch, desc = select_pair()
@@ -252,9 +321,20 @@ def test():
         lines.append("- Les deux applications ont été installées.")
         sim("privacy", watch, "grant", "microphone", watch_bundle, check=False)
         sim("launch", phone, phone_bundle, "-lamPairedQA", "YES")
+        sim("io", phone, "screenshot", REPORT / "iphone-before-onboarding.png", check=False)
+        phone_home = run_maestro(phone, "paired-iphone-onboarding")
+        p_dir = data_dir(phone, phone_bundle)
+        wait_for(p_dir, "phone-snapshot.json", 10)
+        phone_pre = snapshot(p_dir, "phone", "before-watch") or {}
+        lines.append(f"- iPhone après autorisation et fermeture de l’installateur : {'accueil vérifié' if phone_home else 'accueil non confirmé, consulter la trace Maestro'}.")
+        lines.append(f"- Autorisation de notifications iOS : {phone_pre.get('notificationsAuthorized', 'non confirmée')}.")
+        sim("io", phone, "screenshot", REPORT / "iphone-after-onboarding.png", check=False)
+        OUT.write_text("\n".join(lines) + "\n")
+        if not phone_home:
+            raise RuntimeError("Écran d’accueil iPhone non confirmé après le prérequis")
         sim("launch", watch, watch_bundle, "-lamPairedQA", "YES")
-        lines.append("- Les deux exécutables ont été lancés par simctl.")
-        p_dir, w_dir = data_dir(phone, phone_bundle), data_dir(watch, watch_bundle)
+        lines.append("- Exécutables iPhone et Watch réellement lancés.")
+        w_dir = data_dir(watch, watch_bundle)
         watch_open = wait_for(w_dir, "watch-view", 35)
         lines.append(f"- Écran Translate Live de la montre exécuté : {'oui' if watch_open else 'non confirmé'}.")
         sim("io", phone, "screenshot", REPORT / "iphone-launch.png", check=False)
@@ -262,26 +342,38 @@ def test():
         OUT.write_text("\n".join(lines) + "\n")
         if not watch_open:
             raise RuntimeError("Watch SwiftUI hook did not start")
-        wait_for(w_dir, "watch-phone-reachable", 45)
+        reachable = wait_for(w_dir, "watch-phone-reachable", 45)
+        lines.append(f"- Portée WatchConnectivity observée par la Watch : {'oui' if reachable else 'non confirmée'}.")
+        watch_pre = snapshot(w_dir, "watch", "before-start") or {}
+        lines.append(f"- Micro Watch Simulator autorisé par le système : {watch_pre.get('recordPermissionGranted', 'non confirmé')}.")
         command(w_dir, "start")
         watch_started = wait_for(w_dir, "watch-command-start-ran", 15)
         assert watch_started, "Watch start command not executed"
         phone_started = wait_for(p_dir, "phone-started-watch-source", 55)
         phone_observed = marker(p_dir, "phone-received-start")
+        phone_live = snapshot(p_dir, "phone", "after-watch-start") or {}
+        watch_live = snapshot(w_dir, "watch", "after-start") or {}
+        lines.append(f"- Watch après LIVE : {watch_live.get('status', 'état non observé')!s}; WCSession active={watch_live.get('activation', '?')}, app iPhone installée={watch_live.get('companionAppInstalled', '?')}, joignable={watch_live.get('reachable', '?')}.")
+        lines.append(f"- iPhone pendant LIVE : premier plan={phone_live.get('active', '?')}, WCSession active={phone_live.get('activation', '?')}, jumelé={phone_live.get('paired', '?')}, app Watch installée={phone_live.get('watchAppInstalled', '?')}.")
         lines.append(f"- Vrai message WatchConnectivity Watch → iPhone reçu : {'oui' if phone_observed else 'non confirmé'}.")
         lines.append(f"- Session iPhone source Watch démarrée dans le code de production : {'oui' if phone_started else 'non confirmé'}.")
+        phone_screen = False
         if phone_started:
             sim("io", phone, "screenshot", REPORT / "iphone-after-watch-start.png", check=False)
+            phone_screen = run_maestro(phone, "paired-iphone-translate")
+        lines.append(f"- Écran iPhone Translate Live effectivement affiché : {'oui' if phone_screen else 'non confirmé'}.")
         lines.append(f"- Buffer micro du simulateur produit : {'oui' if marker(w_dir, 'watch-mic-buffer') else 'non confirmé'}.")
         lines.append(f"- Accusé audio iPhone : {'oui' if marker(w_dir, 'watch-audio-ack') else 'non confirmé (modèle de reconnaissance non provisionné)'}.")
         command(w_dir, "stop")
         stopped = wait_for(p_dir, "phone-stopped-watch-source", 30) if phone_started else False
         lines.append(f"- Stop depuis la montre ferme la session iPhone : {'oui' if stopped else 'non confirmé'}.")
         lines.append("- Notification iPhone en arrière-plan et reconnexion après perte de transport : non vérifiées dans ce scénario.")
-        status = 0 if phone_started and stopped else 1
-    except (RuntimeError, ValueError, OSError, AssertionError) as e:
+        status = 0 if phone_started and phone_screen and stopped else 1
+    except (RuntimeError, ValueError, OSError, AssertionError, subprocess.SubprocessError) as e:
         lines.append(f"- Audit interrompu : {type(e).__name__} : {e}.")
     finally:
+        if p_dir: snapshot(p_dir, "phone", "final")
+        if w_dir: snapshot(w_dir, "watch", "final")
         if phone or watch:
             for uid, slug in ((phone, "iphone-final"), (watch, "watch-final")):
                 if uid:
