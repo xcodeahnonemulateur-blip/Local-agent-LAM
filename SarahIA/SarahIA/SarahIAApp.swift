@@ -37,10 +37,12 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
         return true
     }
 
-    // Le chat reste en portrait ; seule la traduction demande le paysage.
+    // L’iPhone garde son comportement historique ; l’iPad suit la rotation de sa fenêtre.
     func application(_ application: UIApplication,
                      supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
-        SarahTranslationOrientation.isLive ? .landscape : .portrait
+        let idiom = window?.traitCollection.userInterfaceIdiom ?? UIDevice.current.userInterfaceIdiom
+        if idiom == .pad { return .all }
+        return SarahTranslationOrientation.isLive ? .landscape : .portrait
     }
 
     // MARK: - UIScene lifecycle (obligatoire avec le SDK iOS 27)
