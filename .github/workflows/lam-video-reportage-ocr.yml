@@ -1,0 +1,85 @@
+name: LAM · doublage de OCR sur 3 min 40 sur simulateur iOS
+on:
+  push:
+    branches: [qa/lam-video-reportage-ocr]
+    paths:
+      - .github/workflows/lam-video-reportage-long.yml
+      - .github/fixtures/studio-dub-ocr/**
+      - SarahIA/SarahIA/Views/MotionDesignStudioView.swift
+permissions:
+  contents: read
+concurrency:
+  group: lam-video-long-scratch
+  cancel-in-progress: false
+
+jobs:
+  verify-dub:
+    runs-on: macos-26
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v4
+      - name: Choose Xcode and start an iPhone
+        shell: bash
+        run: |
+          set -euo pipefail
+          latest=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -vi beta | sort -V | tail -1 || true)
+          if [ -n "$latest" ]; then sudo xcode-select -s "$latest/Contents/Developer"; fi
+          xcodebuild -version
+          sim=$(xcrun simctl list devices available --json | python3 -c 'import json,sys; groups=json.load(sys.stdin)["devices"]; print(next(d["udid"] for r in sorted(groups, reverse=True) if ".iOS-" in r for d in groups[r] if d["name"].startswith("iPhone") and d.get("isAvailable")))')
+          echo "DUB_SIM=$sim" >> "$GITHUB_ENV"
+          xcrun simctl boot "$sim"
+
+      - name: Build the unchanged Studio source for iOS Simulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/DubProbe.app"
+          mkdir -p "$out" qa-dub-results
+          fixture=.github/fixtures/studio-dub-ocr
+          app=SarahIA/SarahIA
+          cat "$app/Views/MotionDesignStudioView.swift" "$fixture/SimulatorProbe.swift" > "$RUNNER_TEMP/StudioProbe.swift"
+          xcrun --sdk iphonesimulator swiftc -swift-version 5 -parse-as-library \
+            -target "$(uname -m)-apple-ios16.0-simulator" \
+            -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
+            "$RUNNER_TEMP/StudioProbe.swift" "$app/Services/TranslationEngine.swift" \
+            "$app/Services/OfflineTranslationAssetLoader.swift" -o "$out/DubProbe" 2>&1 | tee qa-dub-results/compile.log
+          plutil -create xml1 "$out/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Add :CFBundleIdentifier string com.localagentllm.qa.dubprobe' "$out/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Add :CFBundleName string DubProbe' "$out/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Add :CFBundleExecutable string DubProbe' "$out/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Add :CFBundlePackageType string APPL' "$out/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Add :CFBundleVersion string 1' "$out/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Add :MinimumOSVersion string 16.0' "$out/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Add :CFBundleSupportedPlatforms array' "$out/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Add :CFBundleSupportedPlatforms:0 string iPhoneSimulator' "$out/Info.plist"
+          base64 -D -i "$fixture/original.mp4.gz.b64" | gunzip -c > "$out/original.mp4"
+          codesign --force --sign - "$out"
+          echo "DUB_APP=$out" >> "$GITHUB_ENV"
+
+      - name: Import, translate three burned-in Hebrew captions and export a complete 3:40 MP4
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcrun simctl bootstatus "$DUB_SIM" -b
+          appid=com.localagentllm.qa.dubprobe
+          xcrun simctl install "$DUB_SIM" "$DUB_APP"
+          xcrun simctl launch "$DUB_SIM" "$appid"
+          root=$(xcrun simctl get_app_container "$DUB_SIM" "$appid" data)
+          for wait in $(seq 1 160); do
+            test ! -f "$root/Documents/result.json" || break
+            sleep 5
+          done
+          test -f "$root/Documents/result.json"
+          cp "$root/Documents/result.json" qa-dub-results/
+          cat qa-dub-results/result.json
+          python3 -c 'import json; d=json.load(open("qa-dub-results/result.json")); assert d["passed"], d'
+          cp "$root/Documents/verified-dub.mp4" qa-dub-results/
+
+      - name: Preserve the proof and compilation log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lam-studio-video-ocr-result
+          path: qa-dub-results/
+          if-no-files-found: ignore
+          retention-days: 7
