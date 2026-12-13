@@ -3,6 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
 import ImageIO
+import WebKit
 
 private struct StudioProject: Codable, Identifiable, Equatable, Sendable {
     var schema = "lam-studio-1"
@@ -710,10 +711,9 @@ struct LAMAppStudioView: View {
     private struct SimulatorLaunch: Identifiable {
         let id = UUID()
         let projectID: String?
+        let screenID: String?
     }
     @State private var simulatorLaunch: SimulatorLaunch?
-    @State private var simulatorProjectVisible = false
-    @State private var simulatorScreenID: String?
     @State private var errorText: String?
 
     var body: some View {
@@ -806,25 +806,16 @@ struct LAMAppStudioView: View {
     }
 
     private func openProjectSimulator(_ projectID: String, screenID: String) {
-        simulatorScreenID = screenID
-        simulatorProjectVisible = true
-        simulatorLaunch = SimulatorLaunch(projectID: projectID)
+        simulatorLaunch = SimulatorLaunch(projectID: projectID, screenID: screenID)
     }
 
     private func openDemoSimulator() {
-        simulatorScreenID = nil
-        simulatorProjectVisible = false
-        simulatorLaunch = SimulatorLaunch(projectID: nil)
+        simulatorLaunch = SimulatorLaunch(projectID: nil, screenID: nil)
     }
 
-    @ViewBuilder private func simulatorContent(_ launch: SimulatorLaunch) -> some View {
-        if let id = launch.projectID, let project = workspace.projects.first(where: { $0.id == id }) {
-            let content = StudioSimulatorProjectPreview(project: project, screenID: $simulatorScreenID)
-            LAMNativePhoneSimulator(prototype: LAMSimPrototype(name: project.name, content: AnyView(content)),
-                                    prototypeVisibility: $simulatorProjectVisible)
-        } else {
-            LAMNativePhoneSimulator()
-        }
+    private func simulatorContent(_ launch: SimulatorLaunch) -> some View {
+        let project = workspace.projects.first { $0.id == launch.projectID }
+        return StudioHTMLSimulatorCover(project: project, screenID: launch.screenID).id(launch.id)
     }
 
     private var projectList: some View {
@@ -1304,13 +1295,18 @@ private struct StudioNativeEditor: View {
     private var phoneWorkspace: some View {
         ZStack(alignment: .bottomTrailing) {
             StudioTheme.grid
-            LAMNativePhoneSimulator(
-                prototype: LAMSimPrototype(name: project.name, content: AnyView(phoneProject)),
-                embedded: true,
-                viewportZoom: zoom,
-                prototypeVisibility: $phoneShowsPrototype
-            )
-            .accessibilityIdentifier("lam.app-studio.phone-canvas")
+            if let file = StudioHTMLPhone.bundledFile {
+                StudioInstantPhone(file: file, project: project, screenID: phoneScreen.id,
+                                editing: !testingPrototype, selectedID: layerID,
+                                show: phoneShowsPrototype, receive: handlePhoneEvent)
+                    .scaleEffect(zoom)
+                    .accessibilityIdentifier("lam.app-studio.phone-canvas")
+            } else {
+                LAMNativePhoneSimulator(
+                    prototype: LAMSimPrototype(name: project.name, content: AnyView(phoneProject)),
+                    embedded: true, viewportZoom: zoom, prototypeVisibility: $phoneShowsPrototype
+                ).accessibilityIdentifier("lam.app-studio.phone-canvas")
+            }
             HStack(spacing: 5) {
                 Button { zoom = max(0.65, zoom - 0.1) } label: { Image(systemName: "minus") }
                     .accessibilityLabel("Réduire le zoom")
@@ -1324,6 +1320,26 @@ private struct StudioNativeEditor: View {
         }
         .clipped()
         .frame(minHeight: 155)
+    }
+
+    private func handlePhoneEvent(_ event: StudioHTMLPhone.Event) {
+        switch event {
+        case .visibility(let visible):
+            if phoneShowsPrototype != visible { phoneShowsPrototype = visible }
+        case .page(let id):
+            guard testingPrototype, project.screens.contains(where: { $0.id == id }) else { return }
+            previewScreenID = id
+        case .select(let id):
+            guard canEditPrototype, screen.elements.contains(where: { $0.id == id }) else { return }
+            layerID = id
+        case .clear:
+            if canEditPrototype { layerID = nil }
+        case .move(let id, let x, let y):
+            guard canEditPrototype, x.isFinite, y.isFinite,
+                  screen.elements.contains(where: { $0.id == id }) else { return }
+            move(id, x, y)
+            layerID = id
+        }
     }
 
     @ViewBuilder private var phoneProject: some View {
@@ -1586,5 +1602,245 @@ private struct StudioCanvas: View {
                     .frame(maxWidth: .infinity, alignment: e.kind == .text ? .leading : .center)
             }
         }.frame(width: CGFloat(e.w) * scale, height: CGFloat(e.h) * scale).clipped()
+    }
+}
+
+@available(iOS 15.0, *)
+private struct StudioHTMLSimulatorCover: View {
+    @Environment(\.dismiss) private var dismiss
+    let project: StudioProject?
+    let screenID: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button { dismiss() } label: { Label("Studio", systemImage: "chevron.left") }
+                Spacer()
+                Text("Simulateur iPhone").fontWeight(.semibold)
+                Spacer()
+                Text("Démo").font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            if let file = StudioHTMLPhone.bundledFile {
+                StudioInstantPhone(file: file, project: project, screenID: screenID)
+                    .accessibilityIdentifier("lam.sim.phone")
+            } else {
+                Text("Le simulateur n’est pas inclus dans cette version.")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .background(StudioTheme.base.ignoresSafeArea())
+    }
+}
+
+@available(iOS 15.0, *)
+private struct StudioInstantPhone: View {
+    let file: URL
+    let project: StudioProject?
+    let screenID: String?
+    var editing = false
+    var selectedID: String? = nil
+    var show = true
+    var receive: ((StudioHTMLPhone.Event) -> Void)? = nil
+    @State private var ready = false
+
+    var body: some View {
+        ZStack {
+            StudioHTMLPhone(file: file, project: project, screenID: screenID,
+                            editing: editing, selectedID: selectedID, show: show,
+                            receive: receive, onFirstFrame: { ready = true })
+            if !ready {
+                GeometryReader { geo in
+                    let scale = min(max(1, geo.size.width - 16) / 390,
+                                    max(1, geo.size.height - 16) / 844)
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 42 * scale)
+                            .fill(show && project != nil ? Color(red: 0.08, green: 0.06, blue: 0.10)
+                                                         : Color(red: 0.35, green: 0.20, blue: 0.47))
+                        if show, let project,
+                           let board = project.screens.first(where: { $0.id == screenID }) ?? project.screens.first {
+                            StudioCanvas(board: board, selectedID: selectedID)
+                                .padding(.top, 49 * scale)
+                                .padding(.bottom, 25 * scale)
+                        }
+                        VStack {
+                            Capsule().fill(Color.black).frame(width: 108 * scale, height: 29 * scale)
+                            Spacer()
+                            Capsule().fill(Color.white).frame(width: 120 * scale, height: 4 * scale)
+                        }.padding(.top, 12 * scale).padding(.bottom, 8 * scale)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 42 * scale))
+                    .overlay(RoundedRectangle(cornerRadius: 42 * scale).strokeBorder(Color.black, lineWidth: 5 * scale))
+                    .frame(width: 390 * scale, height: 844 * scale)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
+        .animation(nil, value: ready)
+    }
+}
+
+@available(iOS 15.0, *)
+private struct StudioHTMLPhone: UIViewRepresentable {
+    private struct Payload: Encodable {
+        let project: StudioProject
+        let screenID: String?
+        let editing: Bool
+        let selectedID: String?
+        let show: Bool
+    }
+
+    enum Event {
+        case visibility(Bool), page(String), select(String), clear, move(String, Double, Double)
+    }
+
+    static var bundledFile: URL? {
+        Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "StudioPhone")
+    }
+
+    let file: URL
+    let project: StudioProject?
+    let screenID: String?
+    var editing = false
+    var selectedID: String? = nil
+    var show = true
+    var receive: ((Event) -> Void)? = nil
+    let onFirstFrame: () -> Void
+
+    private var payload: Data? {
+        guard let project else { return nil }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return try? encoder.encode(Payload(project: project, screenID: screenID, editing: editing, selectedID: selectedID, show: show))
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(file: file) }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = true
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        let initial = payload
+        configuration.userContentController.add(context.coordinator, name: "lamStudio")
+        if let source = initial?.base64EncodedString() {
+            configuration.userContentController.addUserScript(WKUserScript(
+                source: "window.__lamStudioInitialBase64 = '" + source + "';",
+                injectionTime: .atDocumentStart, forMainFrameOnly: true
+            ))
+        }
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        view.isOpaque = false
+        view.backgroundColor = .clear
+        view.scrollView.backgroundColor = .clear
+        view.scrollView.bounces = false
+        view.scrollView.isScrollEnabled = false
+        view.scrollView.contentInsetAdjustmentBehavior = .never
+        view.allowsBackForwardNavigationGestures = false
+        view.navigationDelegate = context.coordinator
+        view.uiDelegate = context.coordinator
+        context.coordinator.receive = receive
+        context.coordinator.onFirstFrame = onFirstFrame
+        context.coordinator.applied = initial
+        context.coordinator.requested = initial
+        view.loadFileURL(file, allowingReadAccessTo: file.deletingLastPathComponent())
+        return view
+    }
+
+    func updateUIView(_ view: WKWebView, context: Context) {
+        context.coordinator.receive = receive
+        context.coordinator.onFirstFrame = onFirstFrame
+        context.coordinator.requested = payload
+        context.coordinator.synchronize(view)
+    }
+
+    static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "lamStudio")
+        view.stopLoading()
+    }
+
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+        private let file: URL
+        private var loaded = false
+        private var updating = false
+        private var firstFrameDelivered = false
+        var applied: Data?
+        var requested: Data?
+        var receive: ((Event) -> Void)?
+        var onFirstFrame: (() -> Void)?
+
+        func userContentController(_ userContentController: WKUserContentController,
+                                   didReceive message: WKScriptMessage) {
+            guard message.name == "lamStudio", message.frameInfo.isMainFrame,
+                  message.webView?.url?.standardizedFileURL == file,
+                  let fields = message.body as? [String: Any], let type = fields["type"] as? String else { return }
+            if type == "ready", let view = message.webView, !loaded {
+                loaded = true
+                synchronize(view)
+                return
+            }
+            guard firstFrameDelivered else { return }
+            let event: Event
+            switch type {
+            case "visibility":
+                guard let visible = fields["visible"] as? Bool else { return }
+                event = .visibility(visible)
+            case "page":
+                guard let id = fields["id"] as? String else { return }
+                event = .page(id)
+            case "select":
+                guard let id = fields["id"] as? String else { return }
+                event = .select(id)
+            case "clear": event = .clear
+            case "move":
+                guard let id = fields["id"] as? String, let x = fields["x"] as? Double,
+                      let y = fields["y"] as? Double, x.isFinite, y.isFinite else { return }
+                event = .move(id, x, y)
+            default: return
+            }
+            receive?(event)
+        }
+
+        init(file: URL) { self.file = file.standardizedFileURL }
+
+        func synchronize(_ view: WKWebView) {
+            guard loaded, !updating else { return }
+            guard let next = requested, next != applied,
+                  let json = String(data: next, encoding: .utf8) else {
+                if !firstFrameDelivered {
+                    firstFrameDelivered = true
+                    onFirstFrame?()
+                }
+                return
+            }
+            updating = true
+            view.callAsyncJavaScript(
+                "window.lamStudioPhone.apply(JSON.parse(json)); return true;",
+                arguments: ["json": json], in: nil, in: .page
+            ) { [weak self, weak view] result in
+                guard let self else { return }
+                self.updating = false
+                if case .success = result {
+                    self.applied = next
+                    if let view { self.synchronize(view) }
+                }
+            }
+        }
+
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            let url = action.request.url
+            let local = url?.isFileURL == true && url?.standardizedFileURL == file
+            let blankChild = action.targetFrame?.isMainFrame == false && url?.absoluteString == "about:blank"
+            decisionHandler(local || blankChild ? .allow : .cancel)
+        }
+
+        func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+                     initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+                     decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+            decisionHandler(.deny)
+        }
     }
 }

@@ -6,12 +6,15 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from hashlib import sha256
 
 ROOT = Path(__file__).resolve().parents[2]
 IOS = ROOT / "SarahIA"
 STUDIO = (IOS / "SarahIA/Views/LAMAppStudioView.swift").read_text()
 SIM = (IOS / "SarahIA/Views/LAMNativePhoneSimulator.swift").read_text()
 PBX = (IOS / "SarahIA.xcodeproj/project.pbxproj").read_text()
+HTML = (IOS / "SarahIA/Resources/StudioPhone/index.html").read_text()
+JS = (IOS / "SarahIA/Resources/StudioPhone/studio-phone.js").read_text()
 ORIGINAL_ROUTES = {
     "safari", "shortcuts", "phone", "clock", "appstore", "youtube", "instagram",
     "game2048", "imessage", "contacts", "music", "settings", "camera", "maps", "galerie",
@@ -22,7 +25,9 @@ class StudioSimulator(unittest.TestCase):
     def test_registered_and_reachable_from_studio(self):
         self.assertIn("LAMNativePhoneSimulator.swift in Sources", PBX)
         self.assertIn(".fullScreenCover(item: $simulatorLaunch)", STUDIO)
-        self.assertIn("LAMNativePhoneSimulator()", STUDIO)
+        self.assertIn("StudioHTMLSimulatorCover(project: project, screenID: launch.screenID)", STUDIO)
+        self.assertIn("StudioPhone in Resources", PBX)
+        self.assertIn("view.loadFileURL(file", STUDIO)
         self.assertIn('accessibilityIdentifier("lam.app-studio.simulator")', STUDIO)
         self.assertIn("@available(iOS 15.0, *)", SIM)
         self.assertIn('accessibilityIdentifier("lam.app-studio.project-simulator")', STUDIO)
@@ -34,10 +39,12 @@ class StudioSimulator(unittest.TestCase):
     def test_selected_project_can_open_and_navigate_inside_phone(self):
         for phrase in ("private func simulatorContent", "project.screens.first",
                        "StudioCanvas(board: item, onLink:", "screenID = destination",
-                       "screenID: $simulatorScreenID", "simulatorProjectVisible = true", "screenID ?? initialScreen",
-                       "LAMNativePhoneSimulator(prototype: LAMSimPrototype(name: project.name",
-                       "Button(action: openDemoSimulator)"):
+                       "StudioHTMLPhone(file: file", "screenID ?? initialScreen",
+                       "case .page(let id):", "Button(action: openDemoSimulator)"):
             self.assertIn(phrase, STUDIO)
+        self.assertIn('window.__lamStudioInitialBase64', STUDIO)
+        self.assertIn('pageID = layer.to', JS)
+        self.assertIn('case "lam-studio-project":', HTML)
         for phrase in ('accessibilityIdentifier("lam.sim.prototype.icon")',
                        'accessibilityIdentifier("lam.sim.prototype.content")',
                        'accessibilityIdentifier("lam.sim.home")',
@@ -72,6 +79,13 @@ class StudioSimulator(unittest.TestCase):
         self.assertIn('return upwardDistance > 60 ? .recent : .stay', SIM)
         self.assertNotIn('Button(action: homeAction) { Capsule()', SIM)
         self.assertIn('private func homeAction() { open(.home) }', SIM)
+
+    def test_embedded_html_preserves_original_home_gesture(self):
+        gesture = HTML.split("function initializeHomeIndicator()", 1)[1].split("// js/ui/keyboard.js", 1)[0]
+        self.assertEqual(sha256(gesture.encode()).hexdigest(),
+                         "e0ef68fcd8c6172994acad844cdbf02f85c37eed93d9d2cb3c58ffd1ee79a44d")
+        self.assertIn("connect-src 'none'", HTML)
+        self.assertIn("el.textContent = String(layer.text", JS)
 
     def test_home_clock_and_dock_match_reference(self):
         for phrase in ('static let dock: [Self] = [.phone, .imessage, .contacts, .safari]',

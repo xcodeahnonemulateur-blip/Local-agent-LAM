@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+        F0B111000000000000000002 /* StudioPhone in Resources */ = {isa = PBXBuildFile; fileRef = F0B111000000000000000001 /* StudioPhone */; };
 		10CA1100B1A2026121020000 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 10CA1100B1A2026121010000 /* Localizable.strings */; };
 		B173D663293D10285765CC91 /* LAMAppStudioView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2D163DF49CA519CBA5AD920 /* LAMAppStudioView.swift */; };
 		A17A011600191A17A0116001 /* LAMNativePhoneSimulator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A17A011600191A17A0116002 /* LAMNativePhoneSimulator.swift */; };
@@ -130,6 +131,7 @@ D1000000000000000000000D /* PBXContainerItemProxy */ = {isa = PBXContainerItemPr
 		E60000000000000000000010 /* PBXContainerItemProxy */ = {isa = PBXContainerItemProxy; containerPortal = A1B2C3D40006000100000001; proxyType = 1; remoteGlobalIDString = E6000000000000000000000E; remoteInfo = SarahPackActivity; };
 /* End PBXContainerItemProxy section */
 /* Begin PBXFileReference section */
+        F0B111000000000000000001 /* StudioPhone */ = {isa = PBXFileReference; lastKnownFileType = folder; path = SarahIA/Resources/StudioPhone; sourceTree = SOURCE_ROOT; };
 		10CA1100B1A20261210E0000 /* ur */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ur; path = ur.lproj/Localizable.strings; sourceTree = "<group>"; };
 		10CA1100B1A20261210A0000 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/Localizable.strings; sourceTree = "<group>"; };
 		10CA1100B1A20261210B0000 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
@@ -511,6 +513,7 @@ D1000000000000000000000C /* Resources Watch */ = {isa = PBXResourcesBuildPhase; 
 			buildActionMask = 2147483647;
 			files = (
 				A1B2C3D4000100010000000B /* Assets.xcassets in Resources */,
+                F0B111000000000000000002 /* StudioPhone in Resources */,
 				A1B2C3D4000100010000000D /* LaunchScreen.storyboard in Resources */,
 				10CA1100B1A2026121020000 /* Localizable.strings in Resources */,
 				D10000000000000000000014 /* PrivacyInfo.xcprivacy in Resources */,
