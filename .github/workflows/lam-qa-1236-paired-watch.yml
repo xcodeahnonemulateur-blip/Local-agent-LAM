@@ -1,8 +1,8 @@
-name: LAM 1236 - Jumelage iPhone Apple Watch
+name: Translate Live - Tracer la notification verrouillée
 
 on:
   push:
-    branches: [qa/lam-watch-durable-stop]
+    branches: [qa/lam-watch-locked-trace]
     paths: [.github/workflows/lam-qa-1236-watch-locked-notice-trigger]
 
 permissions:
@@ -29,7 +29,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$LAM_SIM_ARTIFACTS"
-          [[ "$GITHUB_REF_NAME" == qa/lam-1236-watch-locked-notice ]]
+          [[ "$GITHUB_REF_NAME" == qa/lam-watch-locked-trace ]]
           xcodebuild -version | tee "$LAM_SIM_ARTIFACTS/xcode.txt"
           xcrun simctl list -j runtimes | tee "$LAM_SIM_ARTIFACTS/runtimes.json"
           python3 .github/scripts/lam_qa_1236_paired_watch.py patch

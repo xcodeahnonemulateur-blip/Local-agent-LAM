@@ -275,6 +275,55 @@ def patch():
                             }
                             #endif'''),
     ], WRITER)
+    patch_one(WATCH, [
+        ('            queuedStartTransfer = WCSession.default.transferUserInfo(payload)', """            queuedStartTransfer = WCSession.default.transferUserInfo(payload)
+        #if DEBUG && targetEnvironment(simulator)
+            lamPairQAMark("watch-locked-userinfo-queued")
+        #endif"""),
+        ('                self.updateLanguages(from: reply)', """                self.updateLanguages(from: reply)
+        #if DEBUG && targetEnvironment(simulator)
+                lamPairQASnapshot("watch-start-reply", [
+                    "ready": reply["ready"] as? Bool ?? false,
+                    "needsForeground": reply["needsForeground"] as? Bool ?? false,
+                    "localNoticeRequested": reply["localNoticeRequested"] as? Bool ?? false
+                ])
+        #endif"""),
+        ('    func session(_ session: WCSession, didReceiveApplicationContext', """    #if DEBUG && targetEnvironment(simulator)
+    func session(_ session: WCSession, didFinish transfer: WCSessionUserInfoTransfer, error: Error?) {
+        guard let type = transfer.userInfo["type"] as? String,
+              type == "watch.start" || type == "watch.resume" else { return }
+        let failure = error.map { $0 as NSError }
+        lamPairQASnapshot("watch-start-transfer-finished", [
+            "ok": failure == nil, "domain": failure?.domain ?? "", "code": failure?.code ?? 0
+        ])
+    }
+    #endif
+
+    func session(_ session: WCSession, didReceiveApplicationContext"""),
+    ])
+    patch_one(PHONE, [
+        ('            // Queued transfers may arrive on a later launch.', """            #if DEBUG && targetEnvironment(simulator)
+            lamPairQAMark("phone-locked-userinfo-received")
+            #endif
+            // Queued transfers may arrive on a later launch."""),
+        ('                self.scheduleLocalLaunchNotice(voice: userInfo', """                #if DEBUG && targetEnvironment(simulator)
+                lamPairQAMark("phone-locked-userinfo-passed-filters")
+                #endif
+                self.scheduleLocalLaunchNotice(voice: userInfo"""),
+        ('        noticeInFlightForSessionAt = sessionAt\n        let center', """        noticeInFlightForSessionAt = sessionAt
+        #if DEBUG && targetEnvironment(simulator)
+        lamPairQAMark("phone-locked-notice-settings")
+        #endif
+        let center"""),
+        ('                        if error == nil {\n                            self.launchNoticeSessionAt', """                        #if DEBUG && targetEnvironment(simulator)
+                        let failure = error.map { $0 as NSError }
+                        lamPairQASnapshot("phone-locked-notice-add", [
+                            "ok": failure == nil, "domain": failure?.domain ?? "", "code": failure?.code ?? 0
+                        ])
+                        #endif
+                        if error == nil {
+                            self.launchNoticeSessionAt"""),
+    ])
     # Recognition model weights intentionally not downloaded; start/stop/transport can be tested independently.
 
 
@@ -532,7 +581,12 @@ def test():
         if watch_local_stop and latest_phone.get("sessionActive") is False:
             for marker_name in ("phone-entered-background", "phone-background-notice-enqueued", "phone-stopped-watch-source"):
                 (p_dir / ("lam-pair-" + marker_name)).unlink(missing_ok=True)
-            (w_dir / "lam-pair-watch-command-start-ran").unlink(missing_ok=True)
+            for name in ("watch-command-start-ran", "watch-interactive-start-send", "watch-interactive-start-error",
+                         "watch-locked-userinfo-queued", "watch-start-reply-snapshot.json", "watch-start-transfer-finished-snapshot.json"):
+                (w_dir / ("lam-pair-" + name)).unlink(missing_ok=True)
+            for name in ("phone-received-start", "phone-locked-userinfo-received", "phone-locked-userinfo-passed-filters",
+                         "phone-locked-notice-settings", "phone-locked-notice-add-snapshot.json"):
+                (p_dir / ("lam-pair-" + name)).unlink(missing_ok=True)
             with ThreadPoolExecutor(max_workers=1) as pool:
                 flow = pool.submit(run_maestro, phone, "paired-iphone-locked-notice")
                 phone_background = wait_for(p_dir, "phone-entered-background", 230)
@@ -540,6 +594,15 @@ def test():
                     # Only the real Watch app sends the next command. No synthetic push.
                     command(w_dir, "start")
                 locked_ok = flow.result()
+            transport = {name: marker(w_dir, name) for name in (
+                "watch-interactive-start-send", "watch-interactive-start-error", "watch-locked-userinfo-queued")}
+            transport.update({name: marker(p_dir, name) for name in (
+                "phone-received-start", "phone-locked-userinfo-received", "phone-locked-userinfo-passed-filters",
+                "phone-locked-notice-settings")})
+            for directory, name in ((w_dir, "watch-start-reply"),
+                                    (w_dir, "watch-start-transfer-finished"), (p_dir, "phone-locked-notice-add")):
+                transport[name] = snapshot(directory, name, "locked")
+            lines.append("- Tracé segmenté de la deuxième demande réelle : " + json.dumps(transport, sort_keys=True))
             notice_enqueued = marker(p_dir, "phone-background-notice-enqueued")
             watch_ran = marker(w_dir, "watch-command-start-ran")
             inventory_delivered = marker(p_dir, "phone-notice-delivered-inventory")
