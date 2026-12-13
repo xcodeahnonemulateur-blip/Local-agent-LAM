@@ -1,1 +1,1 @@
-Trace lock-screen delivery on a pair booted sequentially. Bounded app inventory readiness check. No upload.
+Read the fresh real Stop acknowledgment rather than a stale timer snapshot before the lock-screen trace. No upload.

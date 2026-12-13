@@ -557,6 +557,7 @@ def test():
                 lines.append(f"- Handler simulé {event}: exécuté={handled}, session={state.get('recording')}, capture={state.get('capturing')}, moteur={state.get('engineRunning')}, interrompu={state.get('audioInterrupted')}.")
         else:
             lines.append("- Cycle de capture non exercé : aucune session d’enregistrement Watch active, ne pas déduire une reprise.")
+        (p_dir / "lam-pair-phone-stopped-watch-source").unlink(missing_ok=True)
         command(w_dir, "stop")
         stopped = wait_for(p_dir, "phone-stopped-watch-source", 30) if phone_started else False
         lines.append(f"- Stop depuis la montre ferme la session iPhone : {'oui' if stopped else 'non confirmé'}.")
@@ -587,7 +588,12 @@ def test():
         locked_ok = False
         lines.append(f"- Trafic Watch Start : envoi interactif={marker(w_dir, 'watch-interactive-start-send')}, erreur remontée par WCSession={marker(w_dir, 'watch-interactive-start-error')}.")
         latest_phone = snapshot(p_dir, "phone", "before-lock") or {}
-        if watch_local_stop and latest_phone.get("sessionActive") is False:
+        # A snapshot produced by a periodic UI timer can be stale during Maestro.
+        # On the normal path the fresh Stop marker is emitted synchronously in
+        # handleStop only after the actual LiveTranslationSession is inactive.
+        phone_idle_confirmed = stopped if phone_started else latest_phone.get("sessionActive") is False
+        lines.append(f"- Avant verrouillage : arrêt direct iPhone={stopped}; dernier échantillon de minuterie={latest_phone.get('sessionActive')}.")
+        if watch_local_stop and phone_idle_confirmed:
             for marker_name in ("phone-entered-background", "phone-background-notice-enqueued", "phone-stopped-watch-source"):
                 (p_dir / ("lam-pair-" + marker_name)).unlink(missing_ok=True)
             for name in ("watch-command-start-ran", "watch-interactive-start-send", "watch-interactive-start-error",
@@ -619,7 +625,7 @@ def test():
             lines.append(f"- Notification Apple inventaire présente : {inventory_delivered} ; callback de toucher réellement observé : {actual_tap}.")
 
             phone_opened = run_maestro(phone, "paired-iphone-translate") if locked_ok else False
-            locked_ok = phone_background and watch_ran and notice_enqueued and locked_ok and phone_opened
+            locked_ok = phone_background and watch_ran and notice_enqueued and actual_tap and locked_ok and phone_opened
             lines.append(f"- iPhone passé en arrière-plan par verrouillage : {phone_background}; commande lancée sur la Watch : {watch_ran}.")
             lines.append(f"- Notification locale demandée par LAM sur vrai relais : {notice_enqueued}; carte verrouillée touchée et écran ouvert : {locked_ok}.")
             command(w_dir, "stop")
