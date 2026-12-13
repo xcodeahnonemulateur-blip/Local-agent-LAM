@@ -1,0 +1,116 @@
+name: Translate Live - Vérifier le moteur hébreu local
+
+on:
+  push:
+    branches: [qa/lam-watch-hebrew-pcm]
+    paths: [.github/workflows/lam-qa-watch-hebrew-PCM.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lam-qa-1236-one-run
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: macos-26
+    timeout-minutes: 75
+    env:
+      LAM_SIM_ARTIFACTS: live-hebrew-fixture
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          lfs: false
+          persist-credentials: false
+
+      - name: Inventaire Xcode et test de l’accès standard
+        run: |
+          set -euo pipefail
+          mkdir -p "$LAM_SIM_ARTIFACTS"
+          [[ "$GITHUB_REF_NAME" == qa/lam-watch-hebrew-pcm ]]
+          xcodebuild -version | tee "$LAM_SIM_ARTIFACTS/xcode.txt"
+          xcrun simctl list -j runtimes | tee "$LAM_SIM_ARTIFACTS/runtimes.json"
+          python3 .github/scripts/lam_qa_live_hebrew_pcm.py prepare
+          python3 .github/scripts/lam_qa_live_hebrew_pcm.py patch
+
+      - name: Compiler les bibliothèques natives pour simulateur
+        run: |
+          set -euo pipefail
+          LLAMA="$RUNNER_TEMP/lam-llama-sim"
+          WHISPER="$RUNNER_TEMP/lam-whisper-sim"
+          git clone --depth 1 --branch v0.4.1 https://github.com/ggml-org/llama.cpp.git "$LLAMA"
+          git clone --depth 1 --branch v1.9.4 https://github.com/ggml-org/whisper.cpp.git "$WHISPER"
+          (
+            cd "$LLAMA"
+            python3 "$GITHUB_WORKSPACE/.github/scripts/configure_ios15_ggml_build.py" \
+              llama-v0.4.1 build-xcframework.sh build-xcframework.ios15.sh
+            bash ./build-xcframework.ios15.sh ios-sim
+          ) 2>&1 | tee "$LAM_SIM_ARTIFACTS/llama-build.txt"
+          (
+            cd "$WHISPER"
+            python3 "$GITHUB_WORKSPACE/.github/scripts/configure_ios15_ggml_build.py" \
+              whisper-v1.9.4 build-xcframework.sh build-xcframework.ios15.sh
+            python3 - <<'PY'
+          from pathlib import Path
+          script = Path("build-xcframework.ios15.sh").read_text()
+          stop = 'echo "Building for iOS devices..."'
+          assert script.count(stop) == 1
+          sim_only = script.split(stop,1)[0].rstrip() + """
+          setup_framework_structure build-ios-sim "$IOS_MIN_OS_VERSION" ios
+          combine_static_libraries build-ios-sim Release-iphonesimulator ios true
+          """
+          Path("build-xcframework.only-sim.sh").write_text(sim_only)
+          PY
+            bash ./build-xcframework.only-sim.sh
+          ) 2>&1 | tee "$LAM_SIM_ARTIFACTS/whisper-build.txt"
+          for entry in "LLAMA_ROOT=$LLAMA" "WHISPER_ROOT=$WHISPER"; do echo "$entry" >> "$GITHUB_ENV"; done
+          test -f "$LLAMA/build-ios-sim/framework/llama.framework/llama"
+          test -f "$WHISPER/build-ios-sim/framework/whisper.framework/whisper"
+
+      - name: Compiler une app de test non signée, sans App Store Connect
+        run: |
+          set -euo pipefail
+          xcodebuild -project SarahIA/SarahIA.xcodeproj -scheme SarahIA \
+            -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/lam-qa-derived" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO \
+            FRAMEWORK_SEARCH_PATHS="\$(inherited) $LLAMA_ROOT/build-ios-sim/framework $WHISPER_ROOT/build-ios-sim/framework" \
+            LD_RUNPATH_SEARCH_PATHS='$(inherited) @executable_path/Frameworks' \
+            build 2>&1 | tee "$LAM_SIM_ARTIFACTS/xcode-build.txt"
+          APP="$RUNNER_TEMP/lam-qa-derived/Build/Products/Debug-iphonesimulator/SarahIA.app"
+          test -d "$APP"
+          mkdir -p "$APP/Frameworks" "$APP/LegacyModels" "$APP/WhisperModels"
+          for F in "$LLAMA_ROOT/build-ios-sim/framework/llama.framework" "$WHISPER_ROOT/build-ios-sim/framework/whisper.framework"; do
+            cp -R "$F" "$APP/Frameworks/"
+          done
+          otool -L "$APP/SarahIA" > "$LAM_SIM_ARTIFACTS/native-links.txt"
+          echo "APP_PATH=$APP" >> "$GITHUB_ENV"
+
+      - name: Fournir le modèle multilingue et exercer la vraie traduction locale
+        run: |
+          set -euo pipefail
+          MODEL="$APP_PATH/WhisperModels/ggml-base.bin"
+          curl -fL --retry 2 --max-time 180 'https://huggingface.co/ggerganov/whisper.cpp/resolve/fb5ed9369c26eaf08392504d8446da431e0fffb9/ggml-base.bin' -o "$MODEL"
+          printf '%s  %s\n' 60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe "$MODEL" | shasum -a 256 -c -
+          python3 .github/scripts/lam_qa_live_hebrew_pcm.py test
+
+      - name: Préparer une archive des diagnostics synthétiques
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -d "$LAM_SIM_ARTIFACTS" ]]; then
+            tar -C "$LAM_SIM_ARTIFACTS" -czf "$RUNNER_TEMP/lam-qa-diagnostics.tar.gz" .
+            tar -tzf "$RUNNER_TEMP/lam-qa-diagnostics.tar.gz" > /dev/null
+          fi
+
+      - name: Résultats et captures synthétiques seulement
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lam-hebrew-pcm-diagnostics
+          path: ${{ runner.temp }}/lam-qa-diagnostics.tar.gz
+          if-no-files-found: warn
+          retention-days: 7
