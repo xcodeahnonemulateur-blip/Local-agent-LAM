@@ -1,0 +1,147 @@
+name: LAM QA - Installation du pack et réponse iPhone
+
+on:
+  push:
+    branches: [qa/lam-packs-production-install]
+    paths: [.github/fixtures/packs-production/trigger.txt]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lam-qa-packs-production-install
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: macos-26
+    timeout-minutes: 75
+    env:
+      LAM_SIM_ARTIFACTS: pack-audit-artifacts
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          lfs: false
+          persist-credentials: false
+
+      - name: Inventaire Xcode et test de l’accès standard
+        run: |
+          set -euo pipefail
+          mkdir -p "$LAM_SIM_ARTIFACTS"
+          [[ "$GITHUB_REF_NAME" == qa/lam-packs-production-install ]]
+          xcodebuild -version | tee "$LAM_SIM_ARTIFACTS/xcode.txt"
+          xcrun simctl list -j runtimes | tee "$LAM_SIM_ARTIFACTS/runtimes.json"
+          python3 .github/fixtures/packs-production/patch.py
+
+      - name: Compiler les bibliothèques natives pour simulateur
+        run: |
+          set -euo pipefail
+          LLAMA="$RUNNER_TEMP/lam-llama-sim"
+          WHISPER="$RUNNER_TEMP/lam-whisper-sim"
+          git clone --depth 1 --branch v0.4.1 https://github.com/ggml-org/llama.cpp.git "$LLAMA"
+          git clone --depth 1 --branch v1.9.4 https://github.com/ggml-org/whisper.cpp.git "$WHISPER"
+          (
+            cd "$LLAMA"
+            python3 "$GITHUB_WORKSPACE/.github/scripts/configure_ios15_ggml_build.py" \
+              llama-v0.4.1 build-xcframework.sh build-xcframework.ios15.sh
+            bash ./build-xcframework.ios15.sh ios-sim
+          ) 2>&1 | tee "$LAM_SIM_ARTIFACTS/llama-build.txt"
+          (
+            cd "$WHISPER"
+            python3 "$GITHUB_WORKSPACE/.github/scripts/configure_ios15_ggml_build.py" \
+              whisper-v1.9.4 build-xcframework.sh build-xcframework.ios15.sh
+            python3 - <<'PY'
+          from pathlib import Path
+          script = Path("build-xcframework.ios15.sh").read_text()
+          stop = 'echo "Building for iOS devices..."'
+          assert script.count(stop) == 1
+          sim_only = script.split(stop,1)[0].rstrip() + """
+          setup_framework_structure build-ios-sim "$IOS_MIN_OS_VERSION" ios
+          combine_static_libraries build-ios-sim Release-iphonesimulator ios true
+          """
+          Path("build-xcframework.only-sim.sh").write_text(sim_only)
+          PY
+            bash ./build-xcframework.only-sim.sh
+          ) 2>&1 | tee "$LAM_SIM_ARTIFACTS/whisper-build.txt"
+          for entry in "LLAMA_ROOT=$LLAMA" "WHISPER_ROOT=$WHISPER"; do echo "$entry" >> "$GITHUB_ENV"; done
+          test -f "$LLAMA/build-ios-sim/framework/llama.framework/llama"
+          test -f "$WHISPER/build-ios-sim/framework/whisper.framework/whisper"
+
+      - name: Compiler une app de test non signée, sans App Store Connect
+        run: |
+          set -euo pipefail
+          xcodebuild -project SarahIA/SarahIA.xcodeproj -scheme SarahIA \
+            -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/lam-qa-derived" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO \
+            FRAMEWORK_SEARCH_PATHS="\$(inherited) $LLAMA_ROOT/build-ios-sim/framework $WHISPER_ROOT/build-ios-sim/framework" \
+            LD_RUNPATH_SEARCH_PATHS='$(inherited) @executable_path/Frameworks' \
+            build 2>&1 | tee "$LAM_SIM_ARTIFACTS/xcode-build.txt"
+          APP="$RUNNER_TEMP/lam-qa-derived/Build/Products/Debug-iphonesimulator/SarahIA.app"
+          test -d "$APP"
+          mkdir -p "$APP/Frameworks" "$APP/LegacyModels" "$APP/WhisperModels"
+          for F in "$LLAMA_ROOT/build-ios-sim/framework/llama.framework" "$WHISPER_ROOT/build-ios-sim/framework/whisper.framework"; do
+            cp -R "$F" "$APP/Frameworks/"
+          done
+          otool -L "$APP/SarahIA" > "$LAM_SIM_ARTIFACTS/native-links.txt"
+          echo "APP_PATH=$APP" >> "$GITHUB_ENV"
+
+      - name: Exécuter l’installateur et le moteur de conversation dans LAM
+        shell: bash
+        run: |
+          set -euo pipefail
+          SIM=$(xcrun simctl list devices available --json | python3 -c 'import json,sys; groups=json.load(sys.stdin)["devices"]; d=[x for r in sorted(groups,reverse=True) if ".iOS-" in r for x in groups[r] if x["name"].startswith("iPhone") and x.get("isAvailable")]; print(next((x["udid"] for n in ("iPhone 14", "iPhone 15", "iPhone 17 Pro") for x in d if x["name"]==n),d[0]["udid"]))')
+          xcrun simctl boot "$SIM" || true
+          xcrun simctl bootstatus "$SIM" -b > "$LAM_SIM_ARTIFACTS/boot.txt"
+          APP_ID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP_PATH/Info.plist")
+          xcrun simctl install "$SIM" "$APP_PATH"
+          SIMCTL_CHILD_LAM_PACK_QA=1 xcrun simctl launch "$SIM" "$APP_ID"
+          DATA=$(xcrun simctl get_app_container "$SIM" "$APP_ID" data)
+          export DATA
+          python3 - <<'PY'
+          import hashlib, json, os, time
+          from pathlib import Path
+          data = Path(os.environ["DATA"])
+          out = Path(os.environ["LAM_SIM_ARTIFACTS"])
+          snap = data / "Documents/lam-pack-qa.json"
+          end = time.monotonic() + 790
+          previous = None
+          while time.monotonic() < end:
+              if not snap.is_file():
+                  time.sleep(2)
+                  continue
+              now = snap.read_text()
+              if now != previous:
+                  previous = now
+                  (out / "latest.json").write_text(now)
+                  with (out / "observations.jsonl").open("a") as log:
+                      log.write(now + "\n")
+                  print(now, flush=True)
+              r = json.loads(now)
+              if r["stage"] == "passed":
+                  base = data / "Library/Application Support/SarahEngine/ios-v0.1.1"
+                  model = base / r["model"]
+                  assert r["model"] in ("qwen2.5-0.5b-instruct-q4_k_m.gguf", "qwen2.5-1.5b-instruct-q4_k_m.gguf"), r
+                  assert model.stat().st_size == r["expectedBytes"], r
+                  h = hashlib.sha256()
+                  with model.open("rb") as f:
+                      for block in iter(lambda: f.read(4 << 20), b""):
+                          h.update(block)
+                  assert h.hexdigest() == r["sha256"] == (base / (r["model"]+".verified")).read_text(), r
+                  assert r["bytes"] > 0, "No live transfer progress observed"
+                  print("Fresh network download, verified marker, independently rehashed and answered.",flush=True)
+                  break
+              if r["stage"] not in ("transferring", "installed"):
+                  raise SystemExit("Pack QA stage: " + r["stage"])
+              time.sleep(2)
+          else:
+              raise SystemExit("No completed pack QA result before the deadline")
+          PY
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lam-pack-production-report
+          path: pack-audit-artifacts
+          retention-days: 7
