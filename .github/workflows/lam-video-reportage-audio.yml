@@ -1,0 +1,122 @@
+name: LAM · doublage local depuis la piste audio sur simulateur iOS
+on:
+  push:
+    branches: [qa/lam-video-reportage-audio]
+    paths:
+      - .github/workflows/lam-video-reportage-audio.yml
+      - .github/fixtures/studio-dub-audio/**
+      - SarahIA/SarahIA/Views/MotionDesignStudioView.swift
+permissions:
+  contents: read
+concurrency:
+  group: lam-video-long-scratch
+  cancel-in-progress: false
+
+jobs:
+  verify-dub:
+    runs-on: macos-26
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@v4
+      - name: Choose Xcode and start an iPhone
+        shell: bash
+        run: |
+          set -euo pipefail
+          latest=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -vi beta | sort -V | tail -1 || true)
+          if [ -n "$latest" ]; then sudo xcode-select -s "$latest/Contents/Developer"; fi
+          xcodebuild -version
+          sim=$(xcrun simctl list devices available --json | python3 -c 'import json,sys; groups=json.load(sys.stdin)["devices"]; print(next(d["udid"] for r in sorted(groups, reverse=True) if ".iOS-" in r for d in groups[r] if d["name"].startswith("iPhone") and d.get("isAvailable")))')
+          echo "DUB_SIM=$sim" >> "$GITHUB_ENV"
+          xcrun simctl boot "$sim"
+
+      - name: Compile the real Whisper engine without signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p qa-dub-results
+          WHISPER="$RUNNER_TEMP/lam-whisper-sim"
+          git clone --depth 1 --branch v1.9.4 https://github.com/ggml-org/whisper.cpp.git "$WHISPER"
+          (
+            cd "$WHISPER"
+            python3 "$GITHUB_WORKSPACE/.github/scripts/configure_ios15_ggml_build.py" \
+              whisper-v1.9.4 build-xcframework.sh build-xcframework.ios15.sh
+            python3 - <<'PY'
+          from pathlib import Path
+          script = Path("build-xcframework.ios15.sh").read_text()
+          stop = 'echo "Building for iOS devices..."'
+          assert script.count(stop) == 1
+          sim_only = script.split(stop,1)[0].rstrip() + """
+          setup_framework_structure build-ios-sim "$IOS_MIN_OS_VERSION" ios
+          combine_static_libraries build-ios-sim Release-iphonesimulator ios true
+          """
+          Path("build-xcframework.only-sim.sh").write_text(sim_only)
+          PY
+            bash ./build-xcframework.only-sim.sh
+          ) 2>&1 | tee qa-dub-results/whisper-build.txt
+          p="$WHISPER/build-ios-sim/framework"
+          test -f "$p/whisper.framework/whisper"
+          echo "WHISPER_SIM=$p" >> "$GITHUB_ENV"
+
+      - name: Build the Studio with production Whisper transcription
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/DubProbe.app"
+          mkdir -p "$out/WhisperModels" "$out/Frameworks"
+          fixture=.github/fixtures/studio-dub-audio
+          app=SarahIA/SarahIA
+          python3 "$fixture/prepare.py" swift "$app" "$RUNNER_TEMP/StudioProbe.swift"
+          xcrun --sdk iphonesimulator swiftc -swift-version 5 -parse-as-library \
+            -target "$(uname -m)-apple-ios16.0-simulator" \
+            -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
+            -F "$WHISPER_SIM" -framework whisper -framework Accelerate -framework Metal -lc++ \
+            -Xlinker -rpath -Xlinker @executable_path/Frameworks \
+            "$RUNNER_TEMP/StudioProbe.swift" "$app/Services/TranslationEngine.swift" \
+            "$app/Services/OfflineTranslationAssetLoader.swift" -o "$out/DubProbe" 2>&1 | tee qa-dub-results/compile.log
+          cp -R "$WHISPER_SIM/whisper.framework" "$out/Frameworks/"
+          model="$out/WhisperModels/ggml-base.bin"
+          curl -fL --retry 2 --max-time 180 'https://huggingface.co/ggerganov/whisper.cpp/resolve/fb5ed9369c26eaf08392504d8446da431e0fffb9/ggml-base.bin' -o "$model"
+          echo "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe  $model" | shasum -c -a 256
+          plutil -create xml1 "$out/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Add :CFBundleIdentifier string com.localagentllm.qa.dubprobe' "$out/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Add :CFBundleName string DubProbe' "$out/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Add :CFBundleExecutable string DubProbe' "$out/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Add :CFBundlePackageType string APPL' "$out/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Add :CFBundleVersion string 1' "$out/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Add :MinimumOSVersion string 16.0' "$out/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Add :CFBundleSupportedPlatforms array' "$out/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Add :CFBundleSupportedPlatforms:0 string iPhoneSimulator' "$out/Info.plist"
+          command -v ffmpeg >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install ffmpeg
+          python3 "$fixture/prepare.py" audio "$out/original.mp4"
+          codesign --force --sign - "$out/Frameworks/whisper.framework"
+          codesign --force --sign - "$out"
+          echo "DUB_APP=$out" >> "$GITHUB_ENV"
+
+      - name: Extract Hebrew speech while preserving the original French intro and export an MP4
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcrun simctl bootstatus "$DUB_SIM" -b
+          appid=com.localagentllm.qa.dubprobe
+          xcrun simctl install "$DUB_SIM" "$DUB_APP"
+          xcrun simctl launch "$DUB_SIM" "$appid"
+          root=$(xcrun simctl get_app_container "$DUB_SIM" "$appid" data)
+          for wait in $(seq 1 160); do
+            test ! -f "$root/Documents/result.json" || break
+            sleep 5
+          done
+          test -f "$root/Documents/result.json"
+          cp "$root/Documents/result.json" qa-dub-results/
+          if test -f "$root/Documents/recognition.txt"; then cp "$root/Documents/recognition.txt" qa-dub-results/; fi
+          cat qa-dub-results/result.json
+          python3 -c 'import json; d=json.load(open("qa-dub-results/result.json")); assert d["passed"], d'
+          cp "$root/Documents/verified-dub.mp4" qa-dub-results/
+
+      - name: Preserve the proof and compilation log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lam-studio-video-audio-result
+          path: qa-dub-results/
+          if-no-files-found: ignore
+          retention-days: 7
