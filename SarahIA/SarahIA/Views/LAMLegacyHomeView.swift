@@ -90,7 +90,13 @@ struct LAMLegacyHomeView: View {
             }
             Button("Annuler", role: .cancel) { pendingDeletion = nil }
         }
-        .onAppear(perform: presentPendingEngineProgress)
+        .onAppear {
+            presentPendingEngineProgress()
+            presentPinnedStudioAttachment()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .lamStudioChatAttachmentQueued)) { _ in
+            presentPinnedStudioAttachment()
+        }
         .onChange(of: agent) { selected in
             chatAgent = selected == .raphael ? .raphael : (AgentType(rawValue: selected.label) ?? .sarah)
         }
@@ -103,6 +109,19 @@ struct LAMLegacyHomeView: View {
             guard fromWatchNotice || (current.isActive && current.microphoneSource == .watch) else { return }
             open(.translate)
         }
+    }
+
+    private func presentPinnedStudioAttachment() {
+        guard let file = LAMStudioIncomingFiles.shared.takeChatAttachment() else { return }
+        let task = LAMCodeHandoff(id: file.id, name: file.fileName, kind: file.kind.rawValue,
+                                  excerpt: file.excerpt, isExcerpt: file.isExcerpt)
+        history.append(LegacyChatTurn(question: "Fichier joint : " + task.name,
+            answer: "Je passe la main à Raphaël. Dis-lui ce que tu veux modifier ou vérifier.",
+            agentName: "Sarah"), to: chatIdentity)
+        history.setCodeHandoff(task, in: chatIdentity)
+        chatAgent = .esther
+        presentedSheet = nil
+        open(.chat)
     }
 
     private func open(_ target: Tab) {
@@ -904,6 +923,7 @@ private struct LegacyConversation: Identifiable, Codable {
     let id: UUID
     let title: String
     var turns: [LegacyChatTurn]
+    var codeHandoff: LAMCodeHandoff? = nil
     var isArchived = false
     var isPinned = false
 }
@@ -919,6 +939,16 @@ private final class LegacyConversationHistory: ObservableObject {
 
     func turns(for id: UUID) -> [LegacyChatTurn] {
         conversations.first(where: { $0.id == id })?.turns ?? []
+    }
+
+    func codeHandoff(in id: UUID) -> LAMCodeHandoff? {
+        conversations.first(where: { $0.id == id })?.codeHandoff
+    }
+
+    func setCodeHandoff(_ task: LAMCodeHandoff?, in id: UUID) {
+        guard let i = conversations.firstIndex(where: { $0.id == id }) else { return }
+        conversations[i].codeHandoff = task
+        persist()
     }
 
     func append(_ turn: LegacyChatTurn, to id: UUID) {
@@ -1254,10 +1284,57 @@ private struct LegacyBundledChatView: View {
         }
     }
 
+    private func sendCodingHandoffIfActive(_ text: String) -> Bool {
+        guard let task = history.codeHandoff(in: conversationID) else { return false }
+        input = ""
+        if LAMCodeHandoff.userRequestsReturn(text) {
+            history.setCodeHandoff(nil, in: conversationID)
+            activeAgent = .sarah
+            history.append(LegacyChatTurn(question: text, answer: "Je reprends la conversation.",
+                                          agentName: "Sarah"), to: conversationID)
+            return true
+        }
+        activeAgent = .esther
+        let turn = LegacyChatTurn(question: text, answer: nil)
+        history.append(turn, to: conversationID)
+        guard let model else {
+            history.answer("Le moteur local est indisponible. Je garde la main sur ce projet.",
+                           to: turn.id, in: conversationID, agentName: "Raphaël")
+            return true
+        }
+        activeTurn = turn.id
+        status = "Raphaël examine le fichier…"
+        let prompt = task.prompt(instruction: text, compact: true)
+        QwenLocalCodeRuntime.shared.generate(modelURL: model, system: prompt.system, user: prompt.user,
+                                             maxTokens: 110, compact: true) { result in
+            guard activeTurn == turn.id else { return }
+            activeTurn = nil
+            status = ""
+            guard var current = history.codeHandoff(in: conversationID), current.id == task.id else {
+                history.answer("L’analyse a été arrêtée : un autre fichier a été ouvert.",
+                               to: turn.id, in: conversationID, agentName: "Raphaël")
+                return
+            }
+            guard let raw = try? result.get(), let reply = LAMCodeHandoff.Reply.parse(raw) else {
+                history.answer("La réponse du moteur local n’est pas exploitable. Rien n’a été modifié.",
+                               to: turn.id, in: conversationID, agentName: "Raphaël")
+                return
+            }
+            current.lastInstruction = LAMCodeHandoff.prefix(text, bytes: 240)
+            current.lastReply = LAMCodeHandoff.prefix(reply.reply, bytes: 300)
+            history.setCodeHandoff(reply.phase == .finished ? nil : current, in: conversationID)
+            history.answer(reply.reply + (reply.phase == .finished ? "\n\nSarah reprend la conversation." : ""),
+                           to: turn.id, in: conversationID, agentName: "Raphaël")
+            if reply.phase == .finished { activeAgent = .sarah }
+        }
+        return true
+    }
+
     private func ask(_ typed: String, spokenSession: UUID? = nil) {
         let clean = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         let replyingAgent = activeAgent
         guard !busy, !clean.isEmpty else { return }
+        if sendCodingHandoffIfActive(clean) { return }
         guard clean.utf8.count <= 320 else {
             status = "Écris une question plus courte."
             if spokenSession != nil { voiceNotice = "La phrase est trop longue. Essaie une question plus courte." }

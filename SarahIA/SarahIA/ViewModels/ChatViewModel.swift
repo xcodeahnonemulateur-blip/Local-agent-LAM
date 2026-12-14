@@ -270,6 +270,15 @@ public final class ChatViewModel: ObservableObject {
                 websiteBuildRequest = nil
                 isShowingWebsiteBuilder = false
                 bureauAgentCall = nil
+                let leftPinnedFile = oldValue.flatMap { old in
+                    conversations.first(where: { $0.id == old })?.codeHandoff
+                } != nil
+                if leftPinnedFile || isCodingHandoffActive {
+                    textRequestID = nil
+                    isTyping = false
+                    voiceStatus = .idle
+                    activeAgent = isCodingHandoffActive ? .esther : .sarah
+                }
             }
         }
     }
@@ -1246,6 +1255,97 @@ public final class ChatViewModel: ObservableObject {
         return invocations.contains { phrase == $0 || phrase.hasPrefix($0 + " ") }
     }
 
+
+    var isCodingHandoffActive: Bool {
+        guard let id = currentConversationId else { return false }
+        return conversations.first(where: { $0.id == id })?.codeHandoff != nil
+    }
+
+    /// The chooser, not attachment content, grants the local handoff.
+    func acceptStudioCodeAttachment(_ attachment: LAMStudioChatAttachment) {
+        let task = LAMCodeHandoff(id: attachment.id, name: attachment.fileName,
+                                  kind: attachment.kind.rawValue, excerpt: attachment.excerpt,
+                                  isExcerpt: attachment.isExcerpt)
+        switchToChat()
+        isShowingBureau = false
+        appendMessage(Message(content: "Fichier joint : " + task.name, isFromUser: true))
+        guard let id = currentConversationId, let i = conversations.firstIndex(where: { $0.id == id }) else { return }
+        conversations[i].codeHandoff = task
+        appendMessage(Message(content: "Je passe la main à Raphaël pour « " + task.name + " ».",
+                              isFromUser: false, agentID: AgentType.sarah.rawValue))
+        activeAgent = .esther
+        appendMessage(Message(content: "J’ai le fichier. Dis-moi ce que tu veux que je modifie ou vérifie.",
+                              isFromUser: false, agentID: AgentType.esther.rawValue))
+    }
+
+    private func sendCodingHandoffIfActive(_ text: String) -> Bool {
+        guard let id = currentConversationId,
+              let i = conversations.firstIndex(where: { $0.id == id }),
+              let task = conversations[i].codeHandoff else { return false }
+        if LAMCodeHandoff.userRequestsReturn(text) {
+            cancelCurrentGeneration()
+            appendMessage(Message(content: text, isFromUser: true))
+            conversations[i].codeHandoff = nil
+            activeAgent = .sarah
+            appendMessage(Message(content: "Je reprends la conversation.", isFromUser: false,
+                                  agentID: AgentType.sarah.rawValue))
+            inputText = ""
+            return true
+        }
+        guard !isTyping else { return true }
+        inputText = ""
+        activeAgent = .esther
+        appendMessage(Message(content: text, isFromUser: true))
+        guard let model = BackgroundModelDownloader.readyConversationModelURL else {
+            appendMessage(Message(content: "Installe Sarah Engine pour que je puisse lire le fichier ici. Je garde la main sur ce projet.",
+                                  isFromUser: false, agentID: AgentType.esther.rawValue))
+            return true
+        }
+        let request = UUID()
+        textRequestID = request
+        isTyping = true
+        voiceStatus = .processing
+        DispatchQueue.main.asyncAfter(deadline: .now() + 120) { [weak self] in
+            guard let self, self.textRequestID == request, self.currentConversationId == id else { return }
+            self.textRequestID = nil
+            self.isTyping = false
+            self.voiceStatus = .idle
+            self.appendMessage(Message(content: "L’analyse a pris trop de temps. Tu peux réessayer : je garde la main.",
+                                       isFromUser: false, agentID: AgentType.esther.rawValue))
+        }
+        let compact = model.lastPathComponent == LegacyBundledModel.basename + ".gguf"
+        let prompt = task.prompt(instruction: text, compact: compact)
+        QwenLocalCodeRuntime.shared.generate(modelURL: model, system: prompt.system, user: prompt.user,
+                                             maxTokens: compact ? 110 : 245, compact: compact) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self, self.currentConversationId == id, self.textRequestID == request,
+                      let index = self.conversations.firstIndex(where: { $0.id == id }),
+                      var current = self.conversations[index].codeHandoff, current.id == task.id else { return }
+                self.textRequestID = nil
+                self.isTyping = false
+                self.voiceStatus = .idle
+                guard let raw = try? result.get(), let response = LAMCodeHandoff.Reply.parse(raw) else {
+                    self.appendMessage(Message(content: "Le moteur local n’a pas rendu de réponse exploitable. Rien n’a été modifié, et je reste sur ce projet.",
+                                               isFromUser: false, agentID: AgentType.esther.rawValue))
+                    return
+                }
+                current.lastInstruction = LAMCodeHandoff.prefix(text, bytes: 550)
+                current.lastReply = LAMCodeHandoff.prefix(response.reply, bytes: 800)
+                self.conversations[index].codeHandoff = response.phase == .finished ? nil : current
+                self.appendMessage(Message(content: response.reply, isFromUser: false, agentID: AgentType.esther.rawValue))
+                if self.isContinuousConversationActive {
+                    self.voiceManager.speak(text: response.reply, for: .esther)
+                }
+                if response.phase == .finished {
+                    self.activeAgent = .sarah
+                    self.appendMessage(Message(content: "Raphaël a terminé. Je reprends la conversation ; son résultat reste ici.",
+                                               isFromUser: false, agentID: AgentType.sarah.rawValue))
+                }
+            }
+        }
+        return true
+    }
+
     // MARK: - Envoi de Message & Orchestration Multi-Agents
     
     public func sendMessage(_ explicitText: String? = nil) {
@@ -1255,6 +1355,7 @@ public final class ChatViewModel: ObservableObject {
     private func sendMessage(_ explicitText: String?, isSpokenInput: Bool) {
         let text = (explicitText ?? inputText).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        if sendCodingHandoffIfActive(text) { return }
         if !isSpokenInput, #available(iOS 16.0, *), let link = Self.videoLinkForReview(text) {
             inputText = ""
             // A private/signed-link query stays in this temporary review, not chat history or the model.
