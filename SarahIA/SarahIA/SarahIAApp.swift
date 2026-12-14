@@ -154,7 +154,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
         return true
     }
 
-    static func handleDeepLink(_ url: URL) {
+    @MainActor static func handleDeepLink(_ url: URL) {
+        if url.isFileURL {
+            LAMStudioIncomingFiles.shared.offer(url)
+            return
+        }
         guard let host = url.host?.lowercased() else { return }
 
         if url.scheme?.lowercased() == "localagentllm", host == "engine" {
@@ -205,9 +209,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let window = UIWindow(windowScene: windowScene)
         let hostingController: UIViewController
         if #available(iOS 16.2, *) {
-            hostingController = UIHostingController(rootView: LAMAppLanguageRoot(ContentView()))
+            hostingController = UIHostingController(rootView: LAMAppLanguageRoot(LAMStudioIncomingHost(content: ContentView())))
         } else {
-            hostingController = UIHostingController(rootView: LAMAppLanguageRoot(LAMLegacyHomeView()))
+            hostingController = UIHostingController(rootView: LAMAppLanguageRoot(LAMStudioIncomingHost(content: LAMLegacyHomeView())))
         }
         hostingController.view.backgroundColor = .black
 

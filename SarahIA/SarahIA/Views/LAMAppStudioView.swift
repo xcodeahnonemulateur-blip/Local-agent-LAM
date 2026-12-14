@@ -67,7 +67,7 @@ private struct StudioLayer: Codable, Identifiable, Equatable, Sendable {
 }
 
 private struct StudioJSONDocument: FileDocument {
-    static var readableContentTypes: [UTType] { [.json] }
+    static var readableContentTypes: [UTType] { [.json, LAMStudioImportType.project, LAMStudioImportType.svg] }
     var data: Data
     init(_ data: Data) { self.data = data }
     init(configuration: ReadConfiguration) throws {
@@ -716,6 +716,10 @@ struct LAMAppStudioView: View {
     @State private var simulatorLaunch: SimulatorLaunch?
     @State private var errorText: String?
 
+    init(incomingProjectID: String? = nil) {
+        _selectedProject = State(initialValue: incomingProjectID)
+    }
+
     var body: some View {
         Group {
             if let id = selectedProject, let project = workspace.projects.first(where: { $0.id == id }) {
@@ -764,40 +768,44 @@ struct LAMAppStudioView: View {
             Text("« \(project.name) », ses écrans et sa discussion liée seront supprimés définitivement.")
         }
         .fullScreenCover(item: $simulatorLaunch) { launch in simulatorContent(launch) }
-        .fileImporter(isPresented: $importOpen, allowedContentTypes: [.json]) { result in
-            do {
-                let url = try result.get()
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-                guard size <= 8_000_000, workspace.projects.count < 30 else { throw CocoaError(.fileReadTooLarge) }
-                var item = try JSONDecoder().decode(StudioProject.self, from: Data(contentsOf: url))
-                guard Self.isValidImport(item) else { throw CocoaError(.fileReadCorruptFile) }
-                item.id = UUID().uuidString
-                workspace.projects.append(item)
-                open(item, route: .editor)
-            } catch { errorText = "Ce fichier n’est pas un projet de maquette LAM valide." }
+        .fileImporter(isPresented: $importOpen, allowedContentTypes: [.json, LAMStudioImportType.project]) { result in
+            guard case .success(let url) = result else { return }
+            Task {
+                let payload = await Task.detached(priority: .userInitiated) { LAMStudioIncomingFiles.read(url) }.value
+                guard workspace.projects.count < 30 else {
+                    errorText = "La limite est de 30 projets sur cet iPhone."
+                    return
+                }
+                switch payload {
+                case .project(var item):
+                    item.id = UUID().uuidString
+                    workspace.projects.append(item)
+                    open(item, route: .editor)
+                case .failure(let why): errorText = why
+                case .html: errorText = "Les pages HTML s’ouvrent depuis Fichiers dans l’aperçu sécurisé."
+                }
+            }
         }
         .alert("Studio Maquettes", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
             Button("OK") { errorText = nil }
         } message: { Text(errorText ?? "") }
     }
 
-    private static func isValidImport(_ project: StudioProject) -> Bool {
+    fileprivate nonisolated static func isValidImport(_ project: StudioProject) -> Bool {
         guard project.schema == "lam-studio-1", !project.screens.isEmpty,
               project.screens.count <= 40,
               Set(project.screens.map(\.id)).count == project.screens.count else { return false }
         return project.screens.allSatisfy(isValidImportedScreen)
     }
 
-    private static func isValidImportedScreen(_ screen: StudioScreen) -> Bool {
+    private nonisolated static func isValidImportedScreen(_ screen: StudioScreen) -> Bool {
         guard (200.0...1920.0).contains(screen.w), (260.0...2400.0).contains(screen.h),
               screen.elements.count <= 160,
               Set(screen.elements.map(\.id)).count == screen.elements.count else { return false }
         return screen.elements.allSatisfy(isValidImportedLayer)
     }
 
-    private static func isValidImportedLayer(_ layer: StudioLayer) -> Bool {
+    private nonisolated static func isValidImportedLayer(_ layer: StudioLayer) -> Bool {
         let geometry: [Double] = [layer.x, layer.y, layer.w, layer.h, layer.font]
         guard geometry.allSatisfy({ $0.isFinite && (0.0...2400.0).contains($0) }),
               layer.w >= 8, layer.h >= 8, layer.font >= 8 else { return false }
@@ -870,7 +878,7 @@ struct LAMAppStudioView: View {
                 Button(action: openDemoSimulator) {
                     Label("Simulateur iPhone", systemImage: "iphone")
                 }.buttonStyle(.bordered).accessibilityIdentifier("lam.app-studio.simulator")
-                Button("Importer un projet JSON") { importOpen = true }.font(.subheadline)
+                Button("Importer un projet (.lamstudio ou JSON)") { importOpen = true }.font(.subheadline)
             }.padding(20)
         }
     }
@@ -1026,6 +1034,8 @@ private struct StudioNativeEditor: View {
     @State private var previewScreenID: String?
     @State private var exportOpen = false
     @State private var exportDocument: StudioJSONDocument?
+    @State private var exportType: UTType = .json
+    @State private var exportName = "maquette-lam"
     @State private var imageOpen = false
     @State private var imageError = false
     @State private var importerScreen: String?
@@ -1262,7 +1272,7 @@ private struct StudioNativeEditor: View {
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("OK") { inspector = nil } } }
             }.navigationViewStyle(.stack)
         }
-        .fileExporter(isPresented: $exportOpen, document: exportDocument, contentType: .json, defaultFilename: "maquette-lam") { _ in }
+        .fileExporter(isPresented: $exportOpen, document: exportDocument, contentType: exportType, defaultFilename: exportName) { _ in }
         .fileImporter(isPresented: $imageOpen, allowedContentTypes: [.image]) { result in
             guard case .success(let url) = result, let target = importerScreen else { return }
             Task {
@@ -1406,9 +1416,13 @@ private struct StudioNativeEditor: View {
             } else {
                 Section("Projet") {
                     TextField("Nom du projet", text: $project.name)
-                    Button("Exporter pour Figma") { export() }
+                    Button("Exporter le projet LAM") { export(.lam) }
+                    Button("Exporter le JSON compatible") { export(.json) }
+                    Button("Exporter l’écran pour Figma (SVG)") { export(.svg) }
+                    Text("Le SVG contient les formes, textes et images de cet écran. Les liens entre écrans et interactions ne sont pas inclus.")
+                        .font(.footnote).foregroundStyle(.secondary)
                     if project.screens.contains(where: { $0.elements.contains(where: { $0.imageJPEG != nil }) }) {
-                        Text("Les images restent dans le JSON du projet. Dans l’importeur Figma actuel, elles apparaissent comme des blocs.").font(.footnote)
+                        Text("Le projet et le SVG conservent les images. Dans l’ancien importeur JSON pour Figma, elles apparaissent comme des blocs.").font(.footnote)
                     }
                 }
                 Section("Écran") {
@@ -1509,10 +1523,23 @@ private struct StudioNativeEditor: View {
         }
         project = draft; screenID = draft.screens[0].id; layerID = nil; inspector = nil
     }
-    private func export() {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let data = try? encoder.encode(project) else { return }
+    private enum Export: Equatable { case lam, json, svg }
+
+    private func export(_ format: Export) {
+        let data: Data
+        switch format {
+        case .svg:
+            exportType = LAMStudioImportType.svg
+            exportName = "ecran-lam"
+            data = StudioSVG.encode(screen)
+        case .lam, .json:
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            guard let encoded = try? encoder.encode(project) else { return }
+            exportType = format == .lam ? LAMStudioImportType.project : .json
+            exportName = "maquette-lam"
+            data = encoded
+        }
         inspector = nil
         exportDocument = StudioJSONDocument(data)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { exportOpen = true }
@@ -1901,6 +1928,432 @@ private struct StudioHTMLPhone: UIViewRepresentable {
                      initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
                      decisionHandler: @escaping (WKPermissionDecision) -> Void) {
             decisionHandler(.deny)
+        }
+    }
+}
+
+
+private enum LAMStudioFileRules {
+    static let projectLimit = 8_000_000
+    static let htmlLimit = 1_000_000
+    static let attachmentLimit = 8 * 1024
+
+    static func command(_ value: String) -> String? {
+        var cleaned = value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "fr"))
+        for letter in ["’", "'", "«", "»", "\"", ".", "!", "?"] { cleaned = cleaned.replacingOccurrences(of: letter, with: " ") }
+        switch cleaned.split(whereSeparator: \.isWhitespace).joined(separator: " ") {
+        case "ouvrir dans l apercu", "ouvrir dans apercu": return "preview"
+        case "ouvrir dans le chat": return "chat"
+        default: return nil
+        }
+    }
+
+    static func excerpt(_ value: String) -> (String, Bool) {
+        guard value.utf8.count > attachmentLimit else { return (value, false) }
+        var result = "", bytes = 0
+        for scalar in value.unicodeScalars {
+            let count = String(scalar).utf8.count
+            if bytes + count > attachmentLimit { break }
+            result.unicodeScalars.append(scalar)
+            bytes += count
+        }
+        return (result, true)
+    }
+
+    // Markup is never handed to a renderer, renderer initializer, or URL loader.
+    // These expressions are for extracting readable text, not an XSS allowlist.
+    static func textFromHTML(_ source: String) -> String {
+        func replace(_ value: String, _ pattern: String, with template: String) -> String {
+            guard let regex = try? NSRegularExpression(pattern: pattern) else { return value }
+            return regex.stringByReplacingMatches(in: value, range: NSRange(value.startIndex..<value.endIndex, in: value), withTemplate: template)
+        }
+        var text = replace(source, "(?is)<!--.*?(?:-->|$)", with: "")
+        text = replace(text, #"(?is)<(script|style|template|iframe|object|svg|math|head)\b[^>]*>.*?(?:</\1\s*>|$)"#, with: "")
+        text = replace(text, #"(?is)<h[1-6]\b[^>]*>"#, with: "\n\n# ")
+        text = replace(text, #"(?is)<li\b[^>]*>"#, with: "\n• ")
+        text = replace(text, #"(?is)</(?:p|div|h[1-6]|li|article|section|tr)\s*>|<br\b[^>]*>"#, with: "\n")
+        text = replace(text, #"(?s)<[^>]{0,4096}>"#, with: "")
+        text = decodeEntities(text)
+        var lines: [String] = []
+        for line in text.split(whereSeparator: \.isNewline) {
+            let cleaned = line.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            if !cleaned.isEmpty { lines.append(cleaned) }
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private static func decodeEntities(_ text: String) -> String {
+        guard let regex = try? NSRegularExpression(pattern: #"&(?:#[xX][0-9A-Fa-f]{1,6}|#\d{1,7}|[A-Za-z]{2,6});"#) else { return text }
+        let named = ["amp":"&","lt":"<","gt":">","quot":"\"","apos":"'","nbsp":" ","copy":"©","eacute":"é"]
+        var cursor = text.startIndex, result = ""
+        for match in regex.matches(in: text, range: NSRange(text.startIndex..<text.endIndex, in: text)) {
+            guard let range = Range(match.range, in: text) else { continue }
+            result.append(contentsOf: text[cursor..<range.lowerBound])
+            let tag = String(text[range].dropFirst().dropLast())
+            if tag.hasPrefix("#") {
+                let digits = tag.dropFirst()
+                let hexadecimal = digits.first == "x" || digits.first == "X"
+                if let number = UInt32(hexadecimal ? digits.dropFirst() : digits, radix: hexadecimal ? 16 : 10),
+                   let scalar = UnicodeScalar(number), number >= 32, number != 0x7f {
+                    result.unicodeScalars.append(scalar)
+                }
+            } else { result += named[tag] ?? String(text[range]) }
+            cursor = range.upperBound
+        }
+        result.append(contentsOf: text[cursor...])
+        return result
+    }
+
+    static func safeFileName(_ value: String) -> String {
+        let cleaned = value.unicodeScalars.filter {
+            $0.value >= 32 && !CharacterSet.controlCharacters.contains($0) &&
+            ![0x202a, 0x202b, 0x202d, 0x202e, 0x202c, 0x2066, 0x2067, 0x2068, 0x2069].contains($0.value)
+        }
+        return String(String.UnicodeScalarView(cleaned).prefix(120))
+    }
+}
+
+private enum StudioSVG {
+    static func encode(_ board: StudioScreen) -> Data {
+        let w = number(board.w), h = number(board.h)
+        var svg = """
+        <svg xmlns="http://www.w3.org/2000/svg" width="\(w)" height="\(h)" viewBox="0 0 \(w) \(h)">
+          <title>\(escape(board.name))</title>
+          <rect x="0" y="0" width="\(w)" height="\(h)" fill="\(color(board.bg))"/>
+        """
+        for layer in board.elements {
+            let x = number(layer.x), y = number(layer.y), lw = number(layer.w), lh = number(layer.h)
+            if let data = layer.imageJPEG, data.count <= 180_000, data.starts(with: [0xff, 0xd8]) {
+                // A fixed raster data MIME is the only address permitted in the entire export.
+                svg += "\n  <image x=\"\(x)\" y=\"\(y)\" width=\"\(lw)\" height=\"\(lh)\" href=\"data:image/jpeg;base64,\(data.base64EncodedString())\" preserveAspectRatio=\"xMidYMid slice\"/>"
+                continue
+            }
+            switch layer.kind {
+            case .button, .rect:
+                svg += "\n  <rect x=\"\(x)\" y=\"\(y)\" width=\"\(lw)\" height=\"\(lh)\" rx=\"\(layer.kind == .button ? "12" : "9")\" fill=\"\(color(layer.color))\"/>"
+            case .circle:
+                svg += "\n  <ellipse cx=\"\(number(layer.x + layer.w / 2))\" cy=\"\(number(layer.y + layer.h / 2))\" rx=\"\(number(layer.w / 2))\" ry=\"\(number(layer.h / 2))\" fill=\"\(color(layer.color))\"/>"
+            case .text: break
+            }
+            if layer.kind == .text || layer.kind == .button {
+                let centered = layer.kind == .button
+                let tx = number(layer.x + (centered ? layer.w / 2 : 0))
+                let ty = number(centered ? layer.y + layer.h / 2 + layer.font * 0.34 : layer.y + layer.font)
+                let anchor = centered ? "middle" : "start"
+                let lines = layer.text.components(separatedBy: .newlines)
+                svg += "\n  <text x=\"\(tx)\" y=\"\(ty)\" text-anchor=\"\(anchor)\" font-family=\"Arial, sans-serif\" font-size=\"\(number(layer.font))\" fill=\"\(color(centered ? layer.ink : layer.color))\" xml:space=\"preserve\">"
+                for (i, line) in lines.enumerated() {
+                    let offset = i == 0 ? "0" : number(layer.font * 1.2)
+                    svg += "<tspan x=\"\(tx)\" dy=\"\(offset)\">\(escape(line))</tspan>"
+                }
+                svg += "</text>"
+            }
+        }
+        svg += "\n</svg>\n"
+        return Data(svg.utf8)
+    }
+
+    private static func number(_ number: Double) -> String {
+        String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), number.isFinite ? number : 0)
+    }
+    private static func color(_ string: String) -> String {
+        let digits = string.utf8.dropFirst()
+        if string.hasPrefix("#"), digits.count == 6, digits.allSatisfy({
+            (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0)
+        }) { return string }
+        return "#261f34"
+    }
+    private static func escape(_ value: String) -> String {
+        let valid = value.unicodeScalars.filter {
+            let n = $0.value
+            return n == 9 || n == 10 || n == 13 || (32...0xd7ff).contains(n) ||
+                (0xe000...0xfffd).contains(n) || (0x10000...0x10ffff).contains(n)
+        }
+        return String(String.UnicodeScalarView(valid)).replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;").replacingOccurrences(of: "'", with: "&apos;")
+    }
+}
+
+
+struct LAMStudioChatAttachment: Identifiable {
+    enum Kind: String { case project, html }
+    var id = UUID()
+    let fileName: String
+    let kind: Kind
+    let projectID: String?
+    let excerpt: String
+    let isExcerpt: Bool
+}
+
+extension Notification.Name {
+    static let lamStudioChatAttachmentQueued = Notification.Name("lam.studio.chat-attachment-queued")
+}
+
+private enum LAMStudioImportType {
+    static let project = UTType(exportedAs: "com.localagentllm.studio.project", conformingTo: .json)
+    static let svg = UTType(filenameExtension: "svg") ?? .xml
+}
+
+private enum LAMStudioIncomingPayload: Sendable {
+    case project(StudioProject)
+    case html(String)
+    case failure(String)
+}
+
+private struct LAMStudioIncomingItem: Identifiable {
+    let id = UUID()
+    let fileName: String
+    let payload: LAMStudioIncomingPayload
+}
+
+@MainActor
+final class LAMStudioIncomingFiles: ObservableObject {
+    static let shared = LAMStudioIncomingFiles()
+    @Published fileprivate var current: LAMStudioIncomingItem?
+    @Published fileprivate var preview = false
+    @Published fileprivate var routeError: String?
+    private var presentedID: UUID?
+    private var waiting: [LAMStudioIncomingItem] = []
+    private var outgoing: [LAMStudioChatAttachment] = []
+    private var shouldNotifyChat = false
+    private var isDismissing = false
+
+    private init() {}
+
+    nonisolated static func accepts(_ url: URL) -> Bool {
+        url.isFileURL && ["lamstudio", "json", "html", "htm"].contains(url.pathExtension.lowercased())
+    }
+
+    /// The original URL is scoped only while bytes are copied; never retained or loaded as a page.
+    @discardableResult
+    func offer(_ url: URL, allowJSON: Bool = false) -> Bool {
+        guard Self.accepts(url), allowJSON || url.pathExtension.lowercased() != "json" else { return false }
+        let name = LAMStudioFileRules.safeFileName(url.lastPathComponent)
+        Task { [weak self] in
+            let payload = await Task.detached(priority: .userInitiated) { Self.read(url) }.value
+            self?.enqueue(fileName: name.isEmpty ? "Document" : name, payload: payload)
+        }
+        return true
+    }
+
+    fileprivate func enqueue(fileName: String, payload: LAMStudioIncomingPayload) {
+        let item = LAMStudioIncomingItem(fileName: fileName, payload: payload)
+        if current == nil && !isDismissing {
+            preview = false
+            routeError = nil
+            current = item
+        } else if waiting.count < 2 { waiting.append(item) }
+    }
+
+    fileprivate nonisolated static func read(_ url: URL) -> LAMStudioIncomingPayload {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let isHTML = ["html", "htm"].contains(url.pathExtension.lowercased())
+        let limit = isHTML ? LAMStudioFileRules.htmlLimit : LAMStudioFileRules.projectLimit
+        var reading: Result<Data, Error> = .failure(CocoaError(.fileReadUnknown))
+        var coordinationError: NSError?
+        let coordinator = NSFileCoordinator(filePresenter: nil)
+        coordinator.coordinate(readingItemAt: url, options: [], error: &coordinationError) { ready in
+            reading = Result {
+                let info = try ready.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+                guard info.isRegularFile == true else { throw CocoaError(.fileReadUnknown) }
+                if let size = info.fileSize, size > limit { throw CocoaError(.fileReadTooLarge) }
+                let reader = try FileHandle(forReadingFrom: ready)
+                defer { try? reader.close() }
+                let bytes = try reader.read(upToCount: limit + 1) ?? Data()
+                guard bytes.count <= limit else { throw CocoaError(.fileReadTooLarge) }
+                return bytes
+            }
+        }
+        do {
+            if let coordinationError { throw coordinationError }
+            let bytes = try reading.get()
+            if isHTML {
+                let utf8 = String(data: bytes, encoding: .utf8) ?? String(data: bytes, encoding: .utf16)
+                guard let utf8 else { return .failure("Le HTML doit être enregistré en UTF-8 ou UTF-16.") }
+                let text = LAMStudioFileRules.textFromHTML(utf8)
+                return .html(text)
+            }
+            let project = try JSONDecoder().decode(StudioProject.self, from: bytes)
+            guard LAMAppStudioView.isValidImport(project) else { throw CocoaError(.fileReadCorruptFile) }
+            return .project(project)
+        } catch {
+            if (error as NSError).code == CocoaError.Code.fileReadTooLarge.rawValue {
+                return .failure(isHTML ? "La limite d’un fichier HTML est de 1 Mo." : "La limite d’un projet LAM est de 8 Mo.")
+            }
+            return .failure(isHTML ? "Le fichier HTML n’a pas pu être lu." : "Ce fichier n’est pas un projet de maquette LAM valide.")
+        }
+    }
+
+    func takeChatAttachment() -> LAMStudioChatAttachment? {
+        guard !outgoing.isEmpty else { return nil }
+        return outgoing.removeFirst()
+    }
+
+    /// Exact routing only; no file means this is an ordinary chat message.
+    @discardableResult
+    func routeCommand(_ text: String) -> Bool {
+        guard let item = current, let command = LAMStudioFileRules.command(text) else { return false }
+        if case .failure = item.payload { return false }
+        if command == "preview" { preview = true } else { routeToChat(item) }
+        return true
+    }
+
+    fileprivate func routeToChat(_ item: LAMStudioIncomingItem) {
+        guard current?.id == item.id else { return }
+        let attachment: LAMStudioChatAttachment
+        switch item.payload {
+        case .html(let text):
+            let (excerpt, isExcerpt) = LAMStudioFileRules.excerpt(text)
+            attachment = LAMStudioChatAttachment(fileName: item.fileName, kind: .html,
+                                                 projectID: nil, excerpt: excerpt, isExcerpt: isExcerpt)
+        case .project(var project):
+            guard StudioWorkspace.shared.projects.count < 30 else {
+                routeError = "La limite est de 30 projets sur cet iPhone."
+                return
+            }
+            project.id = UUID().uuidString
+            StudioWorkspace.shared.projects.append(project)
+            let screens = project.screens.map { screen in
+                let names = screen.elements.prefix(12).map { layer in
+                    "\(layer.kind.title): \(layer.text.prefix(65))"
+                }.joined(separator: ", ")
+                return "• \(screen.name.prefix(100)) (\(screen.elements.count) éléments)" + (names.isEmpty ? "" : " : " + names)
+            }.joined(separator: "\n")
+            let gist = "Projet : \(project.name.prefix(100)) · \(project.screens.count) écran(s)\n" + screens
+            let (excerpt, _) = LAMStudioFileRules.excerpt(gist)
+            attachment = LAMStudioChatAttachment(fileName: item.fileName, kind: .project,
+                                                 projectID: project.id, excerpt: excerpt, isExcerpt: true)
+        case .failure: return
+        }
+        outgoing.append(attachment)
+        shouldNotifyChat = true
+        close()
+    }
+
+    fileprivate func didPresent(_ id: UUID) {
+        if current?.id == id { presentedID = id }
+    }
+
+    fileprivate func close() {
+        guard let item = current else { return }
+        isDismissing = true
+        current = nil
+        if presentedID != item.id { DispatchQueue.main.async { [weak self] in self?.didDismiss() } }
+    }
+    fileprivate func didDismiss() {
+        guard isDismissing else { return }
+        isDismissing = false
+        presentedID = nil
+        if shouldNotifyChat {
+            shouldNotifyChat = false
+            NotificationCenter.default.post(name: .lamStudioChatAttachmentQueued, object: nil)
+        }
+        if current == nil, !waiting.isEmpty {
+            let item = waiting.removeFirst()
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.current == nil else { return }
+                self.preview = false
+                self.routeError = nil
+                self.current = item
+            }
+        }
+    }
+}
+
+@available(iOS 15.0, *)
+@MainActor
+struct LAMStudioIncomingHost<Content: View>: View {
+    let content: Content
+    @ObservedObject private var incoming = LAMStudioIncomingFiles.shared
+
+    var body: some View {
+        content.fullScreenCover(item: Binding(get: { incoming.current }, set: {
+            if $0 == nil { incoming.close() }
+        }), onDismiss: { incoming.didDismiss() }) { item in
+            LAMStudioIncomingReview(item: item, incoming: incoming)
+                .onAppear { incoming.didPresent(item.id) }
+        }
+    }
+}
+
+@available(iOS 15.0, *)
+@MainActor
+private struct LAMStudioIncomingReview: View {
+    let item: LAMStudioIncomingItem
+    @ObservedObject var incoming: LAMStudioIncomingFiles
+    @State private var screenID: String?
+    @State private var openedProject: StudioProject?
+    @State private var message: String?
+
+    var body: some View {
+        NavigationView {
+            Group {
+                if let openedProject {
+                    LAMAppStudioView(incomingProjectID: openedProject.id)
+                } else if case .failure = item.payload {
+                    options
+                } else if let message {
+                    Text(verbatim: message).padding()
+                } else if incoming.preview {
+                    preview
+                } else {
+                    options
+                }
+            }.navigationBarTitleDisplayMode(.inline).navigationTitle(incoming.preview ? "Aperçu" : "Document reçu")
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fermer") { incoming.close() } } }
+        }.navigationViewStyle(.stack)
+    }
+
+    private var options: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Label("Document reçu", systemImage: "doc").font(.title2.bold())
+            Text(verbatim: item.fileName).font(.headline)
+            if let error = incoming.routeError { Text(verbatim: error).foregroundStyle(.secondary) }
+            switch item.payload {
+            case .failure(let why):
+                Text(verbatim: why).foregroundStyle(.secondary)
+            case .html, .project:
+                Button("Ouvrir dans l’aperçu") { incoming.routeCommand("Ouvrir dans l’aperçu") }
+                    .buttonStyle(.borderedProminent).accessibilityIdentifier("lam.studio.incoming.preview")
+                Button("Ouvrir dans le chat") { incoming.routeToChat(item) }.buttonStyle(.bordered)
+                    .accessibilityIdentifier("lam.studio.incoming.chat")
+            }
+            Spacer()
+        }.frame(maxWidth: 520, alignment: .leading).padding(20)
+    }
+
+    @ViewBuilder private var preview: some View {
+        switch item.payload {
+        case .project(let project):
+            VStack(spacing: 10) {
+                Text(verbatim: project.name).font(.headline)
+                StudioSimulatorProjectPreview(project: project, screenID: $screenID)
+                Button("Importer une copie dans le Studio") {
+                    guard StudioWorkspace.shared.projects.count < 30 else {
+                        message = "La limite est de 30 projets sur cet iPhone."
+                        return
+                    }
+                    var copy = project
+                    copy.id = UUID().uuidString
+                    StudioWorkspace.shared.projects.append(copy)
+                    openedProject = copy
+                }.buttonStyle(.borderedProminent)
+            }.padding()
+        case .html(let text):
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("Aperçu HTML sécurisé (texte)", systemImage: "lock.shield").font(.headline)
+                    Text("Scripts, images, styles et liens externes ne sont pas chargés.").font(.footnote).foregroundStyle(.secondary)
+                    if text.isEmpty {
+                        Text("Ce document ne contient pas de texte lisible sans exécuter son code.").foregroundStyle(.secondary)
+                    } else {
+                        Text(verbatim: text).textSelection(.enabled).font(.body).accessibilityIdentifier("lam.studio.incoming.safe-html")
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding()
+            }
+        case .failure(let why): Text(verbatim: why)
         }
     }
 }
