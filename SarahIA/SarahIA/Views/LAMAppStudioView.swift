@@ -1574,11 +1574,12 @@ private struct StudioCanvas: View {
 
     var body: some View {
         GeometryReader { geo in
-            let scale = min(geo.size.width / CGFloat(board.w), geo.size.height / CGFloat(board.h))
+            let unit = CGSize(width: geo.size.width / max(1, CGFloat(board.w)),
+                              height: geo.size.height / max(1, CGFloat(board.h)))
             ZStack(alignment: .topLeading) {
                 StudioTheme.fill(board.bg).onTapGesture { onSelect?(nil) }
                 ForEach(board.elements) { element in
-                    layer(element, scale: scale)
+                    layer(element, unit: unit)
                         .overlay {
                             if selectedID == element.id {
                                 RoundedRectangle(cornerRadius: 4).stroke(Color.purple, lineWidth: 1.5)
@@ -1592,28 +1593,29 @@ private struct StudioCanvas: View {
                         .gesture(DragGesture(minimumDistance: 4).updating($drag) { state, value, _ in
                             value = Drag(id: element.id, offset: state.translation)
                         }.onEnded { v in
-                            guard let onDrag, scale > 0 else { return }
-                            let final = origin(element, translation: v.translation, scale: scale)
+                            guard let onDrag, unit.width > 0, unit.height > 0 else { return }
+                            let final = origin(element, translation: v.translation, unit: unit)
                             onDrag(element.id, final.x, final.y)
                         }, including: onDrag == nil ? .none : .all)
-                        .offset(x: CGFloat(origin(element, translation: drag?.id == element.id ? drag?.offset : nil, scale: scale).x) * scale,
-                                y: CGFloat(origin(element, translation: drag?.id == element.id ? drag?.offset : nil, scale: scale).y) * scale)
+                        .offset(x: CGFloat(origin(element, translation: drag?.id == element.id ? drag?.offset : nil, unit: unit).x) * unit.width,
+                                y: CGFloat(origin(element, translation: drag?.id == element.id ? drag?.offset : nil, unit: unit).y) * unit.height)
                         .accessibilityLabel(element.text.isEmpty ? element.kind.title : element.text)
                         .accessibilityAddTraits(element.kind == .button && onLink != nil && !element.to.isEmpty ? .isButton : [])
                 }
-            }.frame(width: CGFloat(board.w) * scale, height: CGFloat(board.h) * scale)
+            }.frame(width: geo.size.width, height: geo.size.height)
              .clipped().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
-    private func origin(_ layer: StudioLayer, translation: CGSize?, scale: CGFloat) -> (x: Double, y: Double) {
-        guard let translation, scale > 0 else { return (layer.x, layer.y) }
-        return (max(0, min(board.w - layer.w, layer.x + Double(translation.width / scale))),
-                max(0, min(board.h - layer.h, layer.y + Double(translation.height / scale))))
+    private func origin(_ layer: StudioLayer, translation: CGSize?, unit: CGSize) -> (x: Double, y: Double) {
+        guard let translation, unit.width > 0, unit.height > 0 else { return (layer.x, layer.y) }
+        return (max(0, min(board.w - layer.w, layer.x + Double(translation.width / unit.width))),
+                max(0, min(board.h - layer.h, layer.y + Double(translation.height / unit.height))))
     }
 
-    private func layer(_ e: StudioLayer, scale: CGFloat) -> some View {
-        ZStack {
+    private func layer(_ e: StudioLayer, unit: CGSize) -> some View {
+        let scale = min(unit.width, unit.height)
+        return ZStack {
             if let data = e.imageJPEG, let bitmap = UIImage(data: data) {
                 Image(uiImage: bitmap).resizable().scaledToFill()
             } else if e.kind == .circle {
@@ -1628,7 +1630,7 @@ private struct StudioCanvas: View {
                     .foregroundStyle(StudioTheme.fill(e.kind == .text ? e.color : e.ink))
                     .frame(maxWidth: .infinity, alignment: e.kind == .text ? .leading : .center)
             }
-        }.frame(width: CGFloat(e.w) * scale, height: CGFloat(e.h) * scale).clipped()
+        }.frame(width: CGFloat(e.w) * unit.width, height: CGFloat(e.h) * unit.height).clipped()
     }
 }
 

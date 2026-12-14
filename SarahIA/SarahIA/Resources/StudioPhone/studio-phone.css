@@ -1,13 +1,21 @@
 html body { background: transparent !important; height: 100%; }
 .iphone-screen { background-color: #583477; }
-.app-view.lam-studio-project-active { background: #141019; transition: none; }
+.app-view.lam-studio-project-active {
+    background: var(--lam-project-background, #141019); transition: none;
+}
 .lam-studio-project-active .app-main-content {
-    position: absolute; inset: 49px 0 25px; display: grid; place-items: center;
-    background: #141019; container-type: size;
+    position: absolute; inset: 49px 0 25px; width: auto; height: auto;
+    margin: 0; padding: 0; overflow: hidden; background: transparent; transition: none;
 }
 .lam-project-screen {
-    height: 100%; max-height: 100%; max-width: 100%;
-    position: relative; overflow: hidden; container-type: inline-size;
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    margin: 0; overflow: hidden; container-type: inline-size;
+}
+.iphone-screen:has(> .app-view.active.lam-studio-project-active.lam-project-light-chrome) .status-bar {
+    color: #141019; text-shadow: none;
+}
+.iphone-screen:has(> .app-view.active.lam-studio-project-active.lam-project-light-chrome) .status-icon {
+    color: #141019;
 }
 .lam-project-layer {
     position: absolute; box-sizing: border-box; border: 0; margin: 0; padding: 0;
@@ -23,7 +31,8 @@ button.lam-project-layer { cursor: pointer; }
 
 .lam-layer-editable { touch-action: none; user-select: none; cursor: grab; }
 .lam-layer-selected { outline: 2px solid #812bc4; outline-offset: -2px; }
-.lam-studio-project-active ~ .home-indicator::before { background: white; }
+.lam-studio-project-active ~ .home-indicator::before { background: #fff; }
+.lam-studio-project-active.lam-project-light-chrome ~ .home-indicator::before { background: #141019; }
 .lam-music { padding: 64px 24px 28px; color: #141019; text-align: center; }
 .lam-music h1 { font-size: 32px; text-align: left; }
 .lam-music-art { margin: 24px auto; width: 170px; aspect-ratio: 1; display: grid; place-items: center; background: linear-gradient(140deg, #edb3cb, #ed325c); border-radius: 20px; color: white; font-size: 74px; }

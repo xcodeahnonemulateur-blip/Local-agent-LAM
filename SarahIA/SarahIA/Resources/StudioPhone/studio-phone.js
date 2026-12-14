@@ -16,11 +16,22 @@
         surface.className = 'lam-project-screen';
         surface.setAttribute('role', 'group');
         surface.setAttribute('aria-label', page.name || 'Maquette');
-        const scale = Math.min(target.clientWidth / w, target.clientHeight / h);
-        const visualScale = target.getBoundingClientRect().width / Math.max(1, target.clientWidth) || 1;
-        surface.style.width = w * scale + 'px';
-        surface.style.height = h * scale + 'px';
-        surface.style.backgroundColor = color(page.bg, '#f5effa');
+        // The safe viewport is already shorter than the simulated device. Do not fit the
+        // full device aspect ratio a second time: that letterboxes the editor canvas.
+        const unit = { x: Math.max(1, target.clientWidth) / w, y: Math.max(1, target.clientHeight) / h };
+        const frame = target.getBoundingClientRect();
+        const visual = { x: frame.width / Math.max(1, target.clientWidth) || 1,
+                         y: frame.height / Math.max(1, target.clientHeight) || 1 };
+        const bg = color(page.bg, '#f5effa');
+        const rgb = bg.slice(1).match(/.{2}/g).map(channel => {
+            const value = Number.parseInt(channel, 16) / 255;
+            return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+        });
+        const light = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2] >= 0.179;
+        const shell = target.closest('.lam-studio-project-active');
+        shell?.style.setProperty('--lam-project-background', bg);
+        shell?.classList.toggle('lam-project-light-chrome', light);
+        surface.style.backgroundColor = bg;
         for (const layer of page.elements || []) {
             const linked = !editing && layer.kind === 'button' && !!findPage(layer.to);
             const el = document.createElement(linked ? 'button' : 'div');
@@ -31,7 +42,7 @@
             style.top = n(layer.y) / h * 100 + '%';
             style.width = n(layer.w) / w * 100 + '%';
             style.height = n(layer.h) / h * 100 + '%';
-            style.fontSize = n(layer.font, 22) * scale + 'px';
+            style.fontSize = n(layer.font, 22) * Math.min(unit.x, unit.y) + 'px';
             if (layer.kind === 'text') {
                 style.justifyContent = 'flex-start';
                 style.color = color(layer.color, '#2b223b');
@@ -66,13 +77,13 @@
                 });
                 el.addEventListener('pointermove', e => {
                     if (!point) return;
-                    el.style.transform = 'translate(' + (e.clientX - point[0]) / visualScale + 'px,' + (e.clientY - point[1]) / visualScale + 'px)';
+                    el.style.transform = 'translate(' + (e.clientX - point[0]) / visual.x + 'px,' + (e.clientY - point[1]) / visual.y + 'px)';
                 });
                 el.addEventListener('pointercancel', () => { el.style.transform = ''; point = undefined; });
                 el.addEventListener('pointerup', e => {
                     if (!point) return;
-                    const dx = (e.clientX - point[0]) / (scale * visualScale);
-                    const dy = (e.clientY - point[1]) / (scale * visualScale);
+                    const dx = (e.clientX - point[0]) / (unit.x * visual.x);
+                    const dy = (e.clientY - point[1]) / (unit.y * visual.y);
                     point = undefined;
                     el.style.transform = '';
                     if (Math.hypot(dx, dy) < 5) { emit({ type: 'select', id: layer.id }); return; }
