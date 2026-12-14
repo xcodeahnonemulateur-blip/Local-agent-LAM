@@ -780,7 +780,7 @@ struct LAMAppStudioView: View {
                 case .project(var item):
                     item.id = UUID().uuidString
                     workspace.projects.append(item)
-                    open(item, route: .editor)
+                    self.open(item, route: .editor)
                 case .failure(let why): errorText = why
                 case .html: errorText = "Les pages HTML s’ouvrent depuis Fichiers dans l’aperçu sécurisé."
                 }
