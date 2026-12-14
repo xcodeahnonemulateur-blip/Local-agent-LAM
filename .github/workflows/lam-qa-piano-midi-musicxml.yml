@@ -1,0 +1,58 @@
+name: LAM QA - Piano Live et MusicXML
+
+on:
+  push:
+    branches: [qa/lam-piano-midi-musicxml]
+    paths: [.github/workflows/lam-qa-piano-midi-musicxml.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lam-qa-1236-one-run
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+          persist-credentials: false
+
+      - name: Exécuter les tests Swift des notes et du MusicXML
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/lam-piano-results"
+          xcodebuild -version
+          command -v swift
+          python3 .github/scripts/test_lam_watch_piano_midi.py -v 2>&1 | tee "$RUNNER_TEMP/lam-piano-results/fixtures.txt"
+
+      - name: Compiler l’app iPhone de test (sans signature)
+        run: |
+          set -euo pipefail
+          xcodebuild -project SarahIA/SarahIA.xcodeproj -scheme SarahIA \
+            -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/lam-piano-ios" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO \
+            build 2>&1 | tee "$RUNNER_TEMP/lam-piano-results/xcode-ios.txt"
+          test -d "$RUNNER_TEMP/lam-piano-ios/Build/Products/Debug-iphonesimulator/SarahIA.app"
+
+      - name: Compiler l’app Watch de test (sans signature)
+        run: |
+          set -euo pipefail
+          xcodebuild -project SarahIA/SarahIA.xcodeproj -target SarahiaWatch -sdk watchsimulator \
+            -configuration Debug CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/lam-piano-watch" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO \
+            build 2>&1 | tee "$RUNNER_TEMP/lam-piano-results/xcode-watch.txt"
+          test -d "$RUNNER_TEMP/lam-piano-watch/SarahiaWatch.app"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lam-piano-midi-musicxml
+          path: ${{ runner.temp }}/lam-piano-results
+          if-no-files-found: warn
+          retention-days: 7
