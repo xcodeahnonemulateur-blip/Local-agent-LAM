@@ -1,1 +1,1 @@
-Diagnose failed download without exposing URLs, using unsigned simulator only
+Compare background mirror retry and foreground four-byte control

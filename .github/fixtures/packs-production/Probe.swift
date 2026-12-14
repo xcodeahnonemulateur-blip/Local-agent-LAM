@@ -56,6 +56,9 @@ private enum LAMPackQA {
                   let chosen = BackgroundModelDownloader.readyConversationModelURL,
                   chosen.standardizedFileURL == verified.standardizedFileURL,
                   QwenLocalCodeRuntime.shared.isRuntimeLinked else {
+                if !engine.isInstalled && maxBytes == 0 {
+                    await SarahEnginePackInstaller.qaCompareForegroundRanges()
+                }
                 write("install_or_route_failed", ["model": selection.name, "bytes": maxBytes,
                       "percent": engine.presentationPercent, "detail": engine.error ?? engine.status,
                       "selected": BackgroundModelDownloader.readyConversationModelURL?.lastPathComponent ?? "",

@@ -26,3 +26,37 @@ private enum LAMPackQATrace {
         } catch { NSLog("LAM pack QA could not record safe diagnostic") }
     }
 }
+
+extension SarahEnginePackInstaller {
+    static func qaCompareForegroundRanges() async {
+        let asset = recommended[0]
+        let sources: [(String, URL?)] = [("primary", downloadURL(for: asset)), ("mirror", backupURL(for: asset))]
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 15
+        config.timeoutIntervalForResource = 20
+        let control = URLSession(configuration: config)
+        defer { control.invalidateAndCancel() }
+        for (name, url) in sources {
+            guard let url else { continue }
+            do {
+                var request = URLRequest(url: url)
+                request.setValue("bytes=0-15", forHTTPHeaderField: "Range")
+                request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+                let (stream, reply) = try await control.bytes(for: request)
+                let http = reply as? HTTPURLResponse
+                var prefix = Data()
+                if http?.statusCode == 206 {
+                    for try await byte in stream {
+                        prefix.append(byte)
+                        if prefix.count == 4 { break }
+                    }
+                }
+                LAMPackQATrace.event("foreground_range", nil, ["source": name, "http": http?.statusCode ?? 0,
+                    "rangeValid": http?.value(forHTTPHeaderField: "Content-Range") == "bytes 0-15/\(asset.size)",
+                    "gguf": prefix == Data([0x47, 0x47, 0x55, 0x46])])
+            } catch {
+                LAMPackQATrace.event("foreground_range", error, ["source": name])
+            }
+        }
+    }
+}

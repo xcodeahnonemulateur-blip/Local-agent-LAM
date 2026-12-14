@@ -54,4 +54,8 @@ once("        let statusCode = responseErrors.removeValue(forKey: id)",
      """        let statusCode = responseErrors.removeValue(forKey: id)
         LAMPackQATrace.event("complete", failure, ["task": id, "bytes": task.countOfBytesReceived,
             "http": (task.response as? HTTPURLResponse)?.statusCode ?? statusCode ?? 0])""")
+policy = "case .timedOut, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed, .networkConnectionLost:"
+assert head.count(policy) == 1
+# Candidate retry behavior only in the unsigned diagnostic app.
+head = head.replace(policy, "case .unknown, .timedOut, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed, .networkConnectionLost:", 1)
 installer.write_text(head + pack + "\n" + Path(".github/fixtures/packs-production/Trace.swift").read_text())
