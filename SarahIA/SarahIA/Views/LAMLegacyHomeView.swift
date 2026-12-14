@@ -368,6 +368,10 @@ struct LAMLegacyHomeView: View {
                             Label("Création locale", systemImage: "wand.and.stars")
                         }
                         .accessibilityIdentifier("legacy.settings.creation")
+                        Button { LAMBugReporter.present() } label: {
+                            Label("Signaler un problème", systemImage: "ladybug")
+                        }
+                        .accessibilityIdentifier("legacy.settings.bugReport")
                         NavigationLink(destination: AboutSettingsView()) {
                             Label("À propos", systemImage: "info.circle")
                         }
