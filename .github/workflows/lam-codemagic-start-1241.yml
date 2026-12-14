@@ -1,0 +1,243 @@
+name: LAM 1241 - démarrer uniquement Codemagic
+on:
+  push:
+    branches: [ci/lam-codemagic-testflight-1241]
+    paths: [.github/workflows/lam-codemagic-start-1241-trigger]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lam-testflight-single-provider
+  cancel-in-progress: false
+jobs:
+  handoff:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    outputs:
+      build_id: ${{ steps.start.outputs.build_id }}
+    steps:
+      - name: Vérifier qu’aucune autre compilation GitHub n’est active
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for state in in_progress queued waiting pending requested; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs?status=$state&per_page=100" --paginate |
+              jq -e --arg own "$GITHUB_RUN_ID" 'all(.workflow_runs[]; (.id | tostring) == $own)' >/dev/null ||
+              { echo "::error::Autre exécution active ou état GitHub non vérifié. Aucun Mac lancé."; exit 1; }
+          done
+      - name: Vérifier que la tentative précédente 1240 est terminée
+        env:
+          CM_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -n "$CM_TOKEN"
+          URL="https://api.codemagic.io/builds/6b204782e6c8d63be08cfdba"
+          f="$(mktemp)"
+          trap 'rm -f "$f"' EXIT
+          for _ in $(seq 1 36); do
+            HTTP=$(curl -sS --max-time 15 -o "$f" -w '%{http_code}' "$URL" -H "x-auth-token: $CM_TOKEN") || HTTP=000
+            if [[ "$HTTP" =~ ^2[0-9][0-9]$ ]]; then
+              STATUS=$(jq -r '.build.status // .data.status // .status // "unknown"' "$f")
+              case "$STATUS" in
+                finished|success|succeeded|failed|canceled|cancelled|aborted|timed_out|timeout|skipped)
+                  echo "Tentative précédente 1240 terminée : $STATUS."
+                  exit 0 ;;
+              esac
+            fi
+            sleep 10
+          done
+          echo "::error::Fin de la tentative précédente non confirmée. Aucune autre compilation lancée."
+          exit 1
+      - name: Vérifier en lecture seule que la build 1241 ne figure pas chez Apple
+        env:
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/lam-asc-preflight"
+          "$RUNNER_TEMP/lam-asc-preflight/bin/python" -m pip --quiet install 'PyJWT[crypto]==2.10.1' 'requests==2.32.3'
+          "$RUNNER_TEMP/lam-asc-preflight/bin/python" - <<'PY'
+          import base64, os, time
+          import jwt, requests
+          key = os.environ["APP_STORE_CONNECT_PRIVATE_KEY"]
+          if "BEGIN PRIVATE KEY" not in key:
+              key = base64.b64decode(key).decode()
+          now = int(time.time())
+          auth = jwt.encode({"iss": os.environ["APP_STORE_CONNECT_ISSUER_ID"], "iat": now,
+                             "exp": now + 600, "aud": "appstoreconnect-v1"},
+                            key, algorithm="ES256", headers={"kid": os.environ["APP_STORE_CONNECT_KEY_ID"], "typ": "JWT"})
+          result = requests.get("https://api.appstoreconnect.apple.com/v1/builds",
+                                params={"filter[app]": "6836798813", "filter[version]": "1241", "limit": 1},
+                                headers={"Authorization": "Bearer " + auth}, timeout=30, allow_redirects=False)
+          if result.status_code != 200:
+              raise SystemExit(f"État Apple non vérifié (HTTP {result.status_code}) ; aucun lancement.")
+          data = result.json().get("data")
+          if not isinstance(data, list) or data:
+              raise SystemExit("Une build 1241 existe déjà, ou la réponse Apple est inattendue ; aucun lancement.")
+          print("Aucune build 1241 présente chez Apple.")
+          PY
+      - name: Demander une seule compilation Codemagic
+        id: start
+        env:
+          CM_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_DISTRIBUTION_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_P12_BASE64 }}
+          APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD }}
+          APPLE_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+          APPLE_WATCH_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_WATCH_PROVISIONING_PROFILE_BASE64 }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          APP='6b0f1f7564213f4882e31ac5'
+          test "$GITHUB_REF_NAME" = 'ci/lam-codemagic-testflight-1241'
+          for key in CM_TOKEN APPLE_TEAM_ID APPLE_DISTRIBUTION_CERTIFICATE_P12_BASE64 APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD APPLE_PROVISIONING_PROFILE_BASE64 APPLE_WATCH_PROVISIONING_PROFILE_BASE64 APP_STORE_CONNECT_KEY_ID APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_PRIVATE_KEY; do
+            if [[ -z "${!key:-}" ]]; then echo "::error::Accès de compilation manquant : $key"; exit 1; fi
+          done
+          PAYLOAD=$(mktemp); RESPONSE=$(mktemp)
+          trap 'rm -f "$PAYLOAD" "$RESPONSE"' EXIT
+          jq -n --arg app "$APP" --arg branch "$GITHUB_REF_NAME" --arg commit "$GITHUB_SHA" '{appId: $app, workflowId: "ios-testflight-1241", branch: $branch, environment: {variables: {LAM_EXPECTED_COMMIT:$commit, APPLE_TEAM_ID:env.APPLE_TEAM_ID, APPLE_DISTRIBUTION_CERTIFICATE_P12_BASE64:env.APPLE_DISTRIBUTION_CERTIFICATE_P12_BASE64, APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD:env.APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD, APPLE_PROVISIONING_PROFILE_BASE64:env.APPLE_PROVISIONING_PROFILE_BASE64, APPLE_WATCH_PROVISIONING_PROFILE_BASE64:env.APPLE_WATCH_PROVISIONING_PROFILE_BASE64, APP_STORE_CONNECT_KEY_ID:env.APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID:env.APP_STORE_CONNECT_ISSUER_ID, APP_STORE_CONNECT_PRIVATE_KEY:env.APP_STORE_CONNECT_PRIVATE_KEY}}}' > "$PAYLOAD"
+          CODE=$(curl -sS --max-time 45 -o "$RESPONSE" -w '%{http_code}' -X POST https://api.codemagic.io/builds -H 'Content-Type: application/json' -H "x-auth-token: $CM_TOKEN" --data-binary "@$PAYLOAD")
+          if [[ ! "$CODE" =~ ^2[0-9][0-9]$ ]]; then echo "::error::Codemagic a refusé la demande (HTTP $CODE). Aucune relance automatique."; exit 1; fi
+          BUILD_ID=$(jq -er '.buildId // .build_id // .id' "$RESPONSE")
+          [[ "$BUILD_ID" =~ ^[A-Za-z0-9_-]+$ ]]
+          echo "build_id=$BUILD_ID" >> "$GITHUB_OUTPUT"
+          echo "Codemagic build: https://codemagic.io/app/$APP/build/$BUILD_ID" | tee -a "$GITHUB_STEP_SUMMARY"
+  monitor:
+    needs: handoff
+    runs-on: ubuntu-latest
+    timeout-minutes: 137
+    steps:
+      - name: Observer Codemagic sans compiler sur GitHub
+        env:
+          CM_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
+          CM_BUILD_ID: ${{ needs.handoff.outputs.build_id }}
+        run: |
+          set -euo pipefail
+          umask 077
+          RESP=$(mktemp)
+          trap 'rm -f "$RESP"' EXIT
+          URL="https://api.codemagic.io/builds/$CM_BUILD_ID"
+          for _ in $(seq 1 128); do
+            CODE=$(curl -sS --max-time 15 -o "$RESP" -w '%{http_code}' "$URL" -H "x-auth-token: $CM_TOKEN") || CODE=000
+            if [[ "$CODE" == 404 || "$CODE" == 410 ]]; then
+              URL="https://api.codemagic.io/api/v3/builds/$CM_BUILD_ID"
+              CODE=$(curl -sS --max-time 15 -o "$RESP" -w '%{http_code}' "$URL" -H "x-auth-token: $CM_TOKEN") || CODE=000
+            fi
+            if [[ "$CODE" =~ ^2[0-9][0-9]$ ]]; then
+              STATUS=$(jq -r '(.build.status // .data.status // .status // "unknown") | ascii_downcase' "$RESP")
+              case "$STATUS" in
+                finished|success|succeeded) echo 'Codemagic : build et envoi TestFlight terminés.'; exit 0 ;;
+                failed|canceled|cancelled|aborted|timed_out|timeout|skipped)
+          python3 - "$RESP" "$CM_BUILD_ID" <<'PY' || true
+          import json,os,pathlib,re,subprocess,sys,tempfile
+          p,bid=sys.argv[1:]
+          if not re.fullmatch(r"[a-f0-9]{24}",bid): sys.exit(0)
+          b=json.loads(pathlib.Path(p).read_text())
+          b=b.get("build",b)
+          allowed=("Vérifier Xcode et la branche","Vérifier les voix natives, les commandes, les gestes et la reprise Watch","Vérifier les secrets Apple","Vérifier le pont vocal du site déjà présent dans le code","Préparer les profils iPhone, Watch et widget avant compilation","Build or restore llama.cpp v0.4.1 XCFramework","Build or restore Whisper XCFramework","Integrate CocoaPods dependencies (Google ML Kit, minimum iOS 15.5)","Numéro de build","Compiler l'app iPhone + Watch","Whisper multilingue vérifié, licences et catalogue","Ajouter frameworks, Whisper et licences","Signer iPhone, Watch et widget (certificat Distribution)","Envoyer à TestFlight")
+          for s in b.get("buildActions", b.get("actions",[])):
+              if str(s.get("status",s.get("state",""))).lower()!="failed": continue
+              name=s.get("name")
+              if name in allowed: print("Étape Codemagic en échec :",name)
+              sid=s.get("_id") or s.get("id")
+              if not isinstance(sid,str) or not re.fullmatch(r"[a-f0-9]{24}",sid): continue
+              url=f"https://api.codemagic.io/builds/{bid}/step/{sid}"
+              with tempfile.NamedTemporaryFile() as f:
+                  result=subprocess.run(["curl","-sS","--max-time","20","-H","x-auth-token: "+os.environ["CM_TOKEN"],"-o",f.name,"-w","%{http_code}",url],capture_output=True,text=True)
+                  if result.stdout!="200": continue
+                  lines=pathlib.Path(f.name).read_text(errors="replace").splitlines()
+                  for line in lines:
+                      m=re.search(r"\b([A-Za-z][A-Za-z0-9_]+\.swift:\d+:\d+):\s*error:\s*(.+)",line)
+                      if m:
+                          msg=m[2].replace("‘","'").replace("’","'").replace("“",'"').replace("”",'"').strip()
+                          if re.fullmatch(r"""[a-zA-Z0-9 !'"()\[\]<>:;?.,_@=+&*\-]{1,250}""",msg):
+                              print("Erreur Swift :",m[1],msg)
+                      if re.search(r"\b(no space left|not enough disk space)\b",line,re.I): print("Cause Codemagic : stockage local saturé")
+                      if re.search(r"error:.*(?:signing|provisioning|certificate)",line,re.I): print("Cause Codemagic : erreur de signature")
+                      if re.search(r"\b(?:ITMS|STATE_ERROR)[-_ ]?\d{4,6}\b",line): print("Validation Apple :",re.search(r"\b(?:ITMS|STATE_ERROR)[-_ ]?\d{4,6}\b",line)[0])
+          PY
+                  echo "::error::Codemagic a terminé avec le statut $STATUS."
+                  exit 1 ;;
+                initializing|waiting|queued|fetching|preparing|building|testing|publishing|finishing|running|pending|created) echo "Codemagic : $STATUS" ;;
+                *) echo 'Codemagic : statut non final non reconnu.' ;;
+              esac
+            elif [[ "$CODE" == 401 || "$CODE" == 403 || "$CODE" == 404 || "$CODE" == 410 ]]; then
+              echo "::error::Build Codemagic lancée, suivi API indisponible (HTTP $CODE)."; exit 2
+            else
+              echo "Codemagic : état temporairement indisponible (HTTP $CODE)."
+            fi
+            sleep 60
+          done
+          echo '::warning::Codemagic ne signale pas encore un résultat final ; ne pas relancer à l’aveugle.'
+          exit 2
+  apple:
+    needs: monitor
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Lire seulement la candidate 1241 et ses états TestFlight
+        env:
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/lam-asc-check"
+          "$RUNNER_TEMP/lam-asc-check/bin/python" -m pip --quiet install 'PyJWT[crypto]==2.10.1' 'requests==2.32.3'
+          "$RUNNER_TEMP/lam-asc-check/bin/python" - <<'PY'
+          from __future__ import annotations
+          import base64, os, re, time
+          import jwt, requests
+          APP="6836798813"
+          EXPECTED_PRE="3.1.3"
+          EXPECTED_BUILD="1241"
+          secret=os.environ["APP_STORE_CONNECT_PRIVATE_KEY"]
+          if "BEGIN PRIVATE KEY" not in secret: secret=base64.b64decode(secret).decode()
+          def authorization():
+              now=int(time.time())
+              return jwt.encode({"iss":os.environ["APP_STORE_CONNECT_ISSUER_ID"],"iat":now,"exp":now+600,"aud":"appstoreconnect-v1"}, secret, algorithm="ES256", headers={"kid":os.environ["APP_STORE_CONNECT_KEY_ID"],"typ":"JWT"})
+          base="https://api.appstoreconnect.apple.com/v1"
+          def read(path, query=None):
+              r=requests.get(base+path,params=query,headers={"Authorization":f"Bearer {authorization()}"},timeout=30,allow_redirects=False)
+              if r.status_code != 200: print(f"Apple GET HTTP {r.status_code}"); return None
+              return r.json()
+          def state(x): return x if isinstance(x,str) and re.fullmatch(r"[A-Z_]{1,60}",x) else "UNKNOWN"
+          for retry in range(10):
+              result=read("/builds",{"filter[app]":APP,"filter[version]":EXPECTED_BUILD,"include":"preReleaseVersion","limit":10})
+              if result is None: raise SystemExit(2)
+              versions={x["id"]:x["attributes"].get("version") for x in result.get("included",[]) if x.get("type")=="preReleaseVersions"}
+              matching=[b for b in result["data"] if b["attributes"].get("version")==EXPECTED_BUILD and
+                        versions.get((b.get("relationships",{}).get("preReleaseVersion",{}).get("data") or {}).get("id"))==EXPECTED_PRE]
+              if matching:
+                  b=matching[0]
+                  bid=b["id"]
+                  if re.fullmatch(r"[a-zA-Z0-9_-]+",bid) is None: raise SystemExit(2)
+                  a=b["attributes"]
+                  print("Build Apple : 3.1.3 (1241)")
+                  p=state(a.get("processingState"))
+                  print("Traitement Apple :", p, flush=True)
+                  if p in {"FAILED","INVALID"} or a.get("expired") is True: raise SystemExit(2)
+                  if p=="VALID":
+                      d=read(f"/builds/{bid}/buildBetaDetail")
+                      beta=state(d["data"]["attributes"].get("internalBuildState")) if d else "UNKNOWN"
+                      print("État TestFlight interne :",beta,flush=True)
+                      ga=read("/betaGroups",{"filter[app]":APP,"fields[betaGroups]":"hasAccessToAllBuilds,isInternalGroup","limit":200})
+                      gb=read(f"/builds/{bid}/betaGroups",{"fields[betaGroups]":"isInternalGroup","limit":200})
+                      all_builds=bool(ga and any(x["attributes"].get("isInternalGroup") is True and x["attributes"].get("hasAccessToAllBuilds") is True for x in ga["data"]))
+                      assigned=bool(gb and any(x["attributes"].get("isInternalGroup") is True for x in gb["data"]))
+                      if beta in {"READY_FOR_BETA_TESTING","IN_BETA_TESTING"} and (all_builds or assigned):
+                          print("Disponibilité TestFlight interne confirmée par Apple.")
+                          break
+              if retry < 9: time.sleep(45)
+          else:
+              print("Envoi terminé, disponibilité interne pas encore confirmée.")
+              raise SystemExit(2)
+          PY
