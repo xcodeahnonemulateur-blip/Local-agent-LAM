@@ -32,6 +32,10 @@ class StudioFileExchange(unittest.TestCase):
         for forbidden in ("WKWebView", "WebView", "URLSession", "loadHTMLString", "Link("):
             self.assertNotIn(forbidden, incoming)
         self.assertIn("Text(verbatim: text)", incoming)
+        self.assertIn("case .html(let text, _, _):", incoming)
+        self.assertNotIn("sourceExcerpt", incoming)
+        self.assertIn("LAMStudioFileRules.excerpt(utf8)", STUDIO)
+        self.assertIn("case .html(_, let excerpt, let isExcerpt):", STUDIO)
         self.assertIn("LAMAppStudioView.isValidImport(project)", STUDIO)
         self.assertIn("try reader.read(upToCount: limit + 1)", STUDIO)
         self.assertIn("func takeChatAttachment()", STUDIO)
@@ -55,6 +59,8 @@ func verify() {
     <svg><script>hidden</script></svg><p>&lt;script&gt;visible&lt;/script&gt;</p>
     </html>
     """#
+    let (source, wasTruncated) = LAMStudioFileRules.excerpt(html)
+    precondition(!wasTruncated && source.contains("<script>alert") && source.contains("<img src=file:"))
     let rendered = LAMStudioFileRules.textFromHTML(html)
     precondition(rendered.contains("# Bonjour & salut") && rendered.contains("écrit et 😀"))
     precondition(rendered.contains("Mon lien") && rendered.contains("<script>visible</script>"))
