@@ -94,7 +94,7 @@ jobs:
               static func prepare() { GoogleOfflineTranslator.shared.prepare(languages: ["he", "fr"]) }
               static func ready() -> Bool { GoogleOfflineTranslator.shared.livePackState(from: "he", to: "fr") == .ready }
               static func translate(_ text: String) async -> String? {
-                  await GoogleOfflineTranslator.shared.translate(text, from: "he", to: "fr", allowModelDownload: false)
+                  await TranslationEngine.shared.translateStudioHebrew(text)?.text
               }
           }
           #endif
