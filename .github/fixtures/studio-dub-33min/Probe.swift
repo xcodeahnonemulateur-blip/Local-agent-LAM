@@ -19,26 +19,27 @@ enum LAMLongDubQA {
             guard let voice = MotionDesignExporter.frenchVoice(voiceID: "") else { throw MotionError.noVoice }
             stats["stage"] = "language_pack"
             report()
-            let translation = TranslationEngine.shared
-            translation.prepareOfflinePacks(for: ["he", "fr"])
-            let witness = "הספר החדש מונח ליד החלון ונקרא בכל יום אחרי ארוחת הצהריים."
-            var ready = false
+            let translation = LAMLongDubGoogleQA.self
+            translation.prepare()
+            var packReady = false
             for _ in 0..<90 {
-                if let result = await translation.translateDetailed(text: witness, sourceLang: "he",
-                    targetLang: .french, quality: .best, allowModelDownload: false),
-                   (result.engine == .googleOffline || result.engine == .onDevice),
-                   !MotionDubAnalysis.hasHebrew(result.text) {
-                    stats["engine"] = result.engine.rawValue
-                    ready = true
-                    break
-                }
+                if translation.ready() { packReady = true; break }
                 try await Task.sleep(nanoseconds: 2_000_000_000)
             }
-            guard ready else {
-                stats["error"] = "Full offline Hebrew–French model was not ready in this simulator."
+            guard packReady else {
+                stats["error"] = "Google Hebrew–French packs did not become ready in 180 seconds."
                 report()
                 return
             }
+            stats["stage"] = "google_witness"
+            report()
+            let witness = "הספר החדש מונח ליד החלון ונקרא בכל יום אחרי ארוחת הצהריים."
+            guard let result = await translation.translate(witness), !MotionDubAnalysis.hasHebrew(result) else {
+                stats["error"] = "The installed Google model did not translate a fresh Hebrew sentence."
+                report()
+                return
+            }
+            stats["engine"] = "Google (hors ligne)"
             stats["stage"] = "recognition"
             report()
             var cues = try await MotionDubAnalysis.read(input, mode: .audio, subtitles: nil)
@@ -51,11 +52,9 @@ enum LAMLongDubQA {
             stats["stage"] = "translation"
             report()
             for index in cues.indices {
-                if let result = await translation.translateDetailed(text: cues[index].hebrew, sourceLang: "he",
-                    targetLang: .french, quality: .best, allowModelDownload: false),
-                   result.engine != .none, !MotionDubAnalysis.hasHebrew(result.text),
-                   result.text != cues[index].hebrew {
-                    cues[index].french = result.text
+                if let result = await translation.translate(cues[index].hebrew),
+                   !MotionDubAnalysis.hasHebrew(result), result != cues[index].hebrew {
+                    cues[index].french = result
                 }
             }
             let missing = cues.filter { $0.french.isEmpty }.count

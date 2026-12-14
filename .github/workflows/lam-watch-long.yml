@@ -86,6 +86,19 @@ jobs:
           source = Path("SarahIA/SarahIA/Views/MotionDesignStudioView.swift")
           fixture = Path(".github/fixtures/studio-dub-33min/Probe.swift")
           with source.open("a") as f: f.write("\n" + fixture.read_text())
+          engine = Path("SarahIA/SarahIA/Services/TranslationEngine.swift")
+          with engine.open("a") as f:
+              f.write("""
+          #if targetEnvironment(simulator)
+          enum LAMLongDubGoogleQA {
+              static func prepare() { GoogleOfflineTranslator.shared.prepare(languages: ["he", "fr"]) }
+              static func ready() -> Bool { GoogleOfflineTranslator.shared.livePackState(from: "he", to: "fr") == .ready }
+              static func translate(_ text: String) async -> String? {
+                  await GoogleOfflineTranslator.shared.translate(text, from: "he", to: "fr", allowModelDownload: false)
+              }
+          }
+          #endif
+          """)
           PY
           (cd SarahIA && pod install --repo-update) 2>&1 | tee "$LAM_SIM_ARTIFACTS/pods.txt"
           xcodebuild -workspace SarahIA/SarahIA.xcworkspace -scheme SarahIA \
@@ -137,6 +150,11 @@ jobs:
               cp "$summary" "$public/"
               status=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("stage"),d.get("passed"),d.get("error",""))' "$summary")
               if [[ "$status" != "$prev" ]]; then echo "$status"; prev="$status"; fi
+              if [[ "$status" == google_witness* ]]; then
+                witness_wait=${witness_wait:-0}
+                witness_wait=$((witness_wait + 1))
+                if (( witness_wait >= 5 )); then echo 'Google witness did not reply within 50 seconds.'; exit 1; fi
+              fi
               if [[ "$status" == export_checked* || "$status" != *'False ' ]]; then
                 python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["passed"]' "$summary"
                 exit 0
