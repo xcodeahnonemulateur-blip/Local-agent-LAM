@@ -589,6 +589,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
     private var captureID: UUID?
     private var lastInputAt: TimeInterval = 0
     private var phoneReceiverReady = false // sendQueue only
+    private var lastLinkNudgeAt: TimeInterval = -.infinity // sendQueue only
     private var outstandingBatch: UUID?     // sendQueue only
     private var outstandingBatchSentAt: TimeInterval = 0 // sendQueue only
     private var lastLevelUpdate = ProcessInfo.processInfo.systemUptime
@@ -847,6 +848,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
             backlog.removeAll()
             outstandingBatch = nil
             phoneReceiverReady = mode != "translate"
+            lastLinkNudgeAt = -.infinity
         }
         attemptPendingStart()
     }
@@ -1138,6 +1140,24 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         backlog.append(CapturedChunk(data: packet, uptime: ProcessInfo.processInfo.systemUptime))
         pruneBacklog()
         flushBacklog()
+        // The microphone can keep delivering callbacks while the watch UI timer
+        // is delayed. Use actual captured buffers to drive a throttled reconnect.
+        nudgePhoneLinkFromCapture()
+    }
+
+    private func nudgePhoneLinkFromCapture() {
+        let session = WCSession.default
+        guard session.activationState == .activated,
+              !phoneReceiverReady || !session.isReachable else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastLinkNudgeAt >= 3 else { return }
+        lastLinkNudgeAt = now
+        let packetSession = packetSessionID
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isRecording, self.mode == "translate",
+                  self.sendQueue.sync(execute: { self.packetSessionID == packetSession }) else { return }
+            self.requestPhoneResumeIfNeeded()
+        }
     }
 
     private func pruneBacklog() {
