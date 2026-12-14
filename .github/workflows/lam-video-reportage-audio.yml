@@ -87,6 +87,7 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Add :CFBundleSupportedPlatforms array' "$out/Info.plist"
           /usr/libexec/PlistBuddy -c 'Add :CFBundleSupportedPlatforms:0 string iPhoneSimulator' "$out/Info.plist"
           command -v ffmpeg >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install ffmpeg
+          command -v espeak-ng >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install espeak-ng
           python3 "$fixture/prepare.py" audio "$out/original.mp4"
           for t in 3 14 26 46 66; do
             echo "Speech cue $t seconds" | tee -a qa-dub-results/input-levels.txt

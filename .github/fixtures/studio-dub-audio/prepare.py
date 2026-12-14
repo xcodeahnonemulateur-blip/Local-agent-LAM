@@ -1,4 +1,4 @@
-"""Generate deterministic synthetic cues; use an actual installed OS voice, never a remote API."""
+"""Generate deterministic synthetic cues; use local system voices plus eSpeak NG for Arabic; never a remote API."""
 from pathlib import Path
 import subprocess
 import sys
@@ -50,7 +50,7 @@ enum SarahEnginePackInstaller { static let speechURL: URL? = nil }
 def audio(output):
     listing = subprocess.check_output(["say", "-v", "?"], text=True)
     voices = {}
-    for locale in ("fr_FR", "he_IL", "ar_SA"):
+    for locale in ("fr_FR", "he_IL"):
         voices[locale] = next((line.split(" " + locale, 1)[0].strip()
                               for line in listing.splitlines() if (" " + locale + " ") in line), "")
     assert all(voices.values()), f"Missing installed fixture voice: {voices}"
@@ -62,8 +62,12 @@ def audio(output):
     with tempfile.TemporaryDirectory() as tmp:
         args = ["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=gray:s=480x270:r=12"]
         for i, (_, locale, sentence) in enumerate(cues):
-            path = str(Path(tmp) / f"voice-{i}.aiff")
-            subprocess.run(["say", "-v", voices[locale], "-r", "140", "-o", path, sentence], check=True)
+            if locale == "ar_SA":
+                path = str(Path(tmp) / f"voice-{i}.wav")
+                subprocess.run(["espeak-ng", "-v", "ar", "-s", "140", "-w", path, sentence], check=True)
+            else:
+                path = str(Path(tmp) / f"voice-{i}.aiff")
+                subprocess.run(["say", "-v", voices[locale], "-r", "140", "-o", path, sentence], check=True)
             args += ["-i", path]
         filters = [f"[{i+1}:a]aformat=channel_layouts=mono,adelay={at*1000}:all=1[a{i}]"
                    for i, (at, _, _) in enumerate(cues)]
