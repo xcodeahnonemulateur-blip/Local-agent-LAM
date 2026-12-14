@@ -16,7 +16,7 @@ concurrency:
 jobs:
   audit:
     runs-on: macos-26
-    timeout-minutes: 75
+    timeout-minutes: 100
     env:
       LAM_SIM_ARTIFACTS: ui-audit-artifacts
     steps:
@@ -141,6 +141,33 @@ jobs:
           export MAESTRO_DRIVER_STARTUP_TIMEOUT=240000
           maestro --version
           python3 .github/scripts/lam_qa_1236_devices.py test
+
+      - name: Vérifier Piano Live sur les mêmes bibliothèques Xcode
+        if: ${{ !cancelled() && env.WHISPER_ROOT != '' && env.LLAMA_ROOT != '' }}
+        run: |
+          set -euo pipefail
+          P="$RUNNER_TEMP/lam-piano-worktree"
+          PIANO=3effebfcb173b9810339844e379ae710ed76c993
+          git fetch --depth 1 origin "$PIANO"
+          git worktree add --detach "$P" FETCH_HEAD
+          test "$(git -C "$P" rev-parse HEAD)" = "$PIANO"
+          export RESULTS="$GITHUB_WORKSPACE/$LAM_SIM_ARTIFACTS"
+          cd "$P"
+          python3 .github/scripts/test_lam_watch_piano_midi.py -v 2>&1 | tee "$RESULTS/piano-fixtures.txt"
+          xcodebuild -project SarahIA/SarahIA.xcodeproj -scheme SarahIA \
+            -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/lam-piano-ios" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO \
+            FRAMEWORK_SEARCH_PATHS="\$(inherited) $LLAMA_ROOT/build-ios-sim/framework $WHISPER_ROOT/build-ios-sim/framework" \
+            LD_RUNPATH_SEARCH_PATHS='$(inherited) @executable_path/Frameworks' \
+            build 2>&1 | tee "$RESULTS/piano-ios.txt"
+          test -d "$RUNNER_TEMP/lam-piano-ios/Build/Products/Debug-iphonesimulator/SarahIA.app"
+          xcodebuild -project SarahIA/SarahIA.xcodeproj -target SarahiaWatch -sdk watchsimulator \
+            -configuration Debug CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/lam-piano-watch" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO \
+            build 2>&1 | tee "$RESULTS/piano-watch.txt"
+          test -d "$RUNNER_TEMP/lam-piano-watch/SarahiaWatch.app"
+          echo "Piano Live: tests Swift et compilations iPhone/Watch terminés."
 
       - name: Préparer une archive des diagnostics synthétiques
         if: always()
