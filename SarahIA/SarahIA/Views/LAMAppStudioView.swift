@@ -53,6 +53,10 @@ private struct StudioLayer: Codable, Identifiable, Equatable, Sendable {
     var ink = "#ffffff"
     var font = 22.0
     var to = ""
+    var action: SystemAction?
+    enum SystemAction: String, Codable, Hashable, Sendable {
+        case demoCall
+    }
     var imageJPEG: Data?
 
     init(kind: Kind) {
@@ -88,6 +92,7 @@ private enum StudioAgentEdits {
         var s: Int?
         var i: Int?
         var dest: Int?
+        var action: String?
         var text: String?
         var kind: StudioLayer.Kind?
         var x, y, w, h, font: Double?
@@ -202,7 +207,7 @@ private enum StudioAgentEdits {
                     layer = board.elements[k]
                     if let kind = e.kind {
                         layer.kind = kind
-                        if kind != .button { layer.to = "" }
+                        if kind != .button { layer.to = ""; layer.action = nil }
                         if kind != .rect { layer.imageJPEG = nil }
                     }
                 }
@@ -226,6 +231,14 @@ private enum StudioAgentEdits {
                         layer.to = project.screens[target].id
                     }
                 }
+                if let action = e.action {
+                    guard layer.kind == .button else { throw Invalid.target }
+                    switch action {
+                    case "demoCall": layer.action = .demoCall; layer.to = ""
+                    case "none": layer.action = nil
+                    default: throw Invalid.target
+                    }
+                } else if e.dest != nil { layer.action = nil }
                 if isNew { board.elements.append(layer) }
                 else { board.elements[k] = layer }
             default: throw Invalid.response
@@ -467,7 +480,7 @@ private final class StudioWorkspace: ObservableObject {
         let current = original.screens.firstIndex { $0.id == screenID } ?? 0
         let board = original.screens[current]
         let system = """
-        Tu es Raphaël. Modifie la maquette. Réponds uniquement par un tableau JSON.         op: project,screen+,screen,screen-,layer+,layer,layer-.         s=écran (défaut actif), i=calque; indices dès 1.         Champs text,kind(text/button/rect/circle),x,y,w,h,color(#RRGGBB),ink,font,dest(écran,0=aucun).         Ex: [{"op":"layer+","kind":"button","text":"Continuer"}]
+        Tu es Raphaël. Modifie la maquette. Réponds uniquement par un tableau JSON.         op: project,screen+,screen,screen-,layer+,layer,layer-.         s=écran (défaut actif), i=calque; indices dès 1.         Champs text,kind(text/button/rect/circle),x,y,w,h,color(#RRGGBB),ink,font,dest(écran,0=aucun). Pour un bouton qui lance un appel simulé, ajoute "action":"demoCall" sans dest ; le téléphone gère la Dynamic Island. Place texte et éléments uniquement dans l’écran de la maquette.         Ex: [{"op":"layer+","kind":"button","text":"Continuer"}]
         """
         let prompt = StudioAgentContext.prompt(project: original, active: current, instruction: instruction,
                                               recent: history.map { ($0.fromUser ? "Toi: " : "Agent: ") + $0.text },
@@ -667,6 +680,7 @@ private enum StudioProjectCode {
                       (0...max(0, screen.w - layer.w)).contains(layer.x),
                       (0...max(0, screen.h - layer.h)).contains(layer.y), (8...100).contains(layer.font),
                       layer.imageJPEG == nil else { throw Invalid.layer }
+                guard layer.action == nil || (layer.kind == .button && layer.to.isEmpty) else { throw Invalid.link }
                 guard layer.to.isEmpty || (layer.kind == .button && layer.to != screen.id && ids.contains(layer.to))
                 else { throw Invalid.link }
                 if layer.kind == .rect { decoded.screens[i].elements[j].imageJPEG = old[layer.id]?.imageJPEG }
@@ -808,7 +822,8 @@ struct LAMAppStudioView: View {
     private nonisolated static func isValidImportedLayer(_ layer: StudioLayer) -> Bool {
         let geometry: [Double] = [layer.x, layer.y, layer.w, layer.h, layer.font]
         guard geometry.allSatisfy({ $0.isFinite && (0.0...2400.0).contains($0) }),
-              layer.w >= 8, layer.h >= 8, layer.font >= 8 else { return false }
+              layer.w >= 8, layer.h >= 8, layer.font >= 8,
+              layer.action == nil || (layer.kind == .button && layer.to.isEmpty) else { return false }
         guard let jpeg = layer.imageJPEG else { return true }
         return StudioImage.validJPEG(jpeg)
     }
@@ -1196,18 +1211,10 @@ private struct StudioNativeEditor: View {
                         .font(.caption.bold())
                 }.buttonStyle(.bordered).tint(StudioTheme.rose)
                  .accessibilityIdentifier("lam.app-studio.inline-mode")
-                Menu {
-                    Button { showInlinePrototype(testing: true) } label: {
-                        Label("Tester la maquette", systemImage: "play.fill")
-                    }
-                    .accessibilityIdentifier("lam.app-studio.preview")
-                    Button { onSimulator(phoneScreen.id) } label: {
-                        Label("Simulateur iPhone", systemImage: "iphone")
-                    }
-                    .accessibilityIdentifier("lam.app-studio.project-simulator")
-                } label: {
+                Button { onSimulator(phoneScreen.id) } label: {
                     Label("Aperçu", systemImage: "play.fill").font(.caption.bold())
                 }.buttonStyle(.bordered).tint(StudioTheme.rose)
+                 .accessibilityIdentifier("lam.app-studio.preview")
             }.padding(.horizontal, 12).padding(.vertical, 6)
              .background(StudioTheme.paper)
             phoneWorkspace
@@ -1395,9 +1402,21 @@ private struct StudioNativeEditor: View {
                     }
                     if current.kind == .button {
                         ColorPicker("Couleur du texte", selection: StudioTheme.color(binding(current, \.ink)), supportsOpacity: false)
-                        Picker("Ouvrir", selection: binding(current, \.to)) {
-                            Text("Aucun écran").tag("")
-                            ForEach(project.screens.filter { $0.id != screen.id }) { Text($0.name).tag($0.id) }
+                        Picker("Action du bouton", selection: Binding(
+                            get: { current.action == .demoCall ? "demoCall" : "page" },
+                            set: { value in
+                                binding(current, \.action).wrappedValue = value == "demoCall" ? .demoCall : nil
+                                if value == "demoCall" { binding(current, \.to).wrappedValue = "" }
+                            }
+                        )) {
+                            Text("Navigation").tag("page")
+                            Text("Appel simulé").tag("demoCall")
+                        }
+                        if current.action == nil {
+                            Picker("Ouvrir", selection: binding(current, \.to)) {
+                                Text("Aucun écran").tag("")
+                                ForEach(project.screens.filter { $0.id != screen.id }) { Text($0.name).tag($0.id) }
+                            }
                         }
                     }
                     Stepper("X : \(Int(current.x))", value: binding(current, \.x), in: 0...max(0, screen.w - current.w), step: 4)
@@ -1643,7 +1662,7 @@ private struct StudioHTMLSimulatorCover: View {
             HStack {
                 Button { dismiss() } label: { Label("Studio", systemImage: "chevron.left") }
                 Spacer()
-                Text("Simulateur iPhone").fontWeight(.semibold)
+                Text(project == nil ? "Simulateur iPhone" : "Aperçu").fontWeight(.semibold)
                 Spacer()
                 Text("Démo").font(.caption).foregroundStyle(.secondary)
             }

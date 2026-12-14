@@ -17,15 +17,17 @@
         surface.setAttribute('role', 'group');
         surface.setAttribute('aria-label', page.name || 'Maquette');
         const scale = Math.min(target.clientWidth / w, target.clientHeight / h);
-        const visualScale = target.getBoundingClientRect().width / Math.max(1, target.clientWidth) || 1;
-        surface.style.width = w * scale + 'px';
-        surface.style.height = h * scale + 'px';
+        const viewport = target.getBoundingClientRect();
+        surface.style.width = '100%';
+        surface.style.height = '100%';
         surface.style.backgroundColor = color(page.bg, '#f5effa');
         for (const layer of page.elements || []) {
+            const call = !editing && layer.kind === 'button' && layer.action === 'demoCall'
+                && !layer.to && typeof window.startCall === 'function';
             const linked = !editing && layer.kind === 'button' && !!findPage(layer.to);
-            const el = document.createElement(linked ? 'button' : 'div');
+            const el = document.createElement(linked || call ? 'button' : 'div');
             el.className = 'lam-project-layer';
-            if (linked) el.type = 'button';
+            if (linked || call) el.type = 'button';
             const style = el.style;
             style.left = n(layer.x) / w * 100 + '%';
             style.top = n(layer.y) / h * 100 + '%';
@@ -50,6 +52,7 @@
                 picture.src = 'data:image/jpeg;base64,' + layer.imageJPEG;
                 el.prepend(picture);
             }
+            if (call) el.addEventListener('click', () => window.startCall('Contact'));
             if (linked) el.addEventListener('click', () => {
                 pageID = layer.to;
                 render(target);
@@ -66,16 +69,20 @@
                 });
                 el.addEventListener('pointermove', e => {
                     if (!point) return;
-                    el.style.transform = 'translate(' + (e.clientX - point[0]) / visualScale + 'px,' + (e.clientY - point[1]) / visualScale + 'px)';
+                    const visualX = viewport.width / Math.max(1, target.clientWidth) || 1;
+                    const visualY = viewport.height / Math.max(1, target.clientHeight) || 1;
+                    el.style.transform = 'translate(' + (e.clientX - point[0]) / visualX + 'px,' + (e.clientY - point[1]) / visualY + 'px)';
                 });
                 el.addEventListener('pointercancel', () => { el.style.transform = ''; point = undefined; });
                 el.addEventListener('pointerup', e => {
                     if (!point) return;
-                    const dx = (e.clientX - point[0]) / (scale * visualScale);
-                    const dy = (e.clientY - point[1]) / (scale * visualScale);
+                    const dx = (e.clientX - point[0]) * w / Math.max(1, viewport.width);
+                    const dy = (e.clientY - point[1]) * h / Math.max(1, viewport.height);
                     point = undefined;
                     el.style.transform = '';
-                    if (Math.hypot(dx, dy) < 5) { emit({ type: 'select', id: layer.id }); return; }
+                    if (Math.hypot(dx * Math.max(1, viewport.width) / w, dy * Math.max(1, viewport.height) / h) < 5) {
+                        emit({ type: 'select', id: layer.id }); return;
+                    }
                     emit({ type: 'move', id: layer.id,
                            x: Math.max(0, Math.min(w - layer.w, layer.x + dx)),
                            y: Math.max(0, Math.min(h - layer.h, layer.y + dy)) });
