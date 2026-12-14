@@ -74,9 +74,9 @@ jobs:
             "$RUNNER_TEMP/StudioProbe.swift" "$app/Services/TranslationEngine.swift" \
             "$app/Services/OfflineTranslationAssetLoader.swift" -o "$out/DubProbe" 2>&1 | tee qa-dub-results/compile.log
           cp -R "$WHISPER_SIM/whisper.framework" "$out/Frameworks/"
-          model="$out/WhisperModels/ggml-base.bin"
-          curl -fL --retry 2 --max-time 180 'https://huggingface.co/ggerganov/whisper.cpp/resolve/fb5ed9369c26eaf08392504d8446da431e0fffb9/ggml-base.bin' -o "$model"
-          echo "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe  $model" | shasum -c -a 256
+          model="$out/WhisperModels/ggml-large-v3-turbo-q5_0.bin"
+          curl -fL --retry 2 --max-time 180 'https://huggingface.co/ggerganov/whisper.cpp/resolve/fb5ed9369c26eaf08392504d8446da431e0fffb9/ggml-large-v3-turbo-q5_0.bin' -o "$model"
+          echo "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2  $model" | shasum -c -a 256
           plutil -create xml1 "$out/Info.plist"
           /usr/libexec/PlistBuddy -c 'Add :CFBundleIdentifier string com.localagentllm.qa.dubprobe' "$out/Info.plist"
           /usr/libexec/PlistBuddy -c 'Add :CFBundleName string DubProbe' "$out/Info.plist"
@@ -88,7 +88,7 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Add :CFBundleSupportedPlatforms:0 string iPhoneSimulator' "$out/Info.plist"
           command -v ffmpeg >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install ffmpeg
           python3 "$fixture/prepare.py" audio "$out/original.mp4"
-          for t in 3 26 46 66; do
+          for t in 3 14 26 46 66; do
             echo "Speech cue $t seconds" | tee -a qa-dub-results/input-levels.txt
             ffmpeg -hide_banner -ss "$t" -t 3 -i "$out/original.mp4" -vn -af volumedetect -f null - 2>&1 | grep -E 'max_volume|mean_volume' | tee -a qa-dub-results/input-levels.txt
           done
@@ -117,6 +117,7 @@ jobs:
           cat qa-dub-results/result.json
           python3 -c 'import json; d=json.load(open("qa-dub-results/result.json")); assert d["passed"], d'
           cp "$root/Documents/verified-dub.mp4" qa-dub-results/
+          python3 .github/fixtures/studio-dub-audio/verify_mix.py qa-dub-results | tee qa-dub-results/mix.txt
 
       - name: Preserve the proof and compilation log
         if: always()

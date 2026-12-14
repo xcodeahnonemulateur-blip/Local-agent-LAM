@@ -19,6 +19,9 @@ import whisper
 enum SarahEnginePackInstaller { static let speechURL: URL? = nil }
 """
     engine = pipeline[pipeline.index("final class LiveWhisperTranscriber {"):]
+    anchor = "        let bundled = WeightTier.base.bundledURL"
+    assert engine.count(anchor) == 1
+    engine = engine.replace(anchor, "        let bundled = WeightTier.turbo.bundledURL // QA only; unmodified app retains device gating")
     anchor = "        return Self.isHallucination(text) ? nil : text"
     assert engine.count(anchor) == 1
     engine = engine.replace(anchor, r"""
@@ -36,13 +39,6 @@ enum SarahEnginePackInstaller { static let speechURL: URL? = nil }
                 let start = offset + Double(first) / Double(pcmRate)
                 AudioProbeTrace.record("window start=\(start) seconds=\(Double(samples.count) / Double(pcmRate)) power=\(energy(pcm, from: first, to: last))")
                 let original = await LiveWhisperTranscriber.shared.transcribe(samples, language: nil)
-                if original.map(isPredominantlyHebrew) != true {
-                    let padding = [Float](repeating: 0, count: pcmRate / 4)
-                    let padded = padding + samples + padding
-                    AudioProbeTrace.record("diagnostic only: short silence + auto, then forced Hebrew (not used)")
-                    _ = await LiveWhisperTranscriber.shared.transcribe(padded, language: nil)
-                    _ = await LiveWhisperTranscriber.shared.transcribe(padded, language: "he")
-                }
                 guard let text = original, isPredominantlyHebrew(text), text.count <= 350 else { continue }
 """)
     output.write_text(headers + "\n" + studio + "\n" + engine +
@@ -54,11 +50,12 @@ enum SarahEnginePackInstaller { static let speechURL: URL? = nil }
 def audio(output):
     listing = subprocess.check_output(["say", "-v", "?"], text=True)
     voices = {}
-    for locale in ("fr_FR", "he_IL"):
+    for locale in ("fr_FR", "he_IL", "ar_SA"):
         voices[locale] = next((line.split(" " + locale, 1)[0].strip()
                               for line in listing.splitlines() if (" " + locale + " ") in line), "")
     assert all(voices.values()), f"Missing installed fixture voice: {voices}"
     cues = [(3, "fr_FR", "Bonjour à toutes et à tous. Voici notre reportage."),
+            (14, "ar_SA", "مرحبا، هذا تقرير باللغة العربية."),
             (26, "he_IL", "אני הולכת ברגל"),
             (46, "he_IL", "תודה רבה"),
             (66, "he_IL", "לילה טוב")]

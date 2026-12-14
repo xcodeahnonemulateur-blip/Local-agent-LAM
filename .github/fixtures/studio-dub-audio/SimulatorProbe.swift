@@ -83,7 +83,7 @@ private enum Probe {
             else { throw Failure(detail: "Unexpected length or missing output track") }
             let target = folder.appendingPathComponent("verified-dub.mp4")
             try FileManager.default.copyItem(at: output, to: target)
-            outcome = Result(passed: true, stage: stage, detail: "74s MP4; three Whisper cues, no dubbing of French intro; " + recognition + "; French voice " + voice.name)
+            outcome = Result(passed: true, stage: stage, detail: "74s MP4; three Whisper cues, no dubbing of French or Arabic controls; " + recognition + "; French voice " + voice.name)
         } catch {
             outcome = Result(passed: false, stage: stage, detail: error.localizedDescription)
         }
