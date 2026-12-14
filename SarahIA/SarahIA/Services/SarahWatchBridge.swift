@@ -14,7 +14,13 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
     @Published private(set) var isWatchInstalled = false
     @Published private(set) var isWatchReachable = false
 
-    private let pianoInput = SarahPianoMIDIInput()
+    @Published var presentsPianoSetup = false
+    @Published private(set) var pianoSourceCount = 0
+    private var pendingPianoSetup: (id: UUID, requestedAt: TimeInterval)?
+    private var lastPresentedPianoAt: TimeInterval = 0
+    private lazy var pianoInput = SarahPianoMIDIInput { [weak self] count in
+        self?.pianoSourceCount = count
+    }
     private var launchNoticeSessionAt: TimeInterval?
     private var noticeInFlightForSessionAt: TimeInterval?
     private var failedNoticeSessionAt: TimeInterval?
@@ -45,6 +51,7 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
 
     @objc private func phoneDidBecomeActive(_ notification: Notification) {
         resumePendingNotification()
+        presentPendingPianoSetup()
     }
 
     private func updateStatus(_ session: WCSession) {
@@ -165,7 +172,15 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
             DispatchQueue.main.async {
                 guard let tokenText = message["pianoID"] as? String,
                       let token = UUID(uuidString: tokenText) else { replyHandler(["accepted": false]); return }
-                replyHandler(self.pianoInput.start(token, session: session))
+                let reply = self.pianoInput.start(token, session: session)
+                if reply["accepted"] as? Bool == true,
+                   let requestedAt = message["openPianoAt"] as? Double,
+                   self.isFreshRequest(requestedAt), requestedAt > self.lastPresentedPianoAt,
+                   requestedAt >= (self.pendingPianoSetup?.requestedAt ?? 0) {
+                    self.pendingPianoSetup = (token, requestedAt)
+                    self.presentPendingPianoSetup()
+                }
+                replyHandler(reply)
             }
             return
         }
@@ -194,7 +209,19 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
 
     private func handlePianoStop(_ message: [String: Any]) {
         guard let value = message["pianoID"] as? String, let token = UUID(uuidString: value) else { return }
-        DispatchQueue.main.async { self.pianoInput.stop(token: token) }
+        DispatchQueue.main.async {
+            if self.pendingPianoSetup?.id == token { self.pendingPianoSetup = nil }
+            self.pianoInput.stop(token: token)
+        }
+    }
+
+    func presentPendingPianoSetup() {
+        guard UIApplication.shared.applicationState == .active,
+              let pending = pendingPianoSetup else { return }
+        pendingPianoSetup = nil
+        guard isFreshRequest(pending.requestedAt), pending.requestedAt > lastPresentedPianoAt else { return }
+        lastPresentedPianoAt = pending.requestedAt
+        presentsPianoSetup = true
     }
 
     private func handleStop(_ message: [String: Any]) {
@@ -432,6 +459,11 @@ private final class SarahPianoMIDIInput {
     private var idleLease: DispatchWorkItem?
     private var packet = 0
     private var score: LAMPianoScore.Selection?
+    private let onSourcesChanged: (Int) -> Void
+
+    init(onSourcesChanged: @escaping (Int) -> Void) {
+        self.onSourcesChanged = onSourcesChanged
+    }
 
     // All session state is confined to the main queue. A per-start token rejects old MIDI callbacks.
     func start(_ request: UUID, session: WCSession) -> [String: Any] {
@@ -496,6 +528,7 @@ private final class SarahPianoMIDIInput {
         port = 0
         client = 0
         sources.removeAll()
+        onSourcesChanged(0)
     }
 
     private func renewLease(_ request: UUID, session: WCSession) {
@@ -525,6 +558,7 @@ private final class SarahPianoMIDIInput {
         for source in existing.subtracting(sources) {
             if MIDIPortConnectSource(port, source, nil) == noErr { sources.insert(source) }
         }
+        if before != sources { onSourcesChanged(sources.count) }
         if report, before != sources, session.isReachable {
             session.sendMessage(["type": "piano.status", "pianoID": token.uuidString,
                                  "sources": sources.count], replyHandler: nil, errorHandler: nil)

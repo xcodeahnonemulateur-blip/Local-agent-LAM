@@ -532,6 +532,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
     @Published private(set) var pianoRunning = false
     @Published private(set) var pianoStatus = "Clavier MIDI sur l’iPhone"
     private var pianoID: UUID?
+    private var pianoOpenedAt: TimeInterval = 0
     private var pianoRequest: UUID?
     private var pianoPacket = 0
 
@@ -625,6 +626,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         pianoPacket = 0
         pianoExercise = .sample
         pianoID = UUID()
+        pianoOpenedAt = Date().timeIntervalSince1970
         connectPiano()
     }
 
@@ -639,7 +641,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         pianoStatus = "Connexion à l’iPhone…"
         let request = UUID()
         pianoRequest = request
-        session.sendMessage(["type": "piano.start", "pianoID": id.uuidString], replyHandler: { [weak self] reply in
+        session.sendMessage(["type": "piano.start", "pianoID": id.uuidString, "openPianoAt": pianoOpenedAt], replyHandler: { [weak self] reply in
             DispatchQueue.main.async {
                 guard let self, self.pianoID == id, self.pianoRequest == request else { return }
                 self.pianoRequest = nil
@@ -685,7 +687,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
 
     private func showPianoSourceStatus(_ count: Int) {
         pianoReady = count > 0
-        pianoStatus = pianoReady ? "Joue la note sur ton clavier" : "Sur l’iPhone : Connexions → Clavier MIDI"
+        pianoStatus = pianoReady ? "Joue la note sur ton clavier" : "Sur l’iPhone : Connecter mon piano"
     }
 
     private func receivePiano(_ message: [String: Any]) {

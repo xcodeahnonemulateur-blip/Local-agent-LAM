@@ -2640,7 +2640,8 @@ struct LAMLanguageSettingsView: View {
     }
 }
 
-private struct PianoBluetoothPicker: View {
+struct PianoBluetoothPicker: View {
+    @ObservedObject private var watch = SarahWatchBridge.shared
     @State private var showsBluetooth = false
     @State private var importing = false
     @State private var preview: LAMPianoScore.Selection?
@@ -2650,8 +2651,13 @@ private struct PianoBluetoothPicker: View {
     var body: some View {
         List {
             Section("Piano Live") {
-                Button("Choisir un clavier Bluetooth MIDI") { showsBluetooth = true }
-                Text("Allume le mode Bluetooth MIDI de ton clavier, connecte-le ici, puis ouvre Piano Live sur ta montre.")
+                Button(watch.pianoSourceCount > 0 ? "Gérer les claviers MIDI" : "Connecter mon piano") { showsBluetooth = true }
+                    .accessibilityIdentifier("lam.piano.connect")
+                if watch.pianoSourceCount > 0 {
+                    Label("Clavier MIDI détecté", systemImage: "checkmark.circle.fill")
+                }
+                Text(watch.pianoSourceCount > 0 ? "Tu peux jouer les notes affichées sur ta montre." :
+                     "Allume le Bluetooth MIDI de ton clavier, puis sélectionne-le ici.")
                     .foregroundStyle(.secondary)
                 Text("Les notes restent sur tes appareils. Le microphone ne s’active pas.")
                     .foregroundStyle(.secondary)
@@ -2738,3 +2744,24 @@ private struct PianoSystemBluetoothController: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: CABTMIDICentralViewController, context: Context) {}
 }
 
+
+
+struct LAMPianoWatchPresentation: ViewModifier {
+    @ObservedObject private var watch = SarahWatchBridge.shared
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: $watch.presentsPianoSetup) {
+            NavigationView {
+                PianoBluetoothPicker()
+                    .navigationTitle("Piano Live")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Terminé") { watch.presentsPianoSetup = false }
+                        }
+                    }
+            }
+            .navigationViewStyle(.stack)
+        }
+    }
+}

@@ -209,9 +209,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let window = UIWindow(windowScene: windowScene)
         let hostingController: UIViewController
         if #available(iOS 16.2, *) {
-            hostingController = UIHostingController(rootView: LAMAppLanguageRoot(LAMStudioIncomingHost(content: ContentView())))
+            hostingController = UIHostingController(rootView: LAMAppLanguageRoot(LAMStudioIncomingHost(content: ContentView())).modifier(LAMPianoWatchPresentation()))
         } else {
-            hostingController = UIHostingController(rootView: LAMAppLanguageRoot(LAMStudioIncomingHost(content: LAMLegacyHomeView())))
+            hostingController = UIHostingController(rootView: LAMAppLanguageRoot(LAMStudioIncomingHost(content: LAMLegacyHomeView())).modifier(LAMPianoWatchPresentation()))
         }
         hostingController.view.backgroundColor = .black
 
