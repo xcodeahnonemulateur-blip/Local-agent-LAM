@@ -17,14 +17,14 @@ jobs:
     outputs:
       build_id: ${{ steps.start.outputs.build_id }}
     steps:
-      - name: Vérifier que la build précédente 1237 est terminée
+      - name: Vérifier que la tentative précédente 1238 est terminée
         env:
           CM_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           test -n "$CM_TOKEN"
-          URL="https://api.codemagic.io/builds/6b1eff368258d4dd8f4c8cc8"
+          URL="https://api.codemagic.io/builds/6b1fef70500f1777f7ff12c4"
           f="$(mktemp)"
           trap 'rm -f "$f"' EXIT
           for _ in $(seq 1 36); do
@@ -33,13 +33,13 @@ jobs:
               STATUS=$(jq -r '.build.status // .data.status // .status // "unknown"' "$f")
               case "$STATUS" in
                 finished|success|succeeded|failed|canceled|cancelled|aborted|timed_out|timeout|skipped)
-                  echo "Build précédente 1237 terminée : $STATUS."
+                  echo "Tentative précédente 1238 terminée : $STATUS."
                   exit 0 ;;
               esac
             fi
             sleep 10
           done
-          echo "::error::Fin de la 1237 non confirmée. Aucune autre compilation lancée."
+          echo "::error::Fin de la tentative précédente non confirmée. Aucune autre compilation lancée."
           exit 1
       - name: Vérifier en lecture seule que la build 1238 ne figure pas chez Apple
         env:
