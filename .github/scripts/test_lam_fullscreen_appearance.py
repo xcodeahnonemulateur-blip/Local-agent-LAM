@@ -24,7 +24,7 @@ class FullScreenAppearance(unittest.TestCase):
             "root": ("isPresented: $isShowingSettings", "isPresented: $showEngineInstaller"),
             "drawer": ("item: $catalog",), "legacy": ("item: $presentedSheet",),
             "studio": ("item: $inspector", "item: $simulatorLaunch"),
-            "settings": ("isPresented: $showsAccessibleAssistance", "isPresented: $showsVideoSaver",
+            "settings": ("isPresented: $showsAccessibleAssistance",
                          "isPresented: $showsMotionDesign", "isPresented: $showInstaller"),
         }.items():
             for route in routes:

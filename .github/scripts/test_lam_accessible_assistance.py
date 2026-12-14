@@ -25,7 +25,7 @@ class AssistedActionSourceContract(unittest.TestCase):
             self.assertIn(key, editor)
         self.assertNotIn("requestAccess(for: .contacts)", editor)
         model = (APP / "ViewModels/ChatViewModel.swift").read_text()
-        stop = model.split("func stopAssistance()", 1)[1].split("static func videoLinkForReview", 1)[0]
+        stop = model.split("func stopAssistance()", 1)[1].split("static func isMotionDesignRequest", 1)[0]
         for key in ("pendingAssistanceID = nil", "assistanceRequest = nil", "stopVoiceConversation()", "cancelCurrentGeneration()"):
             self.assertIn(key, stop)
         self.assertIn('accessibilityIdentifier("sarah.voice.stopEverything")',
@@ -34,7 +34,7 @@ class AssistedActionSourceContract(unittest.TestCase):
     def test_alarm_and_photo_permission_keys(self):
         manifest = plistlib.loads((APP / "Info.plist").read_bytes())
         self.assertIn("NSAlarmKitUsageDescription", manifest)
-        self.assertIn("NSPhotoLibraryAddUsageDescription", manifest)
+        self.assertIn("NSPhotoLibraryUsageDescription", manifest)
         self.assertIn("/* AssistedActionsView.swift in Sources */,",
                       (ROOT / "SarahIA.xcodeproj/project.pbxproj").read_text())
 

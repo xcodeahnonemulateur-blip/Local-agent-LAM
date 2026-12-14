@@ -312,11 +312,6 @@ public final class ChatViewModel: ObservableObject {
     private var didRequestVoiceStart = false
     @Published public var isShowingVAICodingStudio: Bool = false
     @Published var isShowingMotionDesign = false
-    struct VideoLinkDraft: Identifiable {
-        let id = UUID()
-        let link: String
-    }
-    @Published var videoLinkDraft: VideoLinkDraft?
     struct AssistanceRequest: Identifiable {
         let id = UUID()
         let kind: AssistedActionKind
@@ -1220,25 +1215,6 @@ public final class ChatViewModel: ObservableObject {
         cancelCurrentGeneration()
     }
 
-    static func videoLinkForReview(_ text: String) -> String? {
-        guard text.utf8.count <= 4096,
-              let scheme = text.range(of: "https://", options: [.caseInsensitive]) else { return nil }
-        let prefix = LiveTranslationCommand.normalize(String(text[..<scheme.lowerBound]))
-        let requested = ["telecharge", "telecharge cette video", "enregistre cette video",
-                         "sauvegarde cette video", "enregistre dans photos"]
-        guard prefix.isEmpty || requested.contains(prefix) else { return nil }
-        let link = String(text[scheme.lowerBound...])
-        guard !link.contains(where: { $0.isWhitespace || $0.isNewline }),
-              let source = URLComponents(string: link), source.scheme?.lowercased() == "https",
-              source.user == nil, source.password == nil, source.port == nil,
-              let host = source.host?.lowercased(), !host.isEmpty else { return nil }
-        if !prefix.isEmpty { return link }
-        let platforms = ["instagram.com", "youtube.com", "youtu.be", "facebook.com", "fb.watch"]
-        let post = platforms.contains { host == $0 || host.hasSuffix("." + $0) }
-        let media = ["mp4", "mov", "m4v"].contains((source.path as NSString).pathExtension.lowercased())
-        return post || media ? link : nil
-    }
-
     static func isMotionDesignRequest(_ text: String) -> Bool {
         var phrase = LiveTranslationCommand.normalize(text)
         for name in ["dis moi sarah ", "dis a raphael ", "sarah ", "raphael "] where phrase.hasPrefix(name) {
@@ -1356,13 +1332,6 @@ public final class ChatViewModel: ObservableObject {
         let text = (explicitText ?? inputText).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         if sendCodingHandoffIfActive(text) { return }
-        if !isSpokenInput, #available(iOS 16.0, *), let link = Self.videoLinkForReview(text) {
-            inputText = ""
-            // A private/signed-link query stays in this temporary review, not chat history or the model.
-            videoLinkDraft = VideoLinkDraft(link: link)
-            return
-        }
-
         if let action = Self.assistedAction(text) {
             inputText = ""
             let shouldDismissVoice = isShowingVoiceOrbModal

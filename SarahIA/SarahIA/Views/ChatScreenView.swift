@@ -267,9 +267,6 @@ public struct ChatScreenView: View {
             AssistedActionsView(initialAction: request.kind, initialAlarmDate: request.date, initialText: request.text,
                                 onEmergencyStop: { viewModel.stopAssistance() })
         }
-        .sheet(item: $viewModel.videoLinkDraft) { draft in
-            if #available(iOS 16.0, *) { VideoLinkSaverView(initialLink: draft.link) }
-        }
         .sheet(isPresented: $viewModel.isShowingMotionDesign) {
             if #available(iOS 16.0, *) { MotionDesignStudioView() }
         }

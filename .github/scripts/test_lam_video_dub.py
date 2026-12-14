@@ -23,9 +23,15 @@ class VideoDubTests(unittest.TestCase):
 
     def test_transcription_and_translation_do_not_download(self):
         analysis = STUDIO.split("private func analyzeDub", 1)[1].split("private func exportDub", 1)[0]
-        self.assertIn('sourceLang: "he", targetLang: .french', analysis)
-        self.assertIn("allowModelDownload: false", analysis)
-        self.assertIn("result.engine != .none", analysis)
+        self.assertIn("Self.translateStudioLine(witness)", analysis)
+        self.assertIn("Self.translateStudioLine(cue.hebrew)", analysis)
+        self.assertIn("TranslationEngine.shared.translateStudioHebrew(text)", analysis)
+        engine = (APP / "Services/TranslationEngine.swift").read_text()
+        studio_engine = engine.split("func translateStudioHebrew", 1)[1].split("static let offlinePairFinished", 1)[0]
+        self.assertIn('from: "he", to: "fr", allowModelDownload: false', studio_engine)
+        self.assertIn('translateOnDevice(clean, from: "he", to: "fr")', studio_engine)
+        self.assertNotIn("prepareOfflinePacks", studio_engine)
+        self.assertNotIn("engine: .none", studio_engine)
         self.assertIn("!MotionDubAnalysis.hasHebrew(result.text)", analysis)
         self.assertNotIn("prepareOfflinePacks", analysis)
         for marker in ('supportedRecognitionLanguages()', 'language: nil', 'isPredominantlyHebrew(text)', 'private static let pcmRate = 16_000',
