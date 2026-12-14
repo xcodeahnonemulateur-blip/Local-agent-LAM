@@ -1,0 +1,47 @@
+appId: com.localagentllm.apple
+name: "Ouvrir un HTML sans scripts puis passer la main"
+---
+- launchApp:
+    clearState: true
+    permissions:
+      all: deny
+    arguments:
+      lamQACompact: "true"
+      AppleLanguages: "(fr)"
+- runFlow:
+    when:
+      visible:
+        id: lam.engine.installer
+    commands:
+      - tapOn: "^Fermer$"
+- extendedWaitUntil:
+    visible:
+      id: legacy.menu.button
+    timeout: 35000
+- openLink: "localagentllm://qa-studio-document"
+- extendedWaitUntil:
+    visible:
+      id: lam.studio.incoming.preview
+    timeout: 10000
+- tapOn:
+    id: lam.studio.incoming.preview
+- assertVisible:
+    id: lam.studio.incoming.safe-html
+- assertVisible: ".*Vrai aperçu de test.*"
+- assertNotVisible: "window.injected"
+- tapOn: "^Fermer$"
+- extendedWaitUntil:
+    visible:
+      id: legacy.menu.button
+    timeout: 10000
+- openLink: "localagentllm://qa-studio-document"
+- extendedWaitUntil:
+    visible:
+      id: lam.studio.incoming.chat
+    timeout: 10000
+- tapOn:
+    id: lam.studio.incoming.chat
+- extendedWaitUntil:
+    visible: ".*qa-incoming.html.*"
+    timeout: 10000
+- assertVisible: ".*Je passe la main à Raphaël.*"
