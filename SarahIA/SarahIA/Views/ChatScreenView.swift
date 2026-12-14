@@ -106,6 +106,12 @@ public struct ChatScreenView: View {
         }
     }
 
+    private func presentPinnedStudioAttachment() {
+        guard !viewModel.isTyping,
+              let file = LAMStudioIncomingFiles.shared.takeChatAttachment() else { return }
+        viewModel.acceptStudioCodeAttachment(file)
+    }
+
     private var readingColumnWidth: CGFloat {
         UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .regular ? 780 : .infinity
     }
@@ -135,6 +141,21 @@ public struct ChatScreenView: View {
                     .padding(.top, 6)
                     .padding(.horizontal, 12)
                     .padding(.bottom, 8)
+
+                if viewModel.isCodingHandoffActive && !viewModel.isShowingBureau {
+                    HStack {
+                        Label("Raphaël · Développement", systemImage: "chevron.left.forwardslash.chevron.right")
+                            .font(.caption.weight(.semibold))
+                        Spacer()
+                        Button("Rendre la main à Sarah") {
+                            viewModel.sendMessage("Repasse la main à Sarah")
+                        }
+                        .font(.caption)
+                        .accessibilityIdentifier("lam.code-handoff.return")
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                }
 
                 // Conserver cette unique instance quand le bouton Chat/Vision change.
                 // Les cartes et leurs états ne sont jamais recréés dans une deuxième vue.
@@ -232,7 +253,9 @@ public struct ChatScreenView: View {
         ) { result in
             switch result {
             case .success(let urls):
-                if let url = urls.first { viewModel.appendImportedFile(url: url) }
+                if let url = urls.first, !LAMStudioIncomingFiles.shared.offer(url) {
+                    viewModel.appendImportedFile(url: url)
+                }
             case .failure(let error):
                 viewModel.inputText = "Impossible d'ouvrir le fichier : \(error.localizedDescription)"
             }
@@ -257,6 +280,11 @@ public struct ChatScreenView: View {
         .fullScreenCover(isPresented: $isShowingLiveTranslation) {
             LiveTranslationView()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .lamStudioChatAttachmentQueued)) { _ in
+            presentPinnedStudioAttachment()
+        }
+        .onAppear(perform: presentPinnedStudioAttachment)
+        .onChange(of: viewModel.isTyping) { if !$0 { presentPinnedStudioAttachment() } }
         .onReceive(NotificationCenter.default.publisher(for: .sarahPresentLiveTranslation)) { _ in
             // Si la Watch a démarré, la session existe déjà : afficher simplement.
             if !isShowingLiveTranslation {
