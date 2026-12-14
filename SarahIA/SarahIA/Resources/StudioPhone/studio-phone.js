@@ -197,7 +197,9 @@
             updateIcon();
             window.openApp(projectAppID);
         }
-        requestAnimationFrame(() => requestAnimationFrame(() => emit({ type: 'ready' })));
+        // A preloaded WKWebView has no onscreen animation frames yet.
+        // The bridge is usable once the local DOM and its handlers are installed.
+        emit({ type: 'ready' });
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
     else start();

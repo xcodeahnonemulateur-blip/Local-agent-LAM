@@ -1649,6 +1649,7 @@ private struct StudioInstantPhone: View {
             StudioHTMLPhone(file: file, project: project, screenID: screenID,
                             editing: editing, selectedID: selectedID, show: show,
                             receive: receive, onFirstFrame: { ready = true })
+                .allowsHitTesting(ready)
             if !ready {
                 GeometryReader { geo in
                     let scale = min(max(1, geo.size.width - 16) / 390,
@@ -1679,6 +1680,35 @@ private struct StudioInstantPhone: View {
             }
         }
         .animation(nil, value: ready)
+    }
+}
+
+/// Holds at most one empty, local phone ahead of the first Studio visit.
+@available(iOS 15.0, *)
+@MainActor
+enum LAMStudioPhoneWarmup {
+    private static var started = false
+    private static var spare: (WKWebView, StudioHTMLPhone.Coordinator)?
+
+    static func start() {
+        guard !started else { return }
+        guard let file = StudioHTMLPhone.bundledFile else { return }
+        started = true
+        let runtime = StudioHTMLPhone.Coordinator(file: file)
+        spare = (StudioHTMLPhone.makeWebView(file: file, runtime: runtime, initial: nil), runtime)
+    }
+
+    fileprivate static func take(file: URL) -> (WKWebView, StudioHTMLPhone.Coordinator)? {
+        started = true // Do not start a second phone if the Studio already opened.
+        guard let spare, spare.1.matches(file) else { return nil }
+        self.spare = nil
+        return spare
+    }
+
+    static func discardSpare() {
+        guard let spare else { return }
+        self.spare = nil
+        spare.1.detach(spare.0)
     }
 }
 
@@ -1716,15 +1746,37 @@ private struct StudioHTMLPhone: UIViewRepresentable {
         return try? encoder.encode(Payload(project: project, screenID: screenID, editing: editing, selectedID: selectedID, show: show))
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(file: file) }
+    final class Mount {
+        var runtime: Coordinator?
+    }
+
+    func makeCoordinator() -> Mount { Mount() }
 
     func makeUIView(context: Context) -> WKWebView {
+        let initial = payload
+        let view: WKWebView
+        let runtime: Coordinator
+        if let warmed = LAMStudioPhoneWarmup.take(file: file) {
+            (view, runtime) = warmed
+        } else {
+            runtime = Coordinator(file: file)
+            view = Self.makeWebView(file: file, runtime: runtime, initial: initial)
+            runtime.applied = initial
+        }
+        context.coordinator.runtime = runtime
+        runtime.receive = receive
+        runtime.onFirstFrame = onFirstFrame
+        runtime.requested = initial
+        runtime.synchronize(view)
+        return view
+    }
+
+    static func makeWebView(file: URL, runtime: Coordinator, initial: Data?) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
-        let initial = payload
-        configuration.userContentController.add(context.coordinator, name: "lamStudio")
+        configuration.userContentController.add(runtime, name: "lamStudio")
         if let source = initial?.base64EncodedString() {
             configuration.userContentController.addUserScript(WKUserScript(
                 source: "window.__lamStudioInitialBase64 = '" + source + "';",
@@ -1739,26 +1791,23 @@ private struct StudioHTMLPhone: UIViewRepresentable {
         view.scrollView.isScrollEnabled = false
         view.scrollView.contentInsetAdjustmentBehavior = .never
         view.allowsBackForwardNavigationGestures = false
-        view.navigationDelegate = context.coordinator
-        view.uiDelegate = context.coordinator
-        context.coordinator.receive = receive
-        context.coordinator.onFirstFrame = onFirstFrame
-        context.coordinator.applied = initial
-        context.coordinator.requested = initial
+        view.navigationDelegate = runtime
+        view.uiDelegate = runtime
         view.loadFileURL(file, allowingReadAccessTo: file.deletingLastPathComponent())
         return view
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {
-        context.coordinator.receive = receive
-        context.coordinator.onFirstFrame = onFirstFrame
-        context.coordinator.requested = payload
-        context.coordinator.synchronize(view)
+        guard let runtime = context.coordinator.runtime else { return }
+        runtime.receive = receive
+        runtime.onFirstFrame = onFirstFrame
+        runtime.requested = payload
+        runtime.synchronize(view)
     }
 
-    static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
-        view.configuration.userContentController.removeScriptMessageHandler(forName: "lamStudio")
-        view.stopLoading()
+    static func dismantleUIView(_ view: WKWebView, coordinator: Mount) {
+        coordinator.runtime?.detach(view)
+        coordinator.runtime = nil
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
@@ -1805,13 +1854,24 @@ private struct StudioHTMLPhone: UIViewRepresentable {
 
         init(file: URL) { self.file = file.standardizedFileURL }
 
+        func matches(_ candidate: URL) -> Bool { file == candidate.standardizedFileURL }
+
+        func detach(_ view: WKWebView) {
+            receive = nil
+            onFirstFrame = nil
+            view.navigationDelegate = nil
+            view.uiDelegate = nil
+            view.configuration.userContentController.removeScriptMessageHandler(forName: "lamStudio")
+            view.stopLoading()
+        }
+
         func synchronize(_ view: WKWebView) {
             guard loaded, !updating else { return }
             guard let next = requested, next != applied,
                   let json = String(data: next, encoding: .utf8) else {
-                if !firstFrameDelivered {
+                if !firstFrameDelivered, onFirstFrame != nil {
                     firstFrameDelivered = true
-                    onFirstFrame?()
+                    DispatchQueue.main.async { [weak self] in self?.onFirstFrame?() }
                 }
                 return
             }

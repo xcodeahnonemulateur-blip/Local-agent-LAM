@@ -214,6 +214,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.rootViewController = hostingController
         self.window = window
         window.makeKeyAndVisible()
+        // Let the first native screen appear before starting the local Studio preview.
+        DispatchQueue.main.async { LAMStudioPhoneWarmup.start() }
 
         // Un deep link peut être à l'origine même de la création de la scène.
         if let url = connectionOptions.urlContexts.first?.url {
@@ -247,6 +249,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func sceneDidEnterBackground(_ scene: UIScene) {
+        LAMStudioPhoneWarmup.discardSpare()
         SessionTimeoutManager.shared.recordAppBackgroundTime()
         RedAlertService.shared.stopMonitoring()
     }

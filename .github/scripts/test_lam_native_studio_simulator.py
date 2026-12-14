@@ -36,6 +36,18 @@ class StudioSimulator(unittest.TestCase):
         self.assertIn(".background(LAMInterfaceColors.background.ignoresSafeArea())", SIM)
         self.assertNotIn(r".environment(\.colorScheme, .light)", SIM)
 
+    def test_phone_warms_at_app_launch_and_reuses_the_local_view(self):
+        app = (IOS / "SarahIA/SarahIAApp.swift").read_text()
+        launch = app.split("window.makeKeyAndVisible()", 1)[1]
+        self.assertIn("DispatchQueue.main.async { LAMStudioPhoneWarmup.start() }", launch)
+        self.assertIn("LAMStudioPhoneWarmup.discardSpare()", app)
+        self.assertIn("makeWebView(file: file, runtime: runtime, initial: nil)", STUDIO)
+        self.assertIn("if let warmed = LAMStudioPhoneWarmup.take(file: file)", STUDIO)
+        self.assertIn("if !firstFrameDelivered, onFirstFrame != nil", STUDIO)
+        start = JS.split("function start()", 1)[1]
+        self.assertIn("emit({ type: 'ready' });", start)
+        self.assertNotIn("requestAnimationFrame", start)
+
     def test_selected_project_can_open_and_navigate_inside_phone(self):
         for phrase in ("private func simulatorContent", "project.screens.first",
                        "StudioCanvas(board: item, onLink:", "screenID = destination",
