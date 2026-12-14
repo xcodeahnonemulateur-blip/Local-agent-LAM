@@ -1,3 +1,21 @@
+private enum AudioProbeTrace {
+    private static let lock = NSLock()
+    static func record(_ message: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("audio-stages.txt")
+        let data = Data((message + "\n").utf8)
+        if let handle = try? FileHandle(forWritingTo: url) {
+            defer { try? handle.close() }
+            _ = try? handle.seekToEnd()
+            try? handle.write(contentsOf: data)
+        } else {
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+}
+
 @main
 struct StudioDubProbe: App {
     var body: some Scene {

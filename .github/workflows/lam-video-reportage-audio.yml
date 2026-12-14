@@ -88,6 +88,11 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Add :CFBundleSupportedPlatforms:0 string iPhoneSimulator' "$out/Info.plist"
           command -v ffmpeg >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install ffmpeg
           python3 "$fixture/prepare.py" audio "$out/original.mp4"
+          for t in 3 26 46 66; do
+            echo "Speech cue $t seconds" | tee -a qa-dub-results/input-levels.txt
+            ffmpeg -hide_banner -ss "$t" -t 3 -i "$out/original.mp4" -vn -af volumedetect -f null - 2>&1 | grep -E 'max_volume|mean_volume' | tee -a qa-dub-results/input-levels.txt
+          done
+          cp "$out/original.mp4" qa-dub-results/synthetic-input.mp4
           codesign --force --sign - "$out/Frameworks/whisper.framework"
           codesign --force --sign - "$out"
           echo "DUB_APP=$out" >> "$GITHUB_ENV"
@@ -105,6 +110,7 @@ jobs:
             test ! -f "$root/Documents/result.json" || break
             sleep 5
           done
+          if test -f "$root/Documents/audio-stages.txt"; then cp "$root/Documents/audio-stages.txt" qa-dub-results/; cat qa-dub-results/audio-stages.txt; fi
           test -f "$root/Documents/result.json"
           cp "$root/Documents/result.json" qa-dub-results/
           if test -f "$root/Documents/recognition.txt"; then cp "$root/Documents/recognition.txt" qa-dub-results/; fi

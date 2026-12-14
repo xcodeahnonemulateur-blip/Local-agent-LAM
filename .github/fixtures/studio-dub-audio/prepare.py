@@ -18,10 +18,37 @@ import whisper
 // the verified bundled weight the same way it does when launching an offline session.
 enum SarahEnginePackInstaller { static let speechURL: URL? = nil }
 """
-    output.write_text(headers + "\n" + studio + "\n" +
-                      pipeline[pipeline.index("final class LiveWhisperTranscriber {"):] +
+    engine = pipeline[pipeline.index("final class LiveWhisperTranscriber {"):]
+    anchor = "        return Self.isHallucination(text) ? nil : text"
+    assert engine.count(anchor) == 1
+    engine = engine.replace(anchor, r"""
+        let id = whisper_full_lang_id(context)
+        let detected = id >= 0 ? whisper_lang_str(id).map { String(cString: $0) } ?? "?" : "?"
+        AudioProbeTrace.record("Whisper input=\(audio.count) request=\(language ?? "auto") detected=\(detected) raw=\(text.debugDescription) rejected=\(Self.isHallucination(text))")
+""" + anchor)
+    anchor = """            if last - first >= pcmRate / 3, energy(pcm, from: first, to: last) >= 0.000_03,
+               let text = await LiveWhisperTranscriber.shared.transcribe(Array(pcm[first..<last]), language: nil),
+               isPredominantlyHebrew(text), text.count <= 350 {"""
+    assert studio.count(anchor) == 1
+    studio = studio.replace(anchor, r"""
+            if last - first >= pcmRate / 3, energy(pcm, from: first, to: last) >= 0.000_03 {
+                let samples = Array(pcm[first..<last])
+                let start = offset + Double(first) / Double(pcmRate)
+                AudioProbeTrace.record("window start=\(start) seconds=\(Double(samples.count) / Double(pcmRate)) power=\(energy(pcm, from: first, to: last))")
+                let original = await LiveWhisperTranscriber.shared.transcribe(samples, language: nil)
+                if original.map(isPredominantlyHebrew) != true {
+                    let padding = [Float](repeating: 0, count: pcmRate / 4)
+                    let padded = padding + samples + padding
+                    AudioProbeTrace.record("diagnostic only: short silence + auto, then forced Hebrew (not used)")
+                    _ = await LiveWhisperTranscriber.shared.transcribe(padded, language: nil)
+                    _ = await LiveWhisperTranscriber.shared.transcribe(padded, language: "he")
+                }
+                guard let text = original, isPredominantlyHebrew(text), text.count <= 350 else { continue }
+""")
+    output.write_text(headers + "\n" + studio + "\n" + engine +
                       "\n" + whisper[whisper.index("func whisperIsNonSpeechAnnotation("):] + "\n" +
                       Path(__file__).with_name("SimulatorProbe.swift").read_text())
+
 
 
 def audio(output):
