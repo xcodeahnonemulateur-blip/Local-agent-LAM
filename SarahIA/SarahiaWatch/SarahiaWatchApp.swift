@@ -4,6 +4,7 @@ import WatchKit
 import AVFoundation
 import WatchConnectivity
 import UserNotifications
+import Combine
 
 // Sarahia Watch 1.0.0 - SwiftUI companion, watchOS 10+.
 // Le micro est sur la montre : aucun audio n'est capté par l'iPhone
@@ -393,48 +394,117 @@ private struct ReactiveListeningOrb: View {
     }
 }
 
+struct WatchPianoExercise: Equatable {
+    let title: String
+    let pitches: [Int]
+    static let sample = Self(title: "", pitches: [60, 62, 64])
+}
+
 private struct WatchPianoView: View {
-    @State private var index = 0
-    private let notes: [(String, String, Int)] = [
-        ("Do (C)", "Do : à gauche des 2 touches noires", 0),
-        ("Ré (D)", "Ré : entre les 2 touches noires", 1),
-        ("Mi (E)", "Mi : à droite des 2 touches noires", 2)
-    ]
+    @EnvironmentObject private var link: SarahiaWatchLink
+    @State private var lesson = WatchPianoLesson()
     var body: some View {
         ScrollView {
             VStack(spacing: 9) {
                 Text("∞ Sarahia  ·  Piano Live")
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(WatchPalette.violet)
-                Text("Note actuelle").font(.caption2).foregroundStyle(.secondary)
-                Text(notes[index].0)
-                    .font(.system(size: 34, weight: .bold))
+                Text(lesson.finished ? "Partition terminée" : "Note actuelle").font(.caption2).foregroundStyle(.secondary)
+                Text(lesson.finished ? "Bravo !" : WatchPianoLesson.name(lesson.target))
+                    .font(.system(size: 31, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
                     .padding(6)
                     .background(WatchPalette.panel, in: RoundedRectangle(cornerRadius: 13))
-                HStack(spacing: 3) {
-                    ForEach(0..<3) { n in
-                        Text(["Do", "Ré", "Mi"][n])
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(n == index ? .black : .black.opacity(0.7))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 69)
-                            .background(n == index ? Color.red : Color.white,
-                                        in: RoundedRectangle(cornerRadius: 5))
+                if lesson.isSample {
+                    HStack(spacing: 3) {
+                        ForEach(0..<3) { n in
+                            Text(["Do", "Ré", "Mi"][n])
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(.black)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 69)
+                                .background(n == lesson.index ? Color.red : Color.white,
+                                            in: RoundedRectangle(cornerRadius: 5))
+                        }
                     }
+                    Text(["Do : à gauche des 2 touches noires", "Ré : entre les 2 touches noires",
+                          "Mi : à droite des 2 touches noires"][lesson.index])
+                        .font(.system(size: 11))
+                        .multilineTextAlignment(.center)
+                } else {
+                    Text(link.pianoExercise.title)
+                        .font(.caption2)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                    Text(String(lesson.finished ? lesson.pitches.count : lesson.index + 1) + " / " + String(lesson.pitches.count))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                 }
-                Text(notes[index].1)
-                    .font(.system(size: 11))
-                    .multilineTextAlignment(.center)
-                Text("Aperçu : MIDI non connecté")
+                if let played = lesson.played {
+                    Text(lesson.correct ? "Bien joué · " + WatchPianoLesson.name(played)
+                         : "Entendu : " + WatchPianoLesson.name(played))
+                    .font(.caption2)
+                    .foregroundStyle(lesson.correct ? Color.green : Color.red)
+                    .accessibilityIdentifier("lam.watch.piano.feedback")
+                }
+                Text(link.pianoStatus)
                     .font(.system(size: 10))
-                    .foregroundStyle(.orange)
-                Button("Note suivante") { index = (index + 1) % notes.count }
-                    .tint(WatchPalette.violet)
+                    .foregroundStyle(link.pianoReady ? Color.secondary : Color.orange)
+                Button(link.pianoRunning ? "Stop" : "Écouter le clavier") {
+                    if link.pianoRunning { link.stopPiano() }
+                    else { lesson = WatchPianoLesson(); link.beginPiano() }
+                }
+                .tint(WatchPalette.violet)
+                if link.pianoRunning && !link.pianoReady {
+                    Button("Reconnecter") { link.connectPiano() }.font(.caption2)
+                }
             }
             .padding(.horizontal, 6)
         }
+        .onAppear { lesson = WatchPianoLesson(); link.beginPiano() }
+        .onDisappear { link.stopPiano() }
+        .onReceive(link.$pianoExercise) { exercise in
+            if lesson.pitches != exercise.pitches || lesson.isSample != exercise.title.isEmpty {
+                lesson = WatchPianoLesson(pitches: exercise.pitches, isSample: exercise.title.isEmpty)
+            }
+        }
+        .onReceive(link.pianoNotes) { notes in
+            for note in notes { lesson.play(note) }
+            if lesson.finished { link.stopPiano() }
+        }
+    }
+}
+
+private struct WatchPianoLesson {
+    static let sample = [60, 62, 64]
+    let pitches: [Int]
+    let isSample: Bool
+    private(set) var finished = false
+    private(set) var index = 0
+    private(set) var played: Int?
+    private(set) var correct = false
+    var target: Int { pitches[index] }
+
+    init(pitches: [Int] = [60, 62, 64], isSample: Bool = true) {
+        self.pitches = pitches.isEmpty ? Self.sample : pitches
+        self.isSample = isSample
+    }
+
+    mutating func play(_ note: Int) {
+        guard !finished, (0...127).contains(note) else { return }
+        played = note
+        correct = note == target
+        guard correct else { return }
+        if isSample { index = (index + 1) % pitches.count }
+        else if index == pitches.count - 1 { finished = true }
+        else { index += 1 }
+    }
+
+    static func name(_ note: Int) -> String {
+        guard (0...127).contains(note) else { return "—" }
+        let names = ["Do (C)", "Do♯", "Ré (D)", "Ré♯", "Mi (E)", "Fa", "Fa♯", "Sol", "Sol♯", "La", "La♯", "Si"]
+        return names[note % 12] + " " + String(note / 12 - 1)
     }
 }
 
@@ -456,6 +526,15 @@ private struct WatchAgentsView: View {
 /// WatchConnectivity transporte les blocs PCM mono 16 kHz en temps réel.
 /// La capture est indépendante de l'écran; le transport peut être suspendu par watchOS.
 final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
+    let pianoNotes = PassthroughSubject<[Int], Never>()
+    @Published private(set) var pianoReady = false
+    @Published private(set) var pianoExercise = WatchPianoExercise.sample
+    @Published private(set) var pianoRunning = false
+    @Published private(set) var pianoStatus = "Clavier MIDI sur l’iPhone"
+    private var pianoID: UUID?
+    private var pianoRequest: UUID?
+    private var pianoPacket = 0
+
     @Published private(set) var reachable = false
     @Published private(set) var isRecording = false
     @Published private(set) var isMicCapturing = false
@@ -538,6 +617,90 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         s.activate()
         reachable = s.isReachable
         observeAudioInterruptions()
+    }
+
+    func beginPiano() {
+        guard pianoID == nil else { return }
+        pianoRunning = true
+        pianoPacket = 0
+        pianoExercise = .sample
+        pianoID = UUID()
+        connectPiano()
+    }
+
+    func connectPiano() {
+        guard let id = pianoID, pianoRequest == nil else { return }
+        pianoReady = false
+        let session = WCSession.default
+        guard session.activationState == .activated, session.isReachable else {
+            pianoStatus = "Ouvre LAM sur l’iPhone"
+            return
+        }
+        pianoStatus = "Connexion à l’iPhone…"
+        let request = UUID()
+        pianoRequest = request
+        session.sendMessage(["type": "piano.start", "pianoID": id.uuidString], replyHandler: { [weak self] reply in
+            DispatchQueue.main.async {
+                guard let self, self.pianoID == id, self.pianoRequest == request else { return }
+                self.pianoRequest = nil
+                guard reply["accepted"] as? Bool == true else {
+                    self.pianoStatus = "Piano indisponible sur cet iPhone"
+                    return
+                }
+                let targets = reply["targets"] as? [Int] ?? []
+                let title = reply["scoreTitle"] as? String ?? ""
+                self.pianoExercise = !title.isEmpty && title.count <= 72 && !targets.isEmpty &&
+                    targets.count <= 256 && targets.allSatisfy({ (0...127).contains($0) })
+                    ? WatchPianoExercise(title: title, pitches: targets) : .sample
+                self.pianoPacket = reply["packet"] as? Int ?? 0
+                self.showPianoSourceStatus(reply["sources"] as? Int ?? 0)
+            }
+        }, errorHandler: { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self, self.pianoID == id, self.pianoRequest == request else { return }
+                self.pianoRequest = nil
+                self.pianoStatus = "Liaison iPhone interrompue"
+            }
+        })
+    }
+
+    func stopPiano() {
+        guard let id = pianoID else { return }
+        pianoID = nil
+        pianoRequest = nil
+        pianoReady = false
+        pianoRunning = false
+        pianoStatus = "Piano arrêté"
+        let session = WCSession.default
+        guard session.activationState == .activated else { return }
+        let payload = ["type": "piano.stop", "pianoID": id.uuidString]
+        if session.isReachable {
+            session.sendMessage(payload, replyHandler: nil, errorHandler: { _ in
+                if session.activationState == .activated { session.transferUserInfo(payload) }
+            })
+        } else {
+            session.transferUserInfo(payload)
+        }
+    }
+
+    private func showPianoSourceStatus(_ count: Int) {
+        pianoReady = count > 0
+        pianoStatus = pianoReady ? "Joue la note sur ton clavier" : "Sur l’iPhone : Connexions → Clavier MIDI"
+    }
+
+    private func receivePiano(_ message: [String: Any]) {
+        guard let id = pianoID, message["pianoID"] as? String == id.uuidString else { return }
+        if message["type"] as? String == "piano.expired" {
+            pianoReady = false
+            pianoStatus = "Piano en pause · reconnecte le clavier"
+        } else if message["type"] as? String == "piano.status" {
+            showPianoSourceStatus(message["sources"] as? Int ?? 0)
+        } else if pianoReady, let packet = message["packet"] as? Int, packet > pianoPacket,
+                  let notes = message["notes"] as? [Int], !notes.isEmpty, notes.count <= 64,
+                  notes.allSatisfy({ (0...127).contains($0) }) {
+            pianoPacket = packet
+            pianoNotes.send(notes)
+        }
     }
 
     private func observeAudioInterruptions() {
@@ -1236,6 +1399,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
                  error: Error?) {
         DispatchQueue.main.async {
             self.reachable = state == .activated && session.isReachable
+            if self.reachable { self.connectPiano() }
             SarahWatchPushRelay.store(session.receivedApplicationContext)
             if let error = error { self.message = "WatchConnectivity : \(error.localizedDescription)" }
             self.attemptPendingStart()
@@ -1246,6 +1410,12 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
     func sessionReachabilityDidChange(_ session: WCSession) {
         DispatchQueue.main.async {
             self.reachable = session.isReachable
+            if self.reachable { self.connectPiano() }
+            else if self.pianoRunning {
+                self.pianoRequest = nil
+                self.pianoReady = false
+                self.pianoStatus = "Liaison iPhone interrompue"
+            }
             if !self.isRecording {
                 self.attemptPendingStart()
                 self.requestPhoneResumeIfNeeded()
@@ -1305,6 +1475,8 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
     func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
         DispatchQueue.main.async {
             switch message["type"] as? String {
+            case "piano.status", "piano.notes", "piano.expired":
+                self.receivePiano(message)
             case "iphone.start":
                 if self.isRecording {
                     self.nextResumeProbeAt = 0

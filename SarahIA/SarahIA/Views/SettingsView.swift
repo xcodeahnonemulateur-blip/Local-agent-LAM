@@ -2,6 +2,8 @@ import SwiftUI
 import UIKit
 import AVFoundation
 import SarayaDesktopBridge
+import CoreAudioKit
+import UniformTypeIdentifiers
 
 /// Vue Réglages de Sarah AI Multi-Agents : moteurs locaux, voix et runtime de code agentique optionnel :
 /// - Section Mode : Bouton et sélecteur interactif des Modes (Sarah, Nathan, Esther, Tom, Yohan, Ethel)
@@ -1023,6 +1025,12 @@ struct ConnectionsSettingsView: View {
                                            icon: "airpodspro", tint: .cyan, actionable: true)
                 }
                 .buttonStyle(.plain)
+                NavigationLink(destination: PianoBluetoothPicker()) {
+                    SettingsCapabilityTile(title: "Clavier MIDI", detail: "Jumeler un clavier Bluetooth pour Piano Live",
+                                           icon: "pianokeys", tint: .purple, actionable: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("lam.connections.piano-midi")
             }
 
             Text("Sur l’ordinateur")
@@ -2631,3 +2639,102 @@ struct LAMLanguageSettingsView: View {
         .navigationTitle("Langue")
     }
 }
+
+private struct PianoBluetoothPicker: View {
+    @State private var showsBluetooth = false
+    @State private var importing = false
+    @State private var preview: LAMPianoScore.Selection?
+    @State private var selected = LAMPianoScore.saved
+    @State private var importError: String?
+
+    var body: some View {
+        List {
+            Section("Piano Live") {
+                Button("Choisir un clavier Bluetooth MIDI") { showsBluetooth = true }
+                Text("Allume le mode Bluetooth MIDI de ton clavier, connecte-le ici, puis ouvre Piano Live sur ta montre.")
+                    .foregroundStyle(.secondary)
+                Text("Les notes restent sur tes appareils. Le microphone ne s’active pas.")
+                    .foregroundStyle(.secondary)
+            }
+            Section("Partition de l’exercice") {
+                Text(selected?.title ?? "Exercice Do, Ré, Mi")
+                Button("Importer une partition MusicXML") { importing = true }
+                    .accessibilityIdentifier("lam.piano.musicxml.import")
+                if selected != nil {
+                    Button("Revenir à Do, Ré, Mi") {
+                        LAMPianoScore.save(nil)
+                        selected = nil
+                    }
+                }
+                Text("Une mélodie à la fois. Seules les hauteurs sont vérifiées : ni rythme, ni accords. Photos, PDF et fichiers .mxl non pris en charge.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle("Clavier MIDI")
+        .fileImporter(isPresented: $importing, allowedContentTypes: [UTType(filenameExtension: "musicxml") ?? .xml, .xml]) { result in
+            do {
+                let url = try result.get()
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                guard ["musicxml", "xml"].contains(url.pathExtension.lowercased()) else { throw LAMPianoScore.Invalid.format }
+                let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                guard size <= LAMPianoScore.maxBytes else { throw LAMPianoScore.Invalid.limits }
+                preview = try LAMPianoScore.parse(Data(contentsOf: url, options: .mappedIfSafe),
+                                                    title: url.deletingPathExtension().lastPathComponent)
+            } catch {
+                if (error as? CocoaError)?.code == .userCancelled { return }
+                importError = error.localizedDescription
+            }
+        }
+        .alert("Partition MusicXML", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
+            Button("OK") { importError = nil }
+        } message: { Text(importError ?? "") }
+        .confirmationDialog("Utiliser cette partition ?", isPresented: Binding(
+            get: { preview != nil }, set: { if !$0 { preview = nil } }
+        ), titleVisibility: .visible, presenting: preview) { score in
+            Button("Utiliser sur la montre") {
+                LAMPianoScore.save(score)
+                selected = score
+                preview = nil
+            }
+            Button("Annuler", role: .cancel) { preview = nil }
+        } message: { score in
+            Text(scorePreviewText(score))
+        }
+        .sheet(isPresented: $showsBluetooth) {
+            NavigationView {
+                PianoSystemBluetoothController()
+                    .navigationTitle("Claviers Bluetooth MIDI")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Terminé") { showsBluetooth = false }
+                        }
+                    }
+            }
+            .navigationViewStyle(.stack)
+        }
+    }
+
+    private func scorePreviewText(_ score: LAMPianoScore.Selection) -> String {
+        let header = "\(score.title) · \(score.pitches.count) notes"
+        let pitches: [String] = score.pitches.prefix(10).map { pitchName($0) }
+        let notes = pitches.joined(separator: " · ")
+        return [header, notes, "La partition sera chargée au prochain démarrage de Piano Live."].joined(separator: "\n")
+    }
+
+    private func pitchName(_ note: Int) -> String {
+        let names = ["Do", "Do♯", "Ré", "Ré♯", "Mi", "Fa", "Fa♯", "Sol", "Sol♯", "La", "La♯", "Si"]
+        return names[note % 12] + String(note / 12 - 1)
+    }
+}
+
+private struct PianoSystemBluetoothController: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> CABTMIDICentralViewController {
+        CABTMIDICentralViewController()
+    }
+
+    func updateUIViewController(_ controller: CABTMIDICentralViewController, context: Context) {}
+}
+
