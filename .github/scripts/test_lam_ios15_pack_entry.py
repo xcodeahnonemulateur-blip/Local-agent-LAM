@@ -163,6 +163,17 @@ class LegacyPackEntry(unittest.TestCase):
         self.assertIn("session == voiceGeneration, showsVoice, scenePhase == .active", legacy)
         self.assertIn("if $0 == .background { closeVoice() }", legacy)
 
+    def test_waiting_background_task_keeps_its_source(self):
+        timer = content.split("private func armFirstByteCheck", 1)[1].split("private static let resumedTag", 1)[0]
+        before, after = timer.split("DispatchQueue.main.asyncAfter", 1)
+        self.assertIn("!waitingForNetwork.contains(id)", before)
+        self.assertIn("!self.waitingForNetwork.contains(id)", after)
+        self.assertLess(after.index("!self.waitingForNetwork.contains(id)"), after.index("self.switchToBackup(asset)"))
+        self.assertIn("current.cancel()", after)  # real server stalls still have a fallback
+        callback = content.split("taskIsWaitingForConnectivity task:", 1)[1].split("private func verifyStaged", 1)[0]
+        self.assertIn("waitingForNetwork.insert(task.taskIdentifier)", callback)
+        self.assertIn("waitingForNetwork.remove(downloadTask.taskIdentifier)", callback)
+
     def test_signed_legacy_model_no_redownload(self):
         self.assertIn('identifier.hasPrefix("iPhone9,")', content)
         self.assertIn('guard tier == "Legacy" else { return nil }', content)

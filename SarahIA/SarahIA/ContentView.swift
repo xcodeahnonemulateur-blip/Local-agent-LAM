@@ -944,7 +944,9 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
 
     private func armFirstByteCheck(for task: URLSessionDownloadTask) {
         let id = task.taskIdentifier
-        guard networkAvailable == true, task.countOfBytesReceived == 0, !cancelled,
+        // NWPath describes the device; URLSession knows whether this task can use it.
+        guard networkAvailable == true, !waitingForNetwork.contains(id),
+              task.countOfBytesReceived == 0, !cancelled,
               let asset = Self.asset(for: task), Self.backupURL(for: asset) != nil,
               !UserDefaults.standard.bool(forKey: Self.backupKey(asset)),
               firstByteChecks.insert(id).inserted else { return }
@@ -954,7 +956,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
             guard let self else { return }
             self.firstByteChecks.remove(id)
             guard !self.cancelled, !Self.ready,
-                  let current = self.active[id],
+                  let current = self.active[id], !self.waitingForNetwork.contains(id),
                   UserDefaults.standard.bool(forKey: self.intentKey),
                   SarahPackRetry.shouldCheckFirstByte(networkAvailable: self.networkAvailable == true,
                       bytes: max(current.countOfBytesReceived, self.received[asset.name] ?? 0),
