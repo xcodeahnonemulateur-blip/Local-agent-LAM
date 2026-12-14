@@ -19,6 +19,11 @@ name: "Ouvrir un HTML sans scripts puis passer la main"
       id: legacy.menu.button
     timeout: 35000
 - openLink: "localagentllm://qa-studio-document"
+- runFlow:
+    when:
+      visible: '.*(Open in|Ouvrir dans).*Local Agent LLM.*'
+    commands:
+      - tapOn: "^(Open|Ouvrir)$"
 - extendedWaitUntil:
     visible:
       id: lam.studio.incoming.preview
@@ -35,6 +40,11 @@ name: "Ouvrir un HTML sans scripts puis passer la main"
       id: legacy.menu.button
     timeout: 10000
 - openLink: "localagentllm://qa-studio-document"
+- runFlow:
+    when:
+      visible: '.*(Open in|Ouvrir dans).*Local Agent LLM.*'
+    commands:
+      - tapOn: "^(Open|Ouvrir)$"
 - extendedWaitUntil:
     visible:
       id: lam.studio.incoming.chat

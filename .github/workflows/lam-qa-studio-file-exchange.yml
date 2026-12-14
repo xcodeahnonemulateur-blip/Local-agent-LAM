@@ -147,7 +147,7 @@ jobs:
         run: |
           set -euo pipefail
           P="$RUNNER_TEMP/lam-piano-worktree"
-          PIANO=3effebfcb173b9810339844e379ae710ed76c993
+          PIANO=f5acc9b1becea394d94ec54e0606fc6c337f92ce
           git fetch --depth 1 origin "$PIANO"
           git worktree add --detach "$P" FETCH_HEAD
           test "$(git -C "$P" rev-parse HEAD)" = "$PIANO"
