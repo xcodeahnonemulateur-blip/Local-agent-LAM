@@ -67,6 +67,7 @@ private enum LAMPackQA {
             }
             write("installed", ["model": selection.name, "bytes": maxBytes,
                   "expectedBytes": selection.size, "sha256": selection.sha, "percent": engine.presentationPercent])
+            LAMPackQATrace.event("chat_requested", nil)
             AIService.shared.generateLocalAssistantResponse(
                 prompt: "Quelle est la capitale de la France ? Réponds uniquement avec son nom."
             ) { outcome in

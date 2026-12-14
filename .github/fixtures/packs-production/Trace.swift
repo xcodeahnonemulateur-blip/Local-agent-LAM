@@ -1,7 +1,10 @@
 
-private enum LAMPackQATrace {
+enum LAMPackQATrace {
+    private static let lock = NSLock()
     static func event(_ phase: String, _ error: Error?, _ extra: [String: Any] = [:]) {
         guard ProcessInfo.processInfo.environment["LAM_PACK_QA"] == "1" else { return }
+        lock.lock()
+        defer { lock.unlock() }
         var record = extra
         record["phase"] = phase
         if let n = error as NSError? {

@@ -63,3 +63,22 @@ once("        let config = URLSessionConfiguration.background(withIdentifier: Se
 once("        config.sessionSendsLaunchEvents = true",
      "        if !foregroundQA { config.sessionSendsLaunchEvents = true }")
 installer.write_text(head + pack + "\n" + Path(".github/fixtures/packs-production/Trace.swift").read_text())
+
+ai = Path("SarahIA/SarahIA/Services/AIService.swift")
+source = ai.read_text()
+a_start = source.index("public final class QwenLocalCodeRuntime")
+a_end = source.index("public final class AIService", a_start)
+pack = source[a_start:a_end]
+for old, phase in [
+    ("        if !backendInitialized {", "llama_infer_enter"),
+    ("        var modelParams = llama_model_default_params()", "llama_before_model_load"),
+    ("        defer { llama_model_free(model) }", "llama_model_loaded"),
+    ("        guard let context = llama_init_from_model(model, contextParams) else {", "llama_before_context"),
+    ("        defer { llama_free(context) }", "llama_context_ready"),
+    ("        var consumed = 0", "llama_before_prompt_decode"),
+    ("        var result = Data()", "llama_before_generation"),
+]:
+    assert pack.count(old) == 1, phase
+    pad = " " * (len(old) - len(old.lstrip()))
+    pack = pack.replace(old, pad + 'LAMPackQATrace.event("' + phase + '", nil)\n' + old, 1)
+ai.write_text(source[:a_start] + pack + source[a_end:])
