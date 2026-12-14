@@ -41,7 +41,7 @@ public final class TranslationEngine {
     }
 
     /// Moteur ayant produit la dernière traduction (affichable dans l'interface).
-    public enum EngineUsed: String {
+    public enum EngineUsed: String, Sendable {
         case dictionary = "Dictionnaire"
         case cache = "Cache"
         case googleOffline = "Google (hors ligne)"
@@ -59,7 +59,7 @@ public final class TranslationEngine {
     }
 
     /// Résultat détaillé : texte traduit + moteur utilisé.
-    public struct TranslationResult {
+    public struct TranslationResult: Sendable {
         public let text: String
         public let engine: EngineUsed
     }
@@ -302,6 +302,21 @@ public final class TranslationEngine {
 
         lastEngineUsed = .none
         return nil
+    }
+
+    // The Studio never downloads models while processing media. It can use the
+    // ready Google pack without waiting on the system language service.
+    func translateStudioHebrew(_ text: String) async -> TranslationResult? {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return nil }
+        if GoogleOfflineTranslator.shared.livePackState(from: "he", to: "fr") == .ready {
+            guard let output = await GoogleOfflineTranslator.shared.translate(
+                clean, from: "he", to: "fr", allowModelDownload: false
+            ) else { return nil }
+            return TranslationResult(text: output, engine: .googleOffline)
+        }
+        guard let output = await translateOnDevice(clean, from: "he", to: "fr") else { return nil }
+        return TranslationResult(text: output, engine: .onDevice)
     }
 
     static let offlinePairFinished = Notification.Name("SarahTranslationOfflinePairFinished")
