@@ -81,4 +81,23 @@ for old, phase in [
     assert pack.count(old) == 1, phase
     pad = " " * (len(old) - len(old.lstrip()))
     pack = pack.replace(old, pad + 'LAMPackQATrace.event("' + phase + '", nil)\n' + old, 1)
+
+old = "        if compact { modelParams.n_gpu_layers = 0 }"
+assert pack.count(old) == 1
+pack = pack.replace(old, """        let qaCPU = ProcessInfo.processInfo.environment["LAM_PACK_QA"] == "1"
+        if compact || qaCPU { modelParams.n_gpu_layers = 0 }
+        LAMPackQATrace.event("llama_backend_selection", nil, ["cpuQA": qaCPU])""", 1)
+old = "        contextParams.n_ctx = UInt32(maxContext)"
+assert pack.count(old) == 1
+pack = pack.replace(old, """        if qaCPU {
+            contextParams.offload_kqv = false
+            contextParams.op_offload = false
+        }
+        contextParams.n_ctx = UInt32(maxContext)""", 1)
+old = "        for _ in 0..<outputBudget {\n            let token = llama_sampler_sample(sampler, context, -1)"
+assert pack.count(old) == 1
+pack = pack.replace(old, """        for index in 0..<outputBudget {
+            if index == 0 { LAMPackQATrace.event("llama_first_sample_enter", nil) }
+            let token = llama_sampler_sample(sampler, context, -1)
+            if index == 0 { LAMPackQATrace.event("llama_first_sample_return", nil) }""", 1)
 ai.write_text(source[:a_start] + pack + source[a_end:])

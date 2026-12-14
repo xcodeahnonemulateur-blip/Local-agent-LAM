@@ -1,1 +1,1 @@
-Trace the local Chat after verified network installation, without changing production model selection
+Compare CPU-only inference in simulator with previous Metal stall; same installation and input
