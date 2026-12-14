@@ -216,10 +216,17 @@ struct MotionDesignStudioView: View {
         preview = AVPlayer(url: input)
         details = nil
         let mode = captionMode, usesFrenchSRT = subtitlesAreFrench
-        analysisStage = "Détection du texte hébreu…"
+        analysisStage = "Vérification du moteur hébreu–français…"
         dubTask = Task {
             defer { busy = false; analysisStage = nil; dubTask = nil }
             do {
+                if subtitles == nil || !usesFrenchSRT {
+                    let witness = "הספר החדש מונח ליד החלון ונקרא בכל יום אחרי ארוחת הצהריים."
+                    guard let checked = try await Self.translateStudioLine(witness),
+                          !MotionDubAnalysis.hasHebrew(checked.text), checked.text != witness
+                    else { throw MotionDubError.translationPackNeeded }
+                }
+                analysisStage = "Détection du texte hébreu…"
                 let scanner = Task.detached(priority: .userInitiated) {
                     try await MotionDubAnalysis.read(input, mode: mode, subtitles: subtitles, start: start, frenchSRT: usesFrenchSRT)
                 }
@@ -232,10 +239,8 @@ struct MotionDesignStudioView: View {
                     try Task.checkCancellation()
                     if index % 20 == 0 { analysisStage = "Traduction : \(index + 1) / \(found.count) passages…" }
                     var cue = item
-                    if cue.french.isEmpty, let result = await TranslationEngine.shared.translateDetailed(
-                        text: cue.hebrew, sourceLang: "he", targetLang: .french,
-                        quality: .best, allowModelDownload: false
-                    ), result.engine != .none, !MotionDubAnalysis.hasHebrew(result.text),
+                    if cue.french.isEmpty, let result = try await Self.translateStudioLine(cue.hebrew),
+                       !MotionDubAnalysis.hasHebrew(result.text),
                        result.text != cue.hebrew {
                         cue.french = result.text
                         cue.google = result.engine == .googleOffline
@@ -251,6 +256,35 @@ struct MotionDesignStudioView: View {
             } catch is CancellationError { details = "Analyse annulée." }
               catch { details = error.localizedDescription }
         }
+    }
+
+    private enum StudioLineReply: Sendable {
+        case translated(TranslationEngine.TranslationResult?)
+        case timeout
+    }
+
+    private static func translateStudioLine(_ text: String) async throws -> TranslationEngine.TranslationResult? {
+        let responses = AsyncStream<StudioLineReply>(bufferingPolicy: .bufferingOldest(1)) { continuation in
+            let request = Task {
+                let result = await TranslationEngine.shared.translateStudioHebrew(text)
+                continuation.yield(.translated(result))
+                continuation.finish()
+            }
+            let deadline = Task {
+                do { try await Task.sleep(nanoseconds: 12_000_000_000) } catch { return }
+                continuation.yield(.timeout)
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in request.cancel(); deadline.cancel() }
+        }
+        for await response in responses {
+            try Task.checkCancellation()
+            switch response {
+            case .translated(let result): return result
+            case .timeout: throw MotionDubError.translationTimedOut
+            }
+        }
+        throw CancellationError()
     }
 
     private func exportDub() {
@@ -323,6 +357,7 @@ private struct MotionDubCue: Identifiable {
 
 private enum MotionDubError: LocalizedError {
     case noCaptions, noAudio, unsupportedOCR, invalidSRT, emptyTranslation, startBeyondVideo, longPassage(Double)
+    case translationPackNeeded, translationTimedOut
     var errorDescription: String? {
         switch self {
         case .noCaptions: return "Aucun passage hébreu reconnu. Essaie la piste audio ou importe les sous-titres SRT."
@@ -330,6 +365,8 @@ private enum MotionDubError: LocalizedError {
         case .unsupportedOCR: return "Cet iPhone ne reconnaît pas le texte hébreu à l’écran. Utilise Whisper ou un fichier SRT."
         case .invalidSRT: return "Aucun sous-titre SRT valide pour la langue et la partie choisies."
         case .startBeyondVideo: return "Le début du doublage doit être avant la fin de la vidéo."
+        case .translationPackNeeded: return "Le moteur hébreu–français n’est pas prêt. Prépare les langues avec Internet, puis relance l’analyse."
+        case .translationTimedOut: return "Le moteur hébreu–français ne répond pas. Aucun doublage incomplet n’a été exporté."
         case .emptyTranslation: return "Chaque passage doit avoir une traduction française avant le mixage."
         case let .longPassage(time): return String(format: "La voix dépasse le passage à %.1f s. Raccourcis sa traduction sans perdre le sens.", time)
         }
