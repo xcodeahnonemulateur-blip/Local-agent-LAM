@@ -4,6 +4,7 @@ import Combine
 import WatchConnectivity
 import UIKit
 import UserNotifications
+import CoreMIDI
 
 /// Pont WatchConnectivity pour Sarahia Watch 1.0.0.
 /// Le micro de l'iPhone n'est jamais ouvert quand la montre est la source.
@@ -13,6 +14,7 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
     @Published private(set) var isWatchInstalled = false
     @Published private(set) var isWatchReachable = false
 
+    private let pianoInput = SarahPianoMIDIInput()
     private var launchNoticeSessionAt: TimeInterval?
     private var noticeInFlightForSessionAt: TimeInterval?
     private var failedNoticeSessionAt: TimeInterval?
@@ -105,6 +107,7 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     func sessionDidBecomeInactive(_ session: WCSession) {
+        DispatchQueue.main.async { self.pianoInput.stop() }
         updateStatus(session)
     }
 
@@ -127,7 +130,9 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
 
     func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
         guard let type = userInfo["type"] as? String else { return }
-        if type == "watch.stop" {
+        if type == "piano.stop" {
+            handlePianoStop(userInfo)
+        } else if type == "watch.stop" {
             handleStop(userInfo)
         } else if (type == "watch.start" || type == "watch.resume"),
                   userInfo["mode"] as? String == "translate",
@@ -148,12 +153,22 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
-        if message["type"] as? String == "watch.stop" { handleStop(message) }
+        let type = message["type"] as? String
+        if type == "piano.stop" { handlePianoStop(message) }
+        if type == "watch.stop" { handleStop(message) }
     }
 
     func session(_ session: WCSession, didReceiveMessage message: [String: Any],
                  replyHandler: @escaping ([String: Any]) -> Void) {
         let type = message["type"] as? String
+        if type == "piano.start" {
+            DispatchQueue.main.async {
+                guard let tokenText = message["pianoID"] as? String,
+                      let token = UUID(uuidString: tokenText) else { replyHandler(["accepted": false]); return }
+                replyHandler(self.pianoInput.start(token, session: session))
+            }
+            return
+        }
         if (type == "watch.start" || type == "watch.resume"),
            message["mode"] as? String == "translate" {
             DispatchQueue.main.async {
@@ -175,6 +190,11 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
         }
         if type == "watch.stop" { handleStop(message) }
         replyHandler(["text": "iPhone connecté"])
+    }
+
+    private func handlePianoStop(_ message: [String: Any]) {
+        guard let value = message["pianoID"] as? String, let token = UUID(uuidString: value) else { return }
+        DispatchQueue.main.async { self.pianoInput.stop(token: token) }
     }
 
     private func handleStop(_ message: [String: Any]) {
@@ -400,4 +420,137 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
         NotificationCenter.default.post(name: .sarahPresentLiveTranslation, object: nil)
         return readinessReply(live)
     }
+}
+
+/** A local MIDI 1.0 session. No audio capture, network or alteration of Translate Live. */
+private final class SarahPianoMIDIInput {
+    private var token: UUID?
+    private var client: MIDIClientRef = 0
+    private var port: MIDIPortRef = 0
+    private var sources = Set<MIDIEndpointRef>()
+    private var closed: [UUID] = []
+    private var idleLease: DispatchWorkItem?
+    private var packet = 0
+
+    // All session state is confined to the main queue. A per-start token rejects old MIDI callbacks.
+    func start(_ request: UUID, session: WCSession) -> [String: Any] {
+        guard session.activationState == .activated, session.isPaired, session.isWatchAppInstalled,
+              !closed.contains(request) else { return ["accepted": false] }
+        if token == request {
+            refreshSources(session, report: false)
+            renewLease(request, session: session)
+            return ["accepted": true, "sources": sources.count, "packet": packet]
+        }
+        stop()
+        var newClient: MIDIClientRef = 0
+        let madeClient = MIDIClientCreateWithBlock("LAM Piano Live" as CFString, &newClient) { [weak self, weak session] _ in
+            DispatchQueue.main.async {
+                guard let self, let session, self.token == request else { return }
+                self.refreshSources(session, report: true)
+            }
+        }
+        guard madeClient == noErr else { return ["accepted": false] }
+        var newPort: MIDIPortRef = 0
+        guard let midi1 = MIDIProtocolID(rawValue: 1) else { MIDIClientDispose(newClient); return ["accepted": false] }
+        let madePort = MIDIInputPortCreateWithProtocol(newClient, "LAM Piano Notes" as CFString, midi1, &newPort) { [weak self, weak session] list, _ in
+            let notes = Self.noteOns(in: list)
+            guard !notes.isEmpty else { return }
+            DispatchQueue.main.async {
+                guard let self, let session, self.token == request, session.isReachable else { return }
+                self.packet += 1
+                self.renewLease(request, session: session)
+                session.sendMessage(["type": "piano.notes", "pianoID": request.uuidString,
+                                     "packet": self.packet, "notes": notes], replyHandler: nil, errorHandler: nil)
+            }
+        }
+        guard madePort == noErr else { MIDIClientDispose(newClient); return ["accepted": false] }
+        token = request
+        packet = 0
+        client = newClient
+        port = newPort
+        refreshSources(session, report: false)
+        renewLease(request, session: session)
+        return ["accepted": true, "sources": sources.count, "packet": packet]
+    }
+
+    func stop(token request: UUID? = nil) {
+        if let closing = request ?? token, !closed.contains(closing) {
+            closed.append(closing)
+            if closed.count > 16 { closed.removeFirst() }
+        }
+        guard request == nil || request == token else { return }
+        token = nil
+        idleLease?.cancel()
+        idleLease = nil
+        if port != 0 { MIDIPortDispose(port) }
+        if client != 0 { MIDIClientDispose(client) }
+        port = 0
+        client = 0
+        sources.removeAll()
+    }
+
+    private func renewLease(_ request: UUID, session: WCSession) {
+        idleLease?.cancel()
+        // Dispose stale subscriptions if a Watch leaves without being able to send Stop.
+        let lease = DispatchWorkItem { [weak self, weak session] in
+            guard let self, self.token == request else { return }
+            if let session, session.isReachable {
+                session.sendMessage(["type": "piano.expired", "pianoID": request.uuidString], replyHandler: nil, errorHandler: nil)
+            }
+            // Let the same Watch resume this exercise if it was simply idle.
+            self.stop()
+            self.closed.removeAll { $0 == request }
+        }
+        idleLease = lease
+        DispatchQueue.main.asyncAfter(deadline: .now() + 600, execute: lease)
+    }
+
+    private func refreshSources(_ session: WCSession, report: Bool) {
+        guard port != 0, let token else { return }
+        let existing = Set((0..<MIDIGetNumberOfSources()).map(MIDIGetSource).filter { $0 != 0 })
+        let before = sources
+        for source in sources.subtracting(existing) {
+            MIDIPortDisconnectSource(port, source)
+            sources.remove(source)
+        }
+        for source in existing.subtracting(sources) {
+            if MIDIPortConnectSource(port, source, nil) == noErr { sources.insert(source) }
+        }
+        if report, before != sources, session.isReachable {
+            session.sendMessage(["type": "piano.status", "pianoID": token.uuidString,
+                                 "sources": sources.count], replyHandler: nil, errorHandler: nil)
+        }
+    }
+
+    private static func noteOns(in list: UnsafePointer<MIDIEventList>) -> [Int] {
+        guard let packetOffset = MemoryLayout<MIDIEventList>.offset(of: \.packet),
+              let wordsOffset = MemoryLayout<MIDIEventPacket>.offset(of: \.words) else { return [] }
+        var packet = UnsafeRawPointer(list).advanced(by: packetOffset).assumingMemoryBound(to: MIDIEventPacket.self)
+        var notes: [Int] = []
+        for _ in 0..<list.pointee.numPackets {
+            let count = Int(packet.pointee.wordCount)
+            let data = UnsafeRawPointer(packet).advanced(by: wordsOffset).assumingMemoryBound(to: UInt32.self)
+            var cursor = 0
+            while cursor < count && notes.count < 64 {
+                let word = data[cursor]
+                let type = Int(word >> 28)
+                // UMP messages can span 32, 64, 96 or 128 bits. The size is fixed per type.
+                let widths = [1, 1, 1, 2, 2, 4, 1, 1, 2, 2, 2, 3, 3, 4, 4, 4]
+                let width = widths[type]
+                guard cursor + width <= count else { break }
+                if let midi = pianoNoteOn(word) { notes.append(midi) }
+                cursor += width
+            }
+            if notes.count >= 64 { break }
+            packet = UnsafePointer(MIDIEventPacketNext(packet))
+        }
+        return notes
+    }
+}
+
+// One MIDI 1 channel-voice note-on word. Note-off, velocity zero and UMP non-notes do not advance a lesson.
+private func pianoNoteOn(_ word: UInt32) -> Int? {
+    guard word >> 28 == 2, (word >> 20) & 0xF == 9,
+          word & 0xFF > 0, word & 0xFF < 128, ((word >> 8) & 0xFF) < 128 else { return nil }
+    return Int((word >> 8) & 0x7F)
 }

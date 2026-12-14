@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import AVFoundation
 import SarayaDesktopBridge
+import CoreAudioKit
 
 /// Vue Réglages de Sarah AI Multi-Agents : moteurs locaux, voix et runtime de code agentique optionnel :
 /// - Section Mode : Bouton et sélecteur interactif des Modes (Sarah, Nathan, Esther, Tom, Yohan, Ethel)
@@ -1023,6 +1024,12 @@ struct ConnectionsSettingsView: View {
                                            icon: "airpodspro", tint: .cyan, actionable: true)
                 }
                 .buttonStyle(.plain)
+                NavigationLink(destination: PianoBluetoothPicker()) {
+                    SettingsCapabilityTile(title: "Clavier MIDI", detail: "Jumeler un clavier Bluetooth pour Piano Live",
+                                           icon: "pianokeys", tint: .purple, actionable: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("lam.connections.piano-midi")
             }
 
             Text("Sur l’ordinateur")
@@ -2631,3 +2638,42 @@ struct LAMLanguageSettingsView: View {
         .navigationTitle("Langue")
     }
 }
+
+private struct PianoBluetoothPicker: View {
+    @State private var showsBluetooth = false
+
+    var body: some View {
+        List {
+            Section("Piano Live") {
+                Button("Choisir un clavier Bluetooth MIDI") { showsBluetooth = true }
+                Text("Allume le mode Bluetooth MIDI de ton clavier, connecte-le ici, puis ouvre Piano Live sur ta montre.")
+                    .foregroundStyle(.secondary)
+                Text("Les notes restent sur tes appareils. Le microphone ne s’active pas.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle("Clavier MIDI")
+        .sheet(isPresented: $showsBluetooth) {
+            NavigationView {
+                PianoSystemBluetoothController()
+                    .navigationTitle("Claviers Bluetooth MIDI")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Terminé") { showsBluetooth = false }
+                        }
+                    }
+            }
+            .navigationViewStyle(.stack)
+        }
+    }
+}
+
+private struct PianoSystemBluetoothController: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> CABTMIDICentralViewController {
+        CABTMIDICentralViewController()
+    }
+
+    func updateUIViewController(_ controller: CABTMIDICentralViewController, context: Context) {}
+}
+

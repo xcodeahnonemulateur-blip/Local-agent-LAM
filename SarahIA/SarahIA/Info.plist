@@ -74,6 +74,8 @@
 	</array>
 	<key>NSAlarmKitUsageDescription</key>
 	<string>Sarah programme uniquement les alarmes que tu vérifies et confirmes.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Local Agent utilise Bluetooth pour connecter ton clavier MIDI à Piano Live.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Local Agent LLM utilise le microphone pour le mode vocal et transcrit votre voix sur l’iPhone avec OpenAI Whisper.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
