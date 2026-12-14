@@ -7,3 +7,51 @@ src.write_text(body.replace(needle, needle + """        #if targetEnvironment(si
         LAMPackQA.startIfRequested()
         #endif
 """, 1) + "\n" + Path(".github/fixtures/packs-production/Probe.swift").read_text())
+
+installer = Path("SarahIA/SarahIA/ContentView.swift")
+full = installer.read_text()
+begin = full.index("final class SarahEnginePackInstaller:")
+head, pack = full[:begin], full[begin:]
+def once(old, new):
+    global pack
+    assert pack.count(old) == 1, old
+    pack = pack.replace(old, new, 1)
+def instrument(old, phase):
+    lines = old.splitlines()
+    line = lines[-1]
+    stripped = line.lstrip()
+    pad = line[:len(line) - len(stripped)]
+    assert stripped.startswith("try ")
+    repl = "\n".join(lines[:-1] + [
+        pad + "do { " + stripped + " } catch {",
+        pad + '    LAMPackQATrace.event("' + phase + '", error)',
+        pad + "    throw error",
+        pad + "}"
+    ])
+    once(old, repl)
+instrument("        var root = directory\n        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)", "create_directory")
+instrument("        try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: root.path)", "protect_directory")
+once("            if !missing.isEmpty {\n                let free = try Self.directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage",
+     """            if !missing.isEmpty {
+                let free: Int64?
+                do {
+                    free = try Self.directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
+                } catch {
+                    LAMPackQATrace.event("free_capacity", error)
+                    throw error
+                }""")
+once("                task.resume()\n                armFirstByteCheck(for: task)",
+     """                LAMPackQATrace.event("resume", nil, ["task": task.taskIdentifier, "backup": backup])
+                task.resume()
+                armFirstByteCheck(for: task)""")
+needle = "        } catch { self.error = error.localizedDescription }"
+assert pack.count(needle) == 2
+pack = pack.replace(needle, """        } catch {
+            LAMPackQATrace.event("caught", error)
+            self.error = error.localizedDescription
+        }""")
+once("        let statusCode = responseErrors.removeValue(forKey: id)",
+     """        let statusCode = responseErrors.removeValue(forKey: id)
+        LAMPackQATrace.event("complete", failure, ["task": id, "bytes": task.countOfBytesReceived,
+            "http": (task.response as? HTTPURLResponse)?.statusCode ?? statusCode ?? 0])""")
+installer.write_text(head + pack + "\n" + Path(".github/fixtures/packs-production/Trace.swift").read_text())

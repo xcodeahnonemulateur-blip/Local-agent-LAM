@@ -41,11 +41,13 @@ private enum LAMPackQA {
         Task { @MainActor in
             var maxBytes: Int64 = 0
             let deadline = Date().addingTimeInterval(660)
+            let earliestTerminal = Date().addingTimeInterval(60)
             while !engine.isInstalled && Date() < deadline {
                 maxBytes = max(maxBytes, engine.transferredBytes)
                 write("transferring", ["model": selection.name, "expectedBytes": selection.size,
                       "bytes": maxBytes, "percent": engine.presentationPercent,
                       "detail": engine.error ?? engine.status])
+                if Date() > earliestTerminal, !engine.isInstalling, engine.error != nil { break }
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
             }
             guard engine.isInstalled, engine.presentationPercent == 100,

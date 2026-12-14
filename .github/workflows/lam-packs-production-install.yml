@@ -107,7 +107,15 @@ jobs:
           snap = data / "Documents/lam-pack-qa.json"
           end = time.monotonic() + 790
           previous = None
+          last_trace = None
+          trace = snap.with_name("lam-pack-trace.jsonl")
           while time.monotonic() < end:
+              if trace.is_file():
+                  raw = trace.read_text()
+                  if raw != last_trace:
+                      last_trace = raw
+                      (out / trace.name).write_text(raw)
+                      print("Installer trace:", raw, flush=True)
               if not snap.is_file():
                   time.sleep(2)
                   continue

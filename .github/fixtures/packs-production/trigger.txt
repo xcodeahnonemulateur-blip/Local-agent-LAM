@@ -1,1 +1,1 @@
-Fresh install and native LAM chat – unsigned QA only
+Diagnose failed download without exposing URLs, using unsigned simulator only
