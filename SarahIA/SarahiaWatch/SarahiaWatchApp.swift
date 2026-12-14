@@ -394,6 +394,12 @@ private struct ReactiveListeningOrb: View {
     }
 }
 
+struct WatchPianoExercise: Equatable {
+    let title: String
+    let pitches: [Int]
+    static let sample = Self(title: "", pitches: [60, 62, 64])
+}
+
 private struct WatchPianoView: View {
     @EnvironmentObject private var link: SarahiaWatchLink
     @State private var lesson = WatchPianoLesson()
@@ -403,28 +409,38 @@ private struct WatchPianoView: View {
                 Text("∞ Sarahia  ·  Piano Live")
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(WatchPalette.violet)
-                Text("Note actuelle").font(.caption2).foregroundStyle(.secondary)
-                Text(WatchPianoLesson.name(lesson.target))
+                Text(lesson.finished ? "Partition terminée" : "Note actuelle").font(.caption2).foregroundStyle(.secondary)
+                Text(lesson.finished ? "Bravo !" : WatchPianoLesson.name(lesson.target))
                     .font(.system(size: 31, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
                     .padding(6)
                     .background(WatchPalette.panel, in: RoundedRectangle(cornerRadius: 13))
-                HStack(spacing: 3) {
-                    ForEach(0..<3) { n in
-                        Text(["Do", "Ré", "Mi"][n])
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(.black)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 69)
-                            .background(n == lesson.index ? Color.red : Color.white,
-                                        in: RoundedRectangle(cornerRadius: 5))
+                if lesson.isSample {
+                    HStack(spacing: 3) {
+                        ForEach(0..<3) { n in
+                            Text(["Do", "Ré", "Mi"][n])
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(.black)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 69)
+                                .background(n == lesson.index ? Color.red : Color.white,
+                                            in: RoundedRectangle(cornerRadius: 5))
+                        }
                     }
+                    Text(["Do : à gauche des 2 touches noires", "Ré : entre les 2 touches noires",
+                          "Mi : à droite des 2 touches noires"][lesson.index])
+                        .font(.system(size: 11))
+                        .multilineTextAlignment(.center)
+                } else {
+                    Text(link.pianoExercise.title)
+                        .font(.caption2)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                    Text(String(lesson.finished ? lesson.pitches.count : lesson.index + 1) + " / " + String(lesson.pitches.count))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                 }
-                Text(["Do : à gauche des 2 touches noires", "Ré : entre les 2 touches noires",
-                      "Mi : à droite des 2 touches noires"][lesson.index])
-                    .font(.system(size: 11))
-                    .multilineTextAlignment(.center)
                 if let played = lesson.played {
                     Text(lesson.correct ? "Bien joué · " + WatchPianoLesson.name(played)
                          : "Entendu : " + WatchPianoLesson.name(played))
@@ -448,24 +464,41 @@ private struct WatchPianoView: View {
         }
         .onAppear { lesson = WatchPianoLesson(); link.beginPiano() }
         .onDisappear { link.stopPiano() }
+        .onReceive(link.$pianoExercise) { exercise in
+            if lesson.pitches != exercise.pitches || lesson.isSample != exercise.title.isEmpty {
+                lesson = WatchPianoLesson(pitches: exercise.pitches, isSample: exercise.title.isEmpty)
+            }
+        }
         .onReceive(link.pianoNotes) { notes in
             for note in notes { lesson.play(note) }
+            if lesson.finished { link.stopPiano() }
         }
     }
 }
 
 private struct WatchPianoLesson {
-    static let notes = [60, 62, 64]
+    static let sample = [60, 62, 64]
+    let pitches: [Int]
+    let isSample: Bool
+    private(set) var finished = false
     private(set) var index = 0
     private(set) var played: Int?
     private(set) var correct = false
-    var target: Int { Self.notes[index] }
+    var target: Int { pitches[index] }
+
+    init(pitches: [Int] = [60, 62, 64], isSample: Bool = true) {
+        self.pitches = pitches.isEmpty ? Self.sample : pitches
+        self.isSample = isSample
+    }
 
     mutating func play(_ note: Int) {
-        guard (0...127).contains(note) else { return }
+        guard !finished, (0...127).contains(note) else { return }
         played = note
         correct = note == target
-        if correct { index = (index + 1) % Self.notes.count }
+        guard correct else { return }
+        if isSample { index = (index + 1) % pitches.count }
+        else if index == pitches.count - 1 { finished = true }
+        else { index += 1 }
     }
 
     static func name(_ note: Int) -> String {
@@ -495,6 +528,7 @@ private struct WatchAgentsView: View {
 final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
     let pianoNotes = PassthroughSubject<[Int], Never>()
     @Published private(set) var pianoReady = false
+    @Published private(set) var pianoExercise = WatchPianoExercise.sample
     @Published private(set) var pianoRunning = false
     @Published private(set) var pianoStatus = "Clavier MIDI sur l’iPhone"
     private var pianoID: UUID?
@@ -589,6 +623,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         guard pianoID == nil else { return }
         pianoRunning = true
         pianoPacket = 0
+        pianoExercise = .sample
         pianoID = UUID()
         connectPiano()
     }
@@ -612,6 +647,11 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
                     self.pianoStatus = "Piano indisponible sur cet iPhone"
                     return
                 }
+                let targets = reply["targets"] as? [Int] ?? []
+                let title = reply["scoreTitle"] as? String ?? ""
+                self.pianoExercise = !title.isEmpty && title.count <= 72 && !targets.isEmpty &&
+                    targets.count <= 256 && targets.allSatisfy({ (0...127).contains($0) })
+                    ? WatchPianoExercise(title: title, pitches: targets) : .sample
                 self.pianoPacket = reply["packet"] as? Int ?? 0
                 self.showPianoSourceStatus(reply["sources"] as? Int ?? 0)
             }

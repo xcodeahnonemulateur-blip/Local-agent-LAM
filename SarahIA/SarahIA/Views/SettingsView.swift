@@ -3,6 +3,7 @@ import UIKit
 import AVFoundation
 import SarayaDesktopBridge
 import CoreAudioKit
+import UniformTypeIdentifiers
 
 /// Vue Réglages de Sarah AI Multi-Agents : moteurs locaux, voix et runtime de code agentique optionnel :
 /// - Section Mode : Bouton et sélecteur interactif des Modes (Sarah, Nathan, Esther, Tom, Yohan, Ethel)
@@ -2641,6 +2642,10 @@ struct LAMLanguageSettingsView: View {
 
 private struct PianoBluetoothPicker: View {
     @State private var showsBluetooth = false
+    @State private var importing = false
+    @State private var preview: LAMPianoScore.Selection?
+    @State private var selected = LAMPianoScore.saved
+    @State private var importError: String?
 
     var body: some View {
         List {
@@ -2651,8 +2656,53 @@ private struct PianoBluetoothPicker: View {
                 Text("Les notes restent sur tes appareils. Le microphone ne s’active pas.")
                     .foregroundStyle(.secondary)
             }
+            Section("Partition de l’exercice") {
+                Text(selected?.title ?? "Exercice Do, Ré, Mi")
+                Button("Importer une partition MusicXML") { importing = true }
+                    .accessibilityIdentifier("lam.piano.musicxml.import")
+                if selected != nil {
+                    Button("Revenir à Do, Ré, Mi") {
+                        LAMPianoScore.save(nil)
+                        selected = nil
+                    }
+                }
+                Text("Une mélodie à la fois. Seules les hauteurs sont vérifiées : ni rythme, ni accords. Photos, PDF et fichiers .mxl non pris en charge.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
         }
         .navigationTitle("Clavier MIDI")
+        .fileImporter(isPresented: $importing, allowedContentTypes: [UTType(filenameExtension: "musicxml") ?? .xml, .xml]) { result in
+            do {
+                let url = try result.get()
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                guard ["musicxml", "xml"].contains(url.pathExtension.lowercased()) else { throw LAMPianoScore.Invalid.format }
+                let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                guard size <= LAMPianoScore.maxBytes else { throw LAMPianoScore.Invalid.limits }
+                preview = try LAMPianoScore.parse(Data(contentsOf: url, options: .mappedIfSafe),
+                                                    title: url.deletingPathExtension().lastPathComponent)
+            } catch {
+                if (error as? CocoaError)?.code == .userCancelled { return }
+                importError = error.localizedDescription
+            }
+        }
+        .alert("Partition MusicXML", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
+            Button("OK") { importError = nil }
+        } message: { Text(importError ?? "") }
+        .confirmationDialog("Utiliser cette partition ?", isPresented: Binding(
+            get: { preview != nil }, set: { if !$0 { preview = nil } }
+        ), titleVisibility: .visible, presenting: preview) { score in
+            Button("Utiliser sur la montre") {
+                LAMPianoScore.save(score)
+                selected = score
+                preview = nil
+            }
+            Button("Annuler", role: .cancel) { preview = nil }
+        } message: { score in
+            Text(score.title + " · " + String(score.pitches.count) + " notes\n" + score.pitches.prefix(10).map(pitchName).joined(separator: " · ") +
+                 "\nLa partition sera chargée au prochain démarrage de Piano Live.")
+        }
         .sheet(isPresented: $showsBluetooth) {
             NavigationView {
                 PianoSystemBluetoothController()
@@ -2666,6 +2716,11 @@ private struct PianoBluetoothPicker: View {
             }
             .navigationViewStyle(.stack)
         }
+    }
+
+    private func pitchName(_ note: Int) -> String {
+        let names = ["Do", "Do♯", "Ré", "Ré♯", "Mi", "Fa", "Fa♯", "Sol", "Sol♯", "La", "La♯", "Si"]
+        return names[note % 12] + String(note / 12 - 1)
     }
 }
 

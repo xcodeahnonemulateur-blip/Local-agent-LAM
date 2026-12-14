@@ -431,6 +431,7 @@ private final class SarahPianoMIDIInput {
     private var closed: [UUID] = []
     private var idleLease: DispatchWorkItem?
     private var packet = 0
+    private var score: LAMPianoScore.Selection?
 
     // All session state is confined to the main queue. A per-start token rejects old MIDI callbacks.
     func start(_ request: UUID, session: WCSession) -> [String: Any] {
@@ -439,7 +440,7 @@ private final class SarahPianoMIDIInput {
         if token == request {
             refreshSources(session, report: false)
             renewLease(request, session: session)
-            return ["accepted": true, "sources": sources.count, "packet": packet]
+            return pianoConfiguration
         }
         stop()
         var newClient: MIDIClientRef = 0
@@ -465,12 +466,19 @@ private final class SarahPianoMIDIInput {
         }
         guard madePort == noErr else { MIDIClientDispose(newClient); return ["accepted": false] }
         token = request
+        score = LAMPianoScore.saved
         packet = 0
         client = newClient
         port = newPort
         refreshSources(session, report: false)
         renewLease(request, session: session)
-        return ["accepted": true, "sources": sources.count, "packet": packet]
+        return pianoConfiguration
+    }
+
+    private var pianoConfiguration: [String: Any] {
+        ["accepted": true, "sources": sources.count, "packet": packet,
+         "targets": score?.pitches ?? LAMPianoScore.sample,
+         "scoreTitle": score?.title ?? ""]
     }
 
     func stop(token request: UUID? = nil) {
@@ -480,6 +488,7 @@ private final class SarahPianoMIDIInput {
         }
         guard request == nil || request == token else { return }
         token = nil
+        score = nil
         idleLease?.cancel()
         idleLease = nil
         if port != 0 { MIDIPortDispose(port) }
@@ -507,7 +516,7 @@ private final class SarahPianoMIDIInput {
 
     private func refreshSources(_ session: WCSession, report: Bool) {
         guard port != 0, let token else { return }
-        let existing = Set((0..<MIDIGetNumberOfSources()).map(MIDIGetSource).filter { $0 != 0 })
+        let existing = Set((0..<MIDIGetNumberOfSources()).map { MIDIGetSource($0) }.filter { $0 != 0 })
         let before = sources
         for source in sources.subtracting(existing) {
             MIDIPortDisconnectSource(port, source)
@@ -553,4 +562,144 @@ private func pianoNoteOn(_ word: UInt32) -> Int? {
     guard word >> 28 == 2, (word >> 20) & 0xF == 9,
           word & 0xFF > 0, word & 0xFF < 128, ((word >> 8) & 0xFF) < 128 else { return nil }
     return Int((word >> 8) & 0x7F)
+}
+
+/** Bounded, local MusicXML subset for learning individual pitches. No external entities,
+    rhythm grading, chords, repetitions or automatic photo/PDF transcription. */
+enum LAMPianoScore {
+    static let maxBytes = 512_000
+    static let maxNotes = 256
+    static let sample = [60, 62, 64]
+    static let defaultsKey = "lam.piano.musicxml.v1"
+
+    struct Selection {
+        let title: String
+        let pitches: [Int]
+    }
+
+    enum Invalid: LocalizedError {
+        case format, limits, unsupported
+        var errorDescription: String? {
+            switch self {
+            case .format: return "Ouvre un fichier MusicXML non compressé (.musicxml ou .xml)."
+            case .limits: return "La partition dépasse 512 Ko ou 256 notes."
+            case .unsupported: return "Pour ce premier exercice, choisis une seule mélodie sans accords, liaisons ni reprises."
+            }
+        }
+    }
+
+    static var saved: Selection? {
+        guard let value = UserDefaults.standard.dictionary(forKey: defaultsKey),
+              let title = value["title"] as? String, !title.isEmpty,
+              let pitches = value["pitches"] as? [Int], !pitches.isEmpty,
+              pitches.count <= maxNotes, pitches.allSatisfy({ (0...127).contains($0) }) else { return nil }
+        return Selection(title: title, pitches: pitches)
+    }
+
+    static func parse(_ data: Data, title: String) throws -> Selection {
+        guard data.count <= maxBytes else { throw Invalid.limits }
+        guard let xml = String(data: data, encoding: .utf8),
+              !xml.contains("\u{0000}"), !xml.uppercased().contains("<!ENTITY") else { throw Invalid.format }
+        let receiver = Reader()
+        let parser = XMLParser(data: data)
+        parser.shouldResolveExternalEntities = false
+        parser.externalEntityResolvingPolicy = .never
+        parser.delegate = receiver
+        let parsed = parser.parse()
+        if let failure = receiver.failure { throw failure }
+        guard parsed, receiver.parts == 1, !receiver.notes.isEmpty else { throw Invalid.format }
+        return Selection(title: String(title.prefix(72)), pitches: receiver.notes)
+    }
+
+    static func save(_ selection: Selection?) {
+        if let selection {
+            UserDefaults.standard.set(["title":selection.title, "pitches":selection.pitches], forKey: defaultsKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: defaultsKey)
+        }
+    }
+
+    private final class Reader: NSObject, XMLParserDelegate {
+        private var stack: [String] = []
+        private var buffer = ""
+        private var note: Note?
+        private var voice: String?
+        private(set) var notes: [Int] = []
+        private(set) var failure: Invalid?
+        private(set) var parts = 0
+
+        private struct Note {
+            var step: String?
+            var octave: Int?
+            var alter = 0
+            var rest = false
+        }
+
+        private func reject(_ reason: Invalid, _ parser: XMLParser) {
+            failure = reason
+            parser.abortParsing()
+        }
+
+        func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?,
+                    qualifiedName qName: String?, attributes attributeDict: [String: String]) {
+            let parent = stack.last
+            if (stack.isEmpty && elementName != "score-partwise") || stack.count > 40 {
+                reject(.format, parser); return
+            }
+            if elementName == "part" && parent == "score-partwise" {
+                parts += 1
+                guard parts == 1 else { reject(.unsupported, parser); return }
+            }
+            if ["backup", "forward", "repeat", "ending", "transpose", "octave-shift"].contains(elementName)
+                || (note != nil && ["chord", "grace", "cue", "tie", "unpitched"].contains(elementName)) {
+                reject(.unsupported, parser); return
+            }
+            if elementName == "note" && parent == "measure" && stack.dropLast().last == "part" { note = Note() }
+            if elementName == "rest" && parent == "note" { note?.rest = true }
+            stack.append(elementName)
+            buffer = ""
+        }
+
+        func parser(_ parser: XMLParser, foundCharacters string: String) { buffer += string }
+
+        func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?,
+                    qualifiedName qName: String?) {
+            _ = stack.popLast()
+            let parent = stack.last
+            let text = buffer.trimmingCharacters(in: .whitespacesAndNewlines)
+            buffer = ""
+            if elementName == "staves" && parent == "attributes", text != "1" {
+                reject(.unsupported, parser); return
+            }
+            guard var current = note else { return }
+            if parent == "pitch" {
+                switch elementName {
+                case "step": current.step = text
+                case "octave": current.octave = Int(text)
+                case "alter":
+                    guard let alter = Double(text), alter.isFinite, (-2.0...2.0).contains(alter),
+                          alter.rounded() == alter else { reject(.unsupported, parser); return }
+                    current.alter = Int(alter)
+                default: break
+                }
+                note = current
+            }
+            if elementName == "staff" && parent == "note" && text != "1" {
+                reject(.unsupported, parser); return
+            }
+            if elementName == "voice" && parent == "note" {
+                if let voice, voice != text { reject(.unsupported, parser); return }
+                voice = text
+            }
+            guard elementName == "note", parent == "measure" else { return }
+            note = nil
+            guard !current.rest else { return }
+            let semitones = ["C":0, "D":2, "E":4, "F":5, "G":7, "A":9, "B":11]
+            guard let step = current.step, let offset = semitones[step],
+                  let octave = current.octave, (-1...9).contains(octave) else { reject(.format, parser); return }
+            let pitch = (octave + 1) * 12 + offset + current.alter
+            guard (0...127).contains(pitch), notes.count < LAMPianoScore.maxNotes else { reject(.limits, parser); return }
+            notes.append(pitch)
+        }
+    }
 }
