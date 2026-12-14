@@ -6,6 +6,9 @@ import QuartzCore
 import Vision
 import AVKit
 import AudioToolbox
+#if canImport(libtesseract)
+import libtesseract
+#endif
 
 /// Raphaël's local motion-design pilot. Present as a sheet only after an explicit user tap.
 @available(iOS 16.0, *)
@@ -359,6 +362,69 @@ private struct MotionDubCueCoverage {
     }
 }
 
+#if canImport(libtesseract)
+/// An isolated, on-device OCR session. No image or subtitle data leaves the app.
+private final class MotionHebrewOCR {
+    private let handle: OpaquePointer
+    private var previous: [UInt8] = []
+    private var previousResult = ""
+
+    init?() {
+        guard let directory = Bundle.main.url(forResource: "heb", withExtension: "traineddata")?.deletingLastPathComponent(),
+              let handle = TessBaseAPICreate() else { return nil }
+        guard TessBaseAPIInit3(handle, directory.path, "heb") == 0 else {
+            TessBaseAPIDelete(handle)
+            return nil
+        }
+        self.handle = handle
+        TessBaseAPISetPageSegMode(handle, PSM_SINGLE_BLOCK)
+    }
+
+    deinit { TessBaseAPIDelete(handle) }
+
+    func text(in image: CGImage) -> String {
+        let crop = CGRect(x: Double(image.width) * 0.05, y: Double(image.height) * 0.62,
+                          width: Double(image.width) * 0.90, height: Double(image.height) * 0.34).integral
+        guard let strip = image.cropping(to: crop) else { return "" }
+        let width = min(1728, strip.width * 3)
+        let height = max(1, strip.height * width / strip.width)
+        var pixels = [UInt8](repeating: 0, count: width * height)
+        let drew = pixels.withUnsafeMutableBytes { raw -> Bool in
+            guard let context = CGContext(data: raw.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                          bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
+                                          bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            context.interpolationQuality = .high
+            context.draw(strip, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard drew, let low = pixels.min(), let high = pixels.max(), Int(high) - Int(low) >= 24 else {
+            return ""
+        }
+
+        // White captions on a dark background benefit from crisp, dark strokes.
+        // Leave other contrast patterns in grayscale for the recognizer.
+        let margin = pixels[0] <= 110 && pixels[width - 1] <= 110
+        if margin && high >= 200 {
+            for i in pixels.indices { pixels[i] = pixels[i] > 140 ? 0 : 255 }
+        }
+        if previous == pixels { return previousResult }
+        previous = pixels
+        previousResult = pixels.withUnsafeBufferPointer { raw -> String in
+            guard let bytes = raw.baseAddress else { return "" }
+            TessBaseAPISetImage(handle, bytes, Int32(width), Int32(height), 1, Int32(width))
+            defer { TessBaseAPIClear(handle) }
+            guard TessBaseAPIRecognize(handle, nil) == 0, TessBaseAPIMeanTextConf(handle) >= 44,
+                  let text = TessBaseAPIGetUTF8Text(handle) else { return "" }
+            defer { TessDeleteText(text) }
+            let lines = String(cString: text).split(whereSeparator: \.isWhitespace)
+            let clean = lines.joined(separator: " ")
+            return MotionDubAnalysis.hasHebrew(clean) ? clean : ""
+        }
+        return previousResult
+    }
+}
+#endif
+
 private enum MotionDubAnalysis {
     private static let pcmRate = 16_000
 
@@ -461,10 +527,16 @@ private enum MotionDubAnalysis {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true
-        guard let locale = try request.supportedRecognitionLanguages().first(where: {
-            $0 == "he" || $0.hasPrefix("he-")
-        }) else { throw MotionDubError.unsupportedOCR }
-        request.recognitionLanguages = [locale]
+        let locale = (try? request.supportedRecognitionLanguages())?.first {
+            $0 == "he" || $0 == "iw" || $0.hasPrefix("he-") || $0.hasPrefix("iw-")
+        }
+        #if canImport(libtesseract)
+        let fallback = locale == nil ? MotionHebrewOCR() : nil
+        guard locale != nil || fallback != nil else { throw MotionDubError.unsupportedOCR }
+        #else
+        guard locale != nil else { throw MotionDubError.unsupportedOCR }
+        #endif
+        if let locale { request.recognitionLanguages = [locale] }
         request.regionOfInterest = CGRect(x: 0.05, y: 0.04, width: 0.90, height: 0.34)
         let images = AVAssetImageGenerator(asset: asset)
         images.appliesPreferredTrackTransform = true
@@ -478,6 +550,9 @@ private enum MotionDubAnalysis {
             let frame = CMTime(seconds: second, preferredTimescale: 600) + range.start
             guard let image = try? images.copyCGImage(at: frame, actualTime: nil) else { continue }
             let text: String = autoreleasepool {
+                #if canImport(libtesseract)
+                if let fallback { return fallback.text(in: image) }
+                #endif
                 guard (try? VNImageRequestHandler(cgImage: image, options: [:]).perform([request])) != nil else { return "" }
                 return (request.results ?? []).sorted { $0.boundingBox.midY > $1.boundingBox.midY }
                     .compactMap { $0.topCandidates(1).first }

@@ -3,7 +3,7 @@ on:
   push:
     branches: [qa/lam-video-reportage-ocr]
     paths:
-      - .github/workflows/lam-video-reportage-long.yml
+      - .github/workflows/lam-video-reportage-ocr.yml
       - .github/fixtures/studio-dub-ocr/**
       - SarahIA/SarahIA/Views/MotionDesignStudioView.swift
 permissions:
@@ -29,7 +29,7 @@ jobs:
           echo "DUB_SIM=$sim" >> "$GITHUB_ENV"
           xcrun simctl boot "$sim"
 
-      - name: Build the unchanged Studio source for iOS Simulator
+      - name: Build the Studio OCR candidate for iOS Simulator
         shell: bash
         run: |
           set -euo pipefail
@@ -38,7 +38,13 @@ jobs:
           fixture=.github/fixtures/studio-dub-ocr
           app=SarahIA/SarahIA
           cat "$app/Views/MotionDesignStudioView.swift" "$fixture/SimulatorProbe.swift" > "$RUNNER_TEMP/StudioProbe.swift"
-          xcrun --sdk iphonesimulator swiftc -swift-version 5 -parse-as-library \
+          curl --retry 2 -fLsS https://github.com/caetanonetodev/libtesseract/releases/download/1.0.0/libtesseract-1.0.0.xcframework.zip -o "$RUNNER_TEMP/tess.zip"
+          echo "8ba1efff4945c5d0dbdec0a274ce44d4b74d34a3e9f5d649f0ebf7d6e8e7b265  $RUNNER_TEMP/tess.zip" | shasum -c -a 256
+          unzip -q "$RUNNER_TEMP/tess.zip" '*/ios-arm64_x86_64-simulator/*' -d "$RUNNER_TEMP/ocr"
+          tess="$RUNNER_TEMP/ocr/libtesseract.xcframework/ios-arm64_x86_64-simulator"
+          curl --retry 2 -fLsS https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/923915d4ced2a7235221788285785a29c4a42d4a/heb.traineddata -o "$out/heb.traineddata"
+          echo "11f9e43ab227f786352a50f75c94c2e9906f1baba86d93276da19da7ce0904db  $out/heb.traineddata" | shasum -c -a 256
+          xcrun --sdk iphonesimulator swiftc -F "$tess" -framework libtesseract -lc++ -lz -swift-version 5 -parse-as-library \
             -target "$(uname -m)-apple-ios16.0-simulator" \
             -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
             "$RUNNER_TEMP/StudioProbe.swift" "$app/Services/TranslationEngine.swift" \
