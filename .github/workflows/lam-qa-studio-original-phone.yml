@@ -1,5 +1,6 @@
 name: LAM Studio - Vérifier le téléphone préchargé au lancement
 
+# Recheck after separating the SwiftUI coordinator from the WebKit runtime.
 on:
   push:
     branches: [qa/lam-studio-launch-preload]
