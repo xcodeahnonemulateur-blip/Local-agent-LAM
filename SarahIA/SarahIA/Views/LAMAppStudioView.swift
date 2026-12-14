@@ -1688,17 +1688,17 @@ private struct StudioInstantPhone: View {
 @MainActor
 enum LAMStudioPhoneWarmup {
     private static var started = false
-    private static var spare: (WKWebView, StudioHTMLPhone.Coordinator)?
+    private static var spare: (WKWebView, StudioHTMLPhone.Runtime)?
 
     static func start() {
         guard !started else { return }
         guard let file = StudioHTMLPhone.bundledFile else { return }
         started = true
-        let runtime = StudioHTMLPhone.Coordinator(file: file)
+        let runtime = StudioHTMLPhone.Runtime(file: file)
         spare = (StudioHTMLPhone.makeWebView(file: file, runtime: runtime, initial: nil), runtime)
     }
 
-    fileprivate static func take(file: URL) -> (WKWebView, StudioHTMLPhone.Coordinator)? {
+    fileprivate static func take(file: URL) -> (WKWebView, StudioHTMLPhone.Runtime)? {
         started = true // Do not start a second phone if the Studio already opened.
         guard let spare, spare.1.matches(file) else { return nil }
         self.spare = nil
@@ -1746,20 +1746,20 @@ private struct StudioHTMLPhone: UIViewRepresentable {
         return try? encoder.encode(Payload(project: project, screenID: screenID, editing: editing, selectedID: selectedID, show: show))
     }
 
-    final class Mount {
-        var runtime: Coordinator?
+    final class Coordinator {
+        var runtime: Runtime?
     }
 
-    func makeCoordinator() -> Mount { Mount() }
+    func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> WKWebView {
         let initial = payload
         let view: WKWebView
-        let runtime: Coordinator
+        let runtime: Runtime
         if let warmed = LAMStudioPhoneWarmup.take(file: file) {
             (view, runtime) = warmed
         } else {
-            runtime = Coordinator(file: file)
+            runtime = Runtime(file: file)
             view = Self.makeWebView(file: file, runtime: runtime, initial: initial)
             runtime.applied = initial
         }
@@ -1771,7 +1771,7 @@ private struct StudioHTMLPhone: UIViewRepresentable {
         return view
     }
 
-    static func makeWebView(file: URL, runtime: Coordinator, initial: Data?) -> WKWebView {
+    static func makeWebView(file: URL, runtime: Runtime, initial: Data?) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
@@ -1805,12 +1805,12 @@ private struct StudioHTMLPhone: UIViewRepresentable {
         runtime.synchronize(view)
     }
 
-    static func dismantleUIView(_ view: WKWebView, coordinator: Mount) {
+    static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
         coordinator.runtime?.detach(view)
         coordinator.runtime = nil
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+    final class Runtime: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
         private let file: URL
         private var loaded = false
         private var updating = false
