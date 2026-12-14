@@ -35,7 +35,6 @@ jobs:
           xcrun simctl list -j runtimes | tee "$LAM_SIM_ARTIFACTS/runtimes.json"
           python3 .github/scripts/test_lam_studio_file_exchange.py
           python3 .github/scripts/test_lam_studio_code_handoff.py
-          python3 .github/scripts/lam_qa_1236_devices.py patch
           python3 - <<'PY'
           from pathlib import Path
           p = Path("SarahIA/SarahIA/SarahIAApp.swift")
@@ -59,8 +58,12 @@ jobs:
           s = p.read_text()
           a = '        "iPad": ROOT / ".maestro/ipad-translate-live.yaml",\n'
           assert s.count(a) == 1 and s.count('"compact-toolbar.yaml"') == 1
-          p.write_text(s.replace(a, "").replace('"compact-toolbar.yaml"', '"studio-file-exchange.yaml"'))
+          root = "UIHostingController(rootView: LAMAppLanguageRoot(ContentView()))"
+          wrapped = "UIHostingController(rootView: LAMAppLanguageRoot(LAMStudioIncomingHost(content: ContentView())))"
+          assert s.count(root) == 2, "Compact test patch anchors changed"
+          p.write_text(s.replace(a, "").replace('"compact-toolbar.yaml"', '"studio-file-exchange.yaml"').replace(root, wrapped))
           PY
+          python3 .github/scripts/lam_qa_1236_devices.py patch
 
       - name: Compiler les bibliothèques natives pour simulateur
         run: |
