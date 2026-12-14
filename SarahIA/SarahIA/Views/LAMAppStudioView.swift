@@ -2097,7 +2097,7 @@ private enum LAMStudioImportType {
 
 private enum LAMStudioIncomingPayload: Sendable {
     case project(StudioProject)
-    case html(String)
+    case html(text: String, sourceExcerpt: String, isExcerpt: Bool)
     case failure(String)
 }
 
@@ -2173,7 +2173,8 @@ final class LAMStudioIncomingFiles: ObservableObject {
                 let utf8 = String(data: bytes, encoding: .utf8) ?? String(data: bytes, encoding: .utf16)
                 guard let utf8 else { return .failure("Le HTML doit être enregistré en UTF-8 ou UTF-16.") }
                 let text = LAMStudioFileRules.textFromHTML(utf8)
-                return .html(text)
+                let (source, truncated) = LAMStudioFileRules.excerpt(utf8)
+                return .html(text: text, sourceExcerpt: source, isExcerpt: truncated)
             }
             let project = try JSONDecoder().decode(StudioProject.self, from: bytes)
             guard LAMAppStudioView.isValidImport(project) else { throw CocoaError(.fileReadCorruptFile) }
@@ -2204,8 +2205,7 @@ final class LAMStudioIncomingFiles: ObservableObject {
         guard current?.id == item.id else { return }
         let attachment: LAMStudioChatAttachment
         switch item.payload {
-        case .html(let text):
-            let (excerpt, isExcerpt) = LAMStudioFileRules.excerpt(text)
+        case .html(_, let excerpt, let isExcerpt):
             attachment = LAMStudioChatAttachment(fileName: item.fileName, kind: .html,
                                                  projectID: nil, excerpt: excerpt, isExcerpt: isExcerpt)
         case .project(var project):
@@ -2341,7 +2341,7 @@ private struct LAMStudioIncomingReview: View {
                     openedProject = copy
                 }.buttonStyle(.borderedProminent)
             }.padding()
-        case .html(let text):
+        case .html(let text, _, _):
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     Label("Aperçu HTML sécurisé (texte)", systemImage: "lock.shield").font(.headline)
