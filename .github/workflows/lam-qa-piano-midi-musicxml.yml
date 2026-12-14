@@ -1,4 +1,5 @@
 name: LAM QA - Piano Live et MusicXML
+# Recheck with the Swift test fixture scoped to its private lesson type.
 
 on:
   push:

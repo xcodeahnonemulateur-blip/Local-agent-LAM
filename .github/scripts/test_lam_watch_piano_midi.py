@@ -61,7 +61,7 @@ precondition(pianoNoteOn(0x2090bc64) == nil) // malformed pitch
 precondition(pianoNoteOn(0x20903c80) == nil) // malformed velocity
 precondition(pianoNoteOn(0x30903c64) == nil) // not a MIDI 1 channel-voice message
 precondition(pianoNoteOn(0x20B03c64) == nil) // control change
-var lesson = WatchPianoLesson()
+private var lesson = WatchPianoLesson()
 precondition(lesson.target == 60)
 lesson.play(72) // right name, wrong octave
 precondition(!lesson.correct && lesson.target == 60)
