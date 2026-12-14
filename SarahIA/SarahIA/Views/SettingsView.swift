@@ -2700,8 +2700,7 @@ private struct PianoBluetoothPicker: View {
             }
             Button("Annuler", role: .cancel) { preview = nil }
         } message: { score in
-            Text(score.title + " · " + String(score.pitches.count) + " notes\n" + score.pitches.prefix(10).map(pitchName).joined(separator: " · ") +
-                 "\nLa partition sera chargée au prochain démarrage de Piano Live.")
+            Text(scorePreviewText(score))
         }
         .sheet(isPresented: $showsBluetooth) {
             NavigationView {
@@ -2716,6 +2715,13 @@ private struct PianoBluetoothPicker: View {
             }
             .navigationViewStyle(.stack)
         }
+    }
+
+    private func scorePreviewText(_ score: LAMPianoScore.Selection) -> String {
+        let header = "\(score.title) · \(score.pitches.count) notes"
+        let pitches: [String] = score.pitches.prefix(10).map { pitchName($0) }
+        let notes = pitches.joined(separator: " · ")
+        return [header, notes, "La partition sera chargée au prochain démarrage de Piano Live."].joined(separator: "\n")
     }
 
     private func pitchName(_ note: Int) -> String {
