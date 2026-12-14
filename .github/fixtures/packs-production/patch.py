@@ -16,6 +16,18 @@ def once(old, new):
     global pack
     assert pack.count(old) == 1, old
     pack = pack.replace(old, new, 1)
+once("    static var memory: UInt64 { ProcessInfo.processInfo.physicalMemory }",
+     """    static var memory: UInt64 {
+        #if targetEnvironment(simulator) && DEBUG
+        if ProcessInfo.processInfo.environment["LAM_PACK_QA_LITE"] == "1" { return 3_000_000_000 }
+        #endif
+        return ProcessInfo.processInfo.physicalMemory
+    }""")
+once('        if let simulated = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] {',
+     """        #if DEBUG
+        if ProcessInfo.processInfo.environment["LAM_PACK_QA_LITE"] == "1" { return "iPhone11,8" }
+        #endif
+        if let simulated = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] {""")
 def instrument(old, phase):
     lines = old.splitlines()
     line = lines[-1]

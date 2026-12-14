@@ -1,1 +1,1 @@
-Compare CPU-only inference in simulator with previous Metal stall; same installation and input
+2026-12-14 lite-profile native pack QA

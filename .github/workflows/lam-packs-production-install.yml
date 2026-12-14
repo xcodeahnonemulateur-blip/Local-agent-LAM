@@ -97,7 +97,7 @@ jobs:
           APP_ID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP_PATH/Info.plist")
           xcrun simctl install "$SIM" "$APP_PATH"
           touch "$LAM_SIM_ARTIFACTS/app-stdout.txt" "$LAM_SIM_ARTIFACTS/app-stderr.txt"
-          SIMCTL_CHILD_LAM_PACK_QA=1 xcrun simctl launch --stdout="$PWD/$LAM_SIM_ARTIFACTS/app-stdout.txt" --stderr="$PWD/$LAM_SIM_ARTIFACTS/app-stderr.txt" "$SIM" "$APP_ID"
+          SIMCTL_CHILD_LAM_PACK_QA=1 SIMCTL_CHILD_LAM_PACK_QA_LITE=1 xcrun simctl launch --stdout="$PWD/$LAM_SIM_ARTIFACTS/app-stdout.txt" --stderr="$PWD/$LAM_SIM_ARTIFACTS/app-stderr.txt" "$SIM" "$APP_ID"
           DATA=$(xcrun simctl get_app_container "$SIM" "$APP_ID" data)
           export DATA
           python3 - <<'PY'
@@ -115,7 +115,7 @@ jobs:
           def checksum(r):
               base = data / "Library/Application Support/SarahEngine/ios-v0.1.1"
               model = base / r["model"]
-              assert r["model"] in ("qwen2.5-0.5b-instruct-q4_k_m.gguf", "qwen2.5-1.5b-instruct-q4_k_m.gguf"), r
+              assert r["model"] == "qwen2.5-0.5b-instruct-q4_k_m.gguf" and r["tier"] == "Lite" and r["identifier"] == "iPhone11,8" and r["expectedBytes"] == 491400032, r
               assert model.stat().st_size == r["expectedBytes"], r
               h = hashlib.sha256()
               with model.open("rb") as f:
