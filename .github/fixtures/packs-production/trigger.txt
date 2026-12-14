@@ -1,1 +1,1 @@
-Compare background mirror retry and foreground four-byte control
+Exercise pack validation and actual local Chat on simulator; use foreground-only QA transport

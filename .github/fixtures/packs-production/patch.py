@@ -54,8 +54,12 @@ once("        let statusCode = responseErrors.removeValue(forKey: id)",
      """        let statusCode = responseErrors.removeValue(forKey: id)
         LAMPackQATrace.event("complete", failure, ["task": id, "bytes": task.countOfBytesReceived,
             "http": (task.response as? HTTPURLResponse)?.statusCode ?? statusCode ?? 0])""")
-policy = "case .timedOut, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed, .networkConnectionLost:"
-assert head.count(policy) == 1
-# Candidate retry behavior only in the unsigned diagnostic app.
-head = head.replace(policy, "case .unknown, .timedOut, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed, .networkConnectionLost:", 1)
+once("        let config = URLSessionConfiguration.background(withIdentifier: Self.backgroundIdentifier)",
+     """        // Simulator QA transport only; exercise the original delegate and verification pipeline.
+        let foregroundQA = ProcessInfo.processInfo.environment["LAM_PACK_QA"] == "1"
+        let config = foregroundQA ? URLSessionConfiguration.ephemeral :
+            URLSessionConfiguration.background(withIdentifier: Self.backgroundIdentifier)
+        LAMPackQATrace.event("transport", nil, ["foregroundQA": foregroundQA])""")
+once("        config.sessionSendsLaunchEvents = true",
+     "        if !foregroundQA { config.sessionSendsLaunchEvents = true }")
 installer.write_text(head + pack + "\n" + Path(".github/fixtures/packs-production/Trace.swift").read_text())

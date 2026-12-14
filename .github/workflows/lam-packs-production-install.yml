@@ -1,4 +1,4 @@
-name: LAM QA - Installation du pack et réponse iPhone
+name: LAM QA - Intégrité du pack et Chat via transport simulateur au premier plan
 
 on:
   push:
@@ -138,7 +138,7 @@ jobs:
                           h.update(block)
                   assert h.hexdigest() == r["sha256"] == (base / (r["model"]+".verified")).read_text(), r
                   assert r["bytes"] > 0, "No live transfer progress observed"
-                  print("Fresh network download, verified marker, independently rehashed and answered.",flush=True)
+                  print("Foreground QA transfer only; verified by production delegate, independently rehashed and answered.",flush=True)
                   break
               if r["stage"] not in ("transferring", "installed"):
                   raise SystemExit("Pack QA stage: " + r["stage"])
