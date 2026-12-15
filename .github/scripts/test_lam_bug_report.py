@@ -10,13 +10,13 @@ REPORT = (APP / "Views/LAMBugReportView.swift").read_text()
 
 
 def without_pilot_flags(source):
-    """Keep declarations active if DEBUG + LAM_BUG_RELAY_PILOT is absent."""
+    """Keep declarations active if LAM_BUG_RELAY_PILOT is absent."""
     guards = []
     remaining = []
     for line in source.splitlines():
         stripped = line.strip()
         if stripped.startswith("#if "):
-            guards.append(stripped == "#if DEBUG && LAM_BUG_RELAY_PILOT")
+            guards.append(stripped == "#if LAM_BUG_RELAY_PILOT")
         elif stripped == "#else" and guards:
             # Only pilot gates can be hiding lines in this source; leave availability tests alone.
             if guards[-1]:
@@ -94,6 +94,21 @@ class BugReportContracts(unittest.TestCase):
         self.assertIn('return action()', REPORT)
         self.assertIn('notice?.isHidden = true', REPORT)
 
+    def test_pilot_sends_only_previewed_images_after_consent(self):
+        for marker in ('Button("Confirmer l’envoi") { beginPilotSend() }',
+                       'for (index, capture) in draft.captures.enumerated()',
+                       'screenshots: images.isEmpty ? nil : images',
+                       'screenshots_approved: images.isEmpty ? nil : true',
+                       'LAMReportPNG.criticalChunks(rendered)',
+                       'captureSection.disabled(pilotBusy || store.draft.delivery != nil)',
+                       'static let maxImageBytes = 192 * 1024',
+                       'static let maxBodyBytes = 540 * 1024'):
+            self.assertIn(marker, REPORT)
+        conv = REPORT.index('guard let png = pngForUpload(capture)')
+        self.assertLess(conv, REPORT.index('images.append(png.base64EncodedString())'))
+        self.assertIn('throw LAMRelayPilotError.invalidCapture(index + 1)', REPORT)
+        self.assertIn('guard payload.count <= LAMReportTextDelivery.maxBodyBytes', REPORT)
+
     def test_pilot_fails_closed_and_keeps_stable_bytes_until_receipt(self):
         disabled = without_pilot_flags(REPORT)
         for marker in ("https://lam-bug-relay.yoelcohen069.workers.dev", "LAMRelayPilot.enroll",
@@ -105,21 +120,48 @@ class BugReportContracts(unittest.TestCase):
                        'case enroll = "/v1/enroll", reports = "/v1/reports"',
                        "uuidString.lowercased()", "$0.delivery = delivery",
                        "delivery.deviceID == credential.deviceID", "body: delivery.body",
-                       'sendLabel("Envoyer le texte seul")', 'host + endpoint.rawValue'):
+                       'sendLabel("Envoyer")', 'host + endpoint.rawValue'):
             self.assertIn(marker, REPORT)
         self.assertLess(REPORT.index("$0.delivery = delivery"), REPORT.index("switch try await LAMRelayPilot.send"))
         self.assertLess(REPORT.index("case .confirmed:", REPORT.index("switch try await LAMRelayPilot.send")), REPORT.index("$0.delivery?.confirmed = true"))
         body = REPORT.split("private struct ReportBody: Encodable")[1].split("private static var now")[0]
         self.assertNotIn("captures", body)
-        self.assertNotIn("screenshots", body)
+        self.assertIn("let screenshots: [String]?", body)
+        self.assertIn("let screenshots_approved: Bool?", body)
         self.assertIn("sent_by_user = true", body)
         self.assertNotIn("SLACK_BOT_TOKEN", REPORT)
 
     @unittest.skipUnless(shutil.which("swift"), "Swift indisponible")
+    def test_outgoing_png_removes_metadata_and_refuses_unsafe_layout(self):
+        helper = REPORT.split("// MARK: - Outgoing PNG (Foundation-only fixture)")[1]
+        helper = helper.split("// MARK: - Bounded local report draft (Foundation-only fixture)")[0]
+        fixture = r"""
+func chunk(_ type: String, _ bytes: [UInt8]) -> [UInt8] {
+    [0, 0, 0, UInt8(bytes.count)] + Array(type.utf8) + bytes + [0, 0, 0, 0]
+}
+let sig: [UInt8] = [137, 80, 78, 71, 13, 10, 26, 10]
+let ihdr = chunk("IHDR", [0,0,0,1, 0,0,0,1, 8,2,0,0,0])
+let idat = chunk("IDAT", [120,156,1,2])
+let iend = chunk("IEND", [])
+let out = Data(sig + ihdr + idat + iend)
+let tagged = Data(sig + ihdr + chunk("iCCP", Array("metadata".utf8)) + idat + iend)
+precondition(LAMReportPNG.criticalChunks(tagged) == out)
+precondition(LAMReportPNG.criticalChunks(Data(sig + ihdr + chunk("ABCD", []) + idat + iend)) == nil)
+precondition(LAMReportPNG.criticalChunks(out.dropLast()) == nil)
+precondition(LAMReportPNG.criticalChunks(out + Data([0])) == nil)
+let gray = chunk("IHDR", [0,0,0,1, 0,0,0,1, 8,0,0,0,0])
+precondition(LAMReportPNG.criticalChunks(Data(sig + gray + idat + iend)) == nil)
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            case = Path(tmp) / "main.swift"
+            case.write_text("import Foundation\n" + helper + fixture)
+            subprocess.run(["swift", str(case)], check=True, timeout=30)
+
+    @unittest.skipUnless(shutil.which("swift"), "Swift indisponible")
     def test_mock_relay_response_and_exact_proof_envelope(self):
         model = REPORT.split("// MARK: - Bounded local report draft (Foundation-only fixture)")[1]
-        model = model.split("#if DEBUG && LAM_BUG_RELAY_PILOT")[0]
-        fixture = """
+        model = model.split("#if LAM_BUG_RELAY_PILOT")[0]
+        fixture = r"""
 let device = "0123456789abcdef0123456789abcdef"
 let reportID = "7e0f7506-dbed-4800-9e6f-f419e339fd7a"
 let digest = String(repeating: "a", count: 64)
@@ -151,8 +193,8 @@ precondition(retry.delivery == original && retry.captures == kept.captures)
     @unittest.skipUnless(shutil.which("swift"), "Swift indisponible")
     def test_local_draft_does_not_replace_first_capture_and_round_trips(self):
         parts = REPORT.split("// MARK: - Bounded local report draft (Foundation-only fixture)")[1]
-        model = parts.split("#if DEBUG && LAM_BUG_RELAY_PILOT")[0]
-        fixture = """
+        model = parts.split("#if LAM_BUG_RELAY_PILOT")[0]
+        fixture = r"""
 var value = LAMReportDraft()
 let first = Data([1, 2, 3])
 let second = Data([4, 5, 6])
@@ -197,8 +239,8 @@ try FileManager.default.removeItem(at: directory)
 
     @unittest.skipUnless(shutil.which("swift"), "Swift indisponible")
     def test_one_deliberate_shake_rejects_small_motion_and_repeats(self):
-        timing = REPORT.split("// MARK: - Deliberate shake fixture (Swift without UIKit)")[1].split("// MARK: - Foreground-only Core Motion listener")[0]
-        fixture = """
+        timing = REPORT.split("// MARK: - Deliberate shake fixture (Swift without UIKit)")[1].split("// MARK: - Outgoing PNG (Foundation-only fixture)")[0]
+        fixture = r"""
 func verify(_ name: String, _ points: [(Double, Double, Double, Double)], _ expected: [Double]) {
     var detector = LAMSingleShake()
     let found = points.compactMap { sample -> Double? in
