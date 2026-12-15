@@ -31,91 +31,449 @@ private enum WatchPalette {
     static let panel = Color(red: 0.12, green: 0.10, blue: 0.23)
 }
 
-struct WatchHomeView: View {
-    @EnvironmentObject private var link: SarahiaWatchLink
+// MARK: - Watch home carousel model (Foundation-only helpers)
 
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 9) {
-                    HStack(spacing: 5) {
-                        Image(systemName: "infinity")
-                            .font(.title2.weight(.bold))
-                            .foregroundStyle(WatchPalette.violet)
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text("Sarahia").font(.headline)
-                            Text("Local Agent LLM").font(.system(size: 10))
-                                .foregroundStyle(.secondary)
-                        }
-                    }.padding(.vertical, 7)
+private enum WatchHomeCard: String, CaseIterable, Identifiable {
+    case translate, voice, piano
 
-                    NavigationLink {
-                        WatchListeningView(mode: .voice)
-                    } label: {
-                        WatchMenuRow(icon: "mic", title: "Parler avec Sarahia", prominent: true)
-                    }.buttonStyle(.plain)
+    var id: String { rawValue }
 
-                    NavigationLink {
-                        WatchListeningView(mode: .translate)
-                    } label: {
-                        WatchMenuRow(icon: "character.book.closed", title: "Translate Live")
-                    }.buttonStyle(.plain)
-
-                    NavigationLink {
-                        WatchPianoView()
-                    } label: {
-                        WatchMenuRow(icon: "pianokeys", title: "Piano Live")
-                    }.buttonStyle(.plain)
-
-                    NavigationLink {
-                        WatchAgentsView()
-                    } label: {
-                        WatchMenuRow(icon: "ellipsis", title: "Autres agents")
-                    }.buttonStyle(.plain)
-
-                    if !link.reachable {
-                        Label("Ouvre Sarahia sur l’iPhone", systemImage: "iphone.slash")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.orange)
-                            .multilineTextAlignment(.center)
-                    }
-                }
-                .padding(.horizontal, 4)
-            }
-            .navigationBarHidden(true)
-            .background(.black)
+    /// Keep a stable order for ties and omit duplicate or obsolete saved identifiers.
+    static func ordered(manual: String, usage: [Self: Int]) -> [Self] {
+        let saved = manual.split(separator: ",").compactMap { Self(rawValue: String($0)) }
+        if !saved.isEmpty {
+            var used = Set<Self>()
+            return (saved + allCases).filter { used.insert($0).inserted }
         }
-        .tint(.white)
+        return allCases.enumerated().sorted { left, right in
+            let a = usage[left.element, default: 0]
+            let b = usage[right.element, default: 0]
+            return a == b ? left.offset < right.offset : a > b
+        }.map { $0.element }
+    }
+
+    static func moving(_ cards: [Self], from: Int, to: Int) -> [Self] {
+        guard cards.indices.contains(from), cards.indices.contains(to), from != to else { return cards }
+        var result = cards
+        let card = result.remove(at: from)
+        result.insert(card, at: to)
+        return result
+    }
+
+    static func dragTarget(_ start: Int, translation: Double, stride: Double, count: Int) -> Int {
+        guard count > 0, stride.isFinite, stride > 0, translation.isFinite else { return start }
+        // Clamp before integer conversion. Each crossed row center changes the target by one.
+        let index = Double(start) + (translation / stride).rounded()
+        return Int(max(0, min(Double(count - 1), index)))
+    }
+
+    static func encode(_ cards: [Self]) -> String {
+        cards.map(\.rawValue).joined(separator: ",")
     }
 }
 
-private struct WatchMenuRow: View {
-    let icon: String
-    let title: String
-    var prominent = false
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: icon)
-                .font(.system(size: 22, weight: .medium))
-                .frame(width: 27)
-            Text(title)
-                .font(.system(size: 15, weight: .semibold))
-                .lineLimit(2)
-                .minimumScaleFactor(0.82)
-            Spacer(minLength: 0)
+// MARK: - Watch home carousel presentation
+
+private extension WatchHomeCard {
+    var title: String {
+        switch self {
+        case .translate: "Translate Live"
+        case .voice: "Parler à Sarah"
+        case .piano: "Piano Live"
         }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .translate: "Hébreu ↔ Français"
+        case .voice: "Assistant vocal"
+        case .piano: "Exercices et notes"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .translate: "arrow.left.arrow.right"
+        case .voice: "waveform"
+        case .piano: "pianokeys"
+        }
+    }
+
+    var panel: Color {
+        switch self {
+        case .translate: Color(red: 0.19, green: 0.125, blue: 0.25)
+        case .voice: Color(red: 0.22, green: 0.125, blue: 0.21)
+        case .piano: Color(red: 0.14, green: 0.145, blue: 0.255)
+        }
+    }
+
+    var accent: Color {
+        switch self {
+        case .translate: Color(red: 0.86, green: 0.66, blue: 1.0)
+        case .voice: Color(red: 1.0, green: 0.66, blue: 0.85)
+        case .piano: Color(red: 0.76, green: 0.73, blue: 1.0)
+        }
+    }
+}
+
+private enum WatchHomeRoute: Hashable {
+    case card(WatchHomeCard)
+    case agents
+}
+
+struct WatchHomeView: View {
+    @EnvironmentObject private var link: SarahiaWatchLink
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("lam.watch.carousel.manualOrder.v1") private var savedOrder = ""
+    @AppStorage("lam.watch.carousel.usage.translate") private var translateUses = 0
+    @AppStorage("lam.watch.carousel.usage.voice") private var voiceUses = 0
+    @AppStorage("lam.watch.carousel.usage.piano") private var pianoUses = 0
+    @FocusState private var crownFocused: Bool
+
+    @State private var path: [WatchHomeRoute] = []
+    @State private var cards = WatchHomeCard.allCases
+    @State private var crownPosition = 0.0
+    @State private var firstAppearance = true
+    @State private var editing = false
+
+    private var selectedIndex: Int {
+        guard crownPosition.isFinite else { return 0 }
+        return Int(max(0, min(Double(cards.count - 1), crownPosition.rounded())))
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            GeometryReader { geometry in
+                let compact = geometry.size.height < 172
+                VStack(spacing: compact ? 3 : 6) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "infinity").foregroundStyle(WatchPalette.violet)
+                        Text("Sarahia").foregroundStyle(.white)
+                        Spacer(minLength: 2)
+                        if !link.reachable {
+                            Image(systemName: "iphone.slash")
+                                .foregroundStyle(.orange)
+                                .accessibilityLabel("Ouvre Sarahia sur l’iPhone")
+                        }
+                    }
+                    .font(.caption.weight(.bold))
+                    .padding(.horizontal, 4)
+
+                    WatchHomePanel(card: cards[selectedIndex], compact: compact) {
+                        open(cards[selectedIndex])
+                    }
+                    .frame(maxHeight: .infinity)
+                    .simultaneousGesture(DragGesture(minimumDistance: 19).onEnded { value in
+                        guard abs(value.translation.width) > abs(value.translation.height),
+                              abs(value.translation.width) > 24 else { return }
+                        moveSelection(by: value.translation.width < 0 ? 1 : -1)
+                    })
+
+                    footer
+                }
+                .padding(.horizontal, 5)
+                .padding(.bottom, compact ? 1 : 3)
+            }
+            .background(.black)
+            .focusable()
+            .focused($crownFocused)
+            .digitalCrownRotation(
+                $crownPosition, from: 0.0, through: Double(WatchHomeCard.allCases.count - 1), by: 1.0,
+                sensitivity: .medium, isContinuous: true, isHapticFeedbackEnabled: true
+            )
+            .navigationBarHidden(true)
+            .onAppear {
+                if firstAppearance {
+                    refreshOrder()
+                    firstAppearance = false
+                }
+                crownFocused = path.isEmpty && !editing
+            }
+            .onChange(of: scenePhase) { _, phase in
+                guard phase == .active, path.isEmpty, !editing else { return }
+                // Respect the current card when returning from another screen. A fresh launch
+                // already starts at index zero and restores the preferred ordering.
+                refreshOrder(keepingSelection: true)
+                crownFocused = true
+            }
+            .onChange(of: path) { _, routes in crownFocused = routes.isEmpty && !editing }
+            .sheet(isPresented: $editing, onDismiss: { crownFocused = path.isEmpty }) {
+                WatchHomeOrderEditor(cards: cards) { order in
+                    let selected = cards[selectedIndex]
+                    savedOrder = WatchHomeCard.encode(order)
+                    cards = order
+                    crownPosition = Double(order.firstIndex(of: selected) ?? 0)
+                }
+            }
+            .navigationDestination(for: WatchHomeRoute.self) { route in
+                switch route {
+                case .card(.translate): WatchListeningView(mode: .translate)
+                case .card(.voice): WatchListeningView(mode: .voice)
+                case .card(.piano): WatchPianoView()
+                case .agents: WatchAgentsView()
+                }
+            }
+        }
+        .tint(.white)
+    }
+
+    private var footer: some View {
+        HStack(spacing: 3) {
+            Button {
+                crownFocused = false
+                editing = true
+            } label: {
+                Image(systemName: "arrow.up.arrow.down")
+                    .font(.system(size: 13, weight: .semibold))
+                    .frame(width: 31, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Réorganiser les cartes")
+            .accessibilityIdentifier("watch.carousel.reorder")
+
+            Spacer(minLength: 0)
+            HStack(spacing: 4) {
+                ForEach(cards) { card in
+                    let index = cards.firstIndex(of: card) ?? 0
+                    Button { select(index) } label: {
+                        Circle()
+                            .fill(index == selectedIndex ? card.accent : .white.opacity(0.34))
+                            .frame(width: index == selectedIndex ? 7 : 5,
+                                   height: index == selectedIndex ? 7 : 5)
+                            .frame(width: 15, height: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(card.title)
+                    .accessibilityAddTraits(index == selectedIndex ? .isSelected : [])
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Cartes")
+            .accessibilityValue("\(cards[selectedIndex].title), \(selectedIndex + 1) sur \(cards.count)")
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: moveSelection(by: 1)
+                case .decrement: moveSelection(by: -1)
+                @unknown default: break
+                }
+            }
+
+            Spacer(minLength: 0)
+            Button {
+                path.append(.agents)
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 15, weight: .semibold))
+                    .frame(width: 31, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Autres agents")
+            .accessibilityIdentifier("watch.carousel.otherAgents")
+        }
+        .buttonStyle(.plain)
         .foregroundStyle(.white)
-        .padding(.horizontal, 12)
-        .frame(height: 59)
-        .background(
-            RoundedRectangle(cornerRadius: 15)
-                .fill(prominent
-                      ? LinearGradient(colors: [WatchPalette.blue.opacity(0.8), WatchPalette.violet.opacity(0.65)],
-                                       startPoint: .leading, endPoint: .trailing)
-                      : LinearGradient(colors: [WatchPalette.panel, WatchPalette.panel],
-                                       startPoint: .leading, endPoint: .trailing))
+    }
+
+    private func select(_ index: Int) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.17)) {
+            crownPosition = Double(index)
+        }
+        crownFocused = true
+    }
+
+    private func moveSelection(by offset: Int) {
+        select((selectedIndex + offset + cards.count) % cards.count)
+    }
+
+    private func refreshOrder(keepingSelection: Bool = false) {
+        let selection = keepingSelection ? cards[selectedIndex] : nil
+        cards = WatchHomeCard.ordered(manual: savedOrder, usage: [
+            .translate: translateUses, .voice: voiceUses, .piano: pianoUses
+        ])
+        crownPosition = Double(selection.flatMap { cards.firstIndex(of: $0) } ?? 0)
+    }
+
+    private func open(_ card: WatchHomeCard) {
+        // Count launches only, not Crown movement, finger swipes, or menu previews.
+        switch card {
+        case .translate: if translateUses < Int.max { translateUses += 1 }
+        case .voice: if voiceUses < Int.max { voiceUses += 1 }
+        case .piano: if pianoUses < Int.max { pianoUses += 1 }
+        }
+        path.append(.card(card))
+    }
+}
+
+private struct WatchHomePanel: View {
+    let card: WatchHomeCard
+    let compact: Bool
+    let open: () -> Void
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            contents(showSubtitle: true, iconSize: compact ? 23 : 35)
+            contents(showSubtitle: false, iconSize: 20)
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, compact ? 4 : 7)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(card.panel, in: RoundedRectangle(cornerRadius: 19))
+        .overlay {
+            RoundedRectangle(cornerRadius: 19).strokeBorder(card.accent.opacity(0.29), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+        .contentShape(Rectangle())
+        .accessibilityIdentifier("watch.carousel.card.\(card.rawValue)")
+    }
+
+    private func contents(showSubtitle: Bool, iconSize: CGFloat) -> some View {
+        VStack(spacing: compact ? 3 : 5) {
+            Image(systemName: card.symbol)
+                .font(.system(size: iconSize, weight: .semibold))
+                .foregroundStyle(card.accent)
+                .accessibilityHidden(true)
+            Text(card.title)
+                .font(.headline.weight(.bold))
+                .minimumScaleFactor(0.72)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            if showSubtitle {
+                Text(card.subtitle)
+                    .font(.caption2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .foregroundStyle(.white.opacity(0.8))
+            }
+            Button(action: open) {
+                Text("Démarrer")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Color.black.opacity(0.86))
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 34)
+                    .background(card.accent, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(card.title)
+            .accessibilityIdentifier("watch.carousel.start")
+        }
+    }
+}
+
+private struct WatchHomeOrderEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var cards: [WatchHomeCard]
+    @GestureState private var drag: Drag?
+    private let save: ([WatchHomeCard]) -> Void
+
+    private struct Drag: Equatable {
+        let card: WatchHomeCard
+        let translation: CGFloat
+    }
+
+    init(cards: [WatchHomeCard], save: @escaping ([WatchHomeCard]) -> Void) {
+        _cards = State(initialValue: cards)
+        self.save = save
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let gap = CGFloat(3)
+            let row = max(29, min(43, (geometry.size.height - 65 - 2 * gap) / 3))
+            let stride = row + gap
+
+            VStack(spacing: gap) {
+                Text("Réorganiser")
+                    .font(.headline.weight(.bold))
+                    .accessibilityAddTraits(.isHeader)
+                ZStack(alignment: .top) {
+                    ForEach(cards) { card in
+                        let index = cards.firstIndex(of: card) ?? 0
+                        item(card, index: index, row: row, stride: stride)
+                            .offset(y: position(of: card, at: index, stride: stride))
+                            .zIndex(drag?.card == card ? 1 : 0)
+                    }
+                }
+                .frame(height: row * CGFloat(cards.count) + gap * CGFloat(cards.count - 1))
+                Button("Terminé") { dismiss() }
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.borderedProminent)
+                    .tint(WatchPalette.violet)
+                    .accessibilityIdentifier("watch.carousel.reorder.done")
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, 5)
+        }
+        .background(.black)
+    }
+
+    private func item(_ card: WatchHomeCard, index: Int, row: CGFloat, stride: CGFloat) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: card.symbol)
+                .foregroundStyle(card.accent)
+                .accessibilityHidden(true)
+            Text(card.title)
+                .font(.caption.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.74)
+            Spacer(minLength: 2)
+            Image(systemName: "line.3.horizontal")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(card.accent)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 7)
+        .frame(height: row)
+        .frame(maxWidth: .infinity)
+        .background(card.panel, in: RoundedRectangle(cornerRadius: 10))
+        .overlay {
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(card.accent.opacity(drag?.card == card ? 0.9 : 0.25), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 5, coordinateSpace: .global)
+                .updating($drag) { value, state, _ in
+                    state = Drag(card: card, translation: value.translation.height)
+                }
+                .onEnded { value in
+                    move(from: index, to: target(for: index, translation: value.translation.height, stride: stride))
+                }
         )
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(card.title)
+        .accessibilityValue("Position \(index + 1) sur \(cards.count)")
+        .accessibilityHint("Glissez la carte ou utilisez les actions pour la déplacer.")
+        .accessibilityAction(named: Text("Monter")) { move(from: index, to: index - 1) }
+        .accessibilityAction(named: Text("Descendre")) { move(from: index, to: index + 1) }
+        .accessibilityIdentifier("watch.carousel.reorder.\(card.rawValue)")
+    }
+
+    private func target(for index: Int, translation: CGFloat, stride: CGFloat) -> Int {
+        WatchHomeCard.dragTarget(index, translation: Double(translation), stride: Double(stride), count: cards.count)
+    }
+
+    private func position(of card: WatchHomeCard, at index: Int, stride: CGFloat) -> CGFloat {
+        guard let drag, let source = cards.firstIndex(of: drag.card) else { return CGFloat(index) * stride }
+        if card == drag.card {
+            let lower = -CGFloat(source) * stride
+            let upper = CGFloat(cards.count - source - 1) * stride
+            return CGFloat(source) * stride + min(upper, max(lower, drag.translation))
+        }
+        let destination = target(for: source, translation: drag.translation, stride: stride)
+        let proposed = WatchHomeCard.moving(cards, from: source, to: destination)
+        return CGFloat(proposed.firstIndex(of: card) ?? index) * stride
+    }
+
+    private func move(from: Int, to: Int) {
+        let updated = WatchHomeCard.moving(cards, from: from, to: to)
+        guard updated != cards else { return }
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) {
+            cards = updated
+        }
+        save(updated)
     }
 }
 
