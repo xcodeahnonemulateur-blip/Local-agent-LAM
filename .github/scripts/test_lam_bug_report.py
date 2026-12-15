@@ -1,1 +1,270 @@
-ZnJvbSBwYXRobGliIGltcG9ydCBQYXRoCmltcG9ydCB1bml0dGVzdAppbXBvcnQgc2h1dGlsCmltcG9ydCBzdWJwcm9jZXNzCmltcG9ydCB0ZW1wZmlsZQoKUk9PVCA9IFBhdGgoX19maWxlX18pLnJlc29sdmUoKS5wYXJlbnRzWzJdIC8gIlNhcmFoSUEiCkFQUCA9IFJPT1QgLyAiU2FyYWhJQSIKUkVQT1JUID0gKEFQUCAvICJWaWV3cy9MQU1CdWdSZXBvcnRWaWV3LnN3aWZ0IikucmVhZF90ZXh0KCkKCgpkZWYgd2l0aG91dF9waWxvdF9mbGFncyhzb3VyY2UpOgogICAgIiIiS2VlcCBkZWNsYXJhdGlvbnMgYWN0aXZlIGlmIExBTV9CVUdfUkVMQVlfUElMT1QgaXMgYWJzZW50LiIiIgogICAgZ3VhcmRzID0gW10KICAgIHJlbWFpbmluZyA9IFtdCiAgICBmb3IgbGluZSBpbiBzb3VyY2Uuc3BsaXRsaW5lcygpOgogICAgICAgIHN0cmlwcGVkID0gbGluZS5zdHJpcCgpCiAgICAgICAgaWYgc3RyaXBwZWQuc3RhcnRzd2l0aCgiI2lmICIpOgogICAgICAgICAgICBndWFyZHMuYXBwZW5kKHN0cmlwcGVkID09ICIjaWYgTEFNX0JVR19SRUxBWV9QSUxPVCIpCiAgICAgICAgZWxpZiBzdHJpcHBlZCA9PSAiI2Vsc2UiIGFuZCBndWFyZHM6CiAgICAgICAgICAgICMgT25seSBwaWxvdCBnYXRlcyBjYW4gYmUgaGlkaW5nIGxpbmVzIGluIHRoaXMgc291cmNlOyBsZWF2ZSBhdmFpbGFiaWxpdHkgdGVzdHMgYWxvbmUuCiAgICAgICAgICAgIGlmIGd1YXJkc1stMV06CiAgICAgICAgICAgICAgICBndWFyZHNbLTFdID0gRmFsc2UKICAgICAgICBlbGlmIHN0cmlwcGVkID09ICIjZW5kaWYiIGFuZCBndWFyZHM6CiAgICAgICAgICAgIGd1YXJkcy5wb3AoKQogICAgICAgIGVsaWYgbm90IGFueShndWFyZHMpOgogICAgICAgICAgICByZW1haW5pbmcuYXBwZW5kKGxpbmUpCiAgICByZXR1cm4gIlxuIi5qb2luKHJlbWFpbmluZykKCgoKY2xhc3MgQnVnUmVwb3J0Q29udHJhY3RzKHVuaXR0ZXN0LlRlc3RDYXNlKToKICAgIGRlZiB0ZXN0X29ubHlfdGhlX2RlbGliZXJhdGVfZm9yZWdyb3VuZF9zaGFrZV9vcGVuc19yZXBvcnQoc2VsZik6CiAgICAgICAgYXBwID0gKEFQUCAvICJTYXJhaElBQXBwLnN3aWZ0IikucmVhZF90ZXh0KCkKICAgICAgICBzZWxmLmFzc2VydEluKCJMQU1GZWVkYmFja1dpbmRvdyh3aW5kb3dTY2VuZTogd2luZG93U2NlbmUpIiwgYXBwKQogICAgICAgIHNlbGYuYXNzZXJ0SW4oInNjZW5lRGlkQmVjb21lQWN0aXZlIiwgYXBwKQogICAgICAgIHNlbGYuYXNzZXJ0SW4oIj8uc3RhcnRSZXBvcnRNb3Rpb24oKSIsIGFwcCkKICAgICAgICBmb3IgbGlmZWN5Y2xlIGluICgic2NlbmVXaWxsUmVzaWduQWN0aXZlIiwgInNjZW5lRGlkRGlzY29ubmVjdCIsICJzY2VuZURpZEVudGVyQmFja2dyb3VuZCIpOgogICAgICAgICAgICBibG9jayA9IGFwcC5zcGxpdCgiZnVuYyAiICsgbGlmZWN5Y2xlLCAxKVsxXS5zcGxpdCgifSIsIDEpWzBdCiAgICAgICAgICAgIHNlbGYuYXNzZXJ0SW4oIj8uc3RvcFJlcG9ydE1vdGlvbigpIiwgYmxvY2spCiAgICAgICAgc2VsZi5hc3NlcnRJbigiTEFNQnVnUmVwb3J0Vmlldy5zd2lmdCBpbiBTb3VyY2VzICovIiwgKFJPT1QgLyAiU2FyYWhJQS54Y29kZXByb2ovcHJvamVjdC5wYnhwcm9qIikucmVhZF90ZXh0KCkpCiAgICAgICAgc2VsZi5hc3NlcnRJbigiTlNNb3Rpb25Vc2FnZURlc2NyaXB0aW9uIiwgKEFQUCAvICJJbmZvLnBsaXN0IikucmVhZF90ZXh0KCkpCiAgICAgICAgZm9yIGZpbGUgaW4gKCJTaWRlYmFyVmlldy5zd2lmdCIsICJTZXR0aW5nc1ZpZXcuc3dpZnQiLCAiTEFNTGVnYWN5SG9tZVZpZXcuc3dpZnQiKToKICAgICAgICAgICAgbWVudSA9IChBUFAgLyAiVmlld3MiIC8gZmlsZSkucmVhZF90ZXh0KCkKICAgICAgICAgICAgc2VsZi5hc3NlcnROb3RJbigiTEFNQnVnUmVwb3J0ZXIiLCBtZW51KQogICAgICAgICAgICBzZWxmLmFzc2VydE5vdEluKCJTaWduYWxlciB1biBwcm9ibMOobWUiLCBtZW51KQogICAgICAgICAgICBzZWxmLmFzc2VydE5vdEluKCJidWdSZXBvcnQiLCBtZW51KQogICAgICAgIHNlbGYuYXNzZXJ0SW4oInByaXZhdGUgZW51bSBMQU1CdWdSZXBvcnRlciIsIFJFUE9SVCkKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKFJFUE9SVC5jb3VudCgiTEFNQnVnUmVwb3J0ZXIucHJlc2VudEZyb21TaGFrZShpbjogc2VsZikiKSwgMSkKICAgICAgICBzZWxmLmFzc2VydFJlZ2V4KFJFUE9SVCwgciJpZiBzaGFrZVwub2JzZXJ2ZVwoW15cbl0qXCkgXHtcblxzKkxBTUJ1Z1JlcG9ydGVyXC5wcmVzZW50RnJvbVNoYWtlXChpbjogc2VsZlwpIikKICAgICAgICBzZWxmLmFzc2VydE5vdEluKCJzdGF0aWMgZnVuYyBwcmVzZW50KCkiLCBSRVBPUlQpCiAgICAgICAgZm9yIHJlbW92ZWQgaW4gKCJsYW0ucmVwb3J0LnNoYWtlRW5hYmxlZCIsICJtb3Rpb25FbmRlZCIsICJhcHBsaWNhdGlvblN1cHBvcnRzU2hha2VUb0VkaXQiKToKICAgICAgICAgICAgc2VsZi5hc3NlcnROb3RJbihyZW1vdmVkLCBSRVBPUlQpCgogICAgZGVmIHRlc3Rfc2luZ2xlX2RldGVjdG9yX3dpdGhfbG9jYWxfb3B0aW9uYWxfc25hcHNob3Qoc2VsZik6CiAgICAgICAgZm9yIHJlcXVpcmVkIGluICgiQ01Nb3Rpb25NYW5hZ2VyKCkiLCAibW90aW9uLmlzRGV2aWNlTW90aW9uQXZhaWxhYmxlIiwKICAgICAgICAgICAgICAgICAgICAgICAgICJzdGFydERldmljZU1vdGlvblVwZGF0ZXMoKSIsICJzdG9wRGV2aWNlTW90aW9uVXBkYXRlcygpIiwKICAgICAgICAgICAgICAgICAgICAgICAgICJwb2xsPy5pbnZhbGlkYXRlKCkiLCAic2hha2UucmVzZXQoKSIsICJzYW1wbGUudXNlckFjY2VsZXJhdGlvbiIsCiAgICAgICAgICAgICAgICAgICAgICAgICAiYWN0aXZhdGlvblN0YXRlID09IC5mb3JlZ3JvdW5kQWN0aXZlIik6CiAgICAgICAgICAgIHNlbGYuYXNzZXJ0SW4ocmVxdWlyZWQsIFJFUE9SVCkKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKFJFUE9SVC5jb3VudCgic3RhcnREZXZpY2VNb3Rpb25VcGRhdGVzKCkiKSwgMSkKICAgICAgICBzZWxmLmFzc2VydEluKCJjb250YWluc1NlY3VyZUVudHJ5KHdpbmRvdykgPyBuaWwgOiB3aW5kb3cud2l0aG91dFJlcG9ydE5vdGljZSB7IHNuYXBzaG90KHdpbmRvdykgfSIsIFJFUE9SVCkKICAgICAgICBzZWxmLmFzc2VydEluKCJ3aW5kb3cuZHJhd0hpZXJhcmNoeSIsIFJFUE9SVCkKICAgICAgICBzZWxmLmFzc2VydExlc3MoUkVQT1JULmluZGV4KCJzbmFwc2hvdCh3aW5kb3cpIiksIFJFUE9SVC5pbmRleCgicHJlc2VudGVyLnByZXNlbnQoc2hlZXQiKSkKICAgICAgICBzZWxmLmFzc2VydEluKCJzdG9yZS5sb2FkSWZOZWVkZWQoKSwgc3RvcmUuZHJhZnQuc2hvdWxkQ2FwdHVyZU9uU2hha2UiLCBSRVBPUlQpCiAgICAgICAgc2VsZi5hc3NlcnRJbigid2luZG93LnN5bmNBcm1lZE5vdGljZSgpIiwgUkVQT1JUKQogICAgICAgIGZvciBkaXNhbGxvd2VkIGluICgiUmVwbGF5S2l0IiwgIlBIUGhvdG9MaWJyYXJ5Iik6CiAgICAgICAgICAgIHNlbGYuYXNzZXJ0Tm90SW4oZGlzYWxsb3dlZCwgUkVQT1JUKQogICAgICAgIHNlbGYuYXNzZXJ0Tm90SW4oIlVSTFNlc3Npb24iLCB3aXRob3V0X3BpbG90X2ZsYWdzKFJFUE9SVCkpCgogICAgZGVmIHRlc3RfY2FwdHVyZV9pc19vcHRpb25hbF9hbmRfc2VuZF9uZXZlcl9sZWF2ZXNfdGhlX2Zvcm0oc2VsZik6CiAgICAgICAgc2VsZi5hc3NlcnRJbigiJDAuY2FwdHVyZXMucmVtb3ZlKGF0OiBpbmRleCkiLCBSRVBPUlQpCiAgICAgICAgc2VsZi5hc3NlcnRJbignQnV0dG9uIHsgc2hvd0xvY2FsT25seU5vdGljZSA9IHRydWUgfScsIFJFUE9SVCkKICAgICAgICBzZWxmLmFzc2VydEluKCcuZGlzYWJsZWQoIWhhc01lc3NhZ2UgfHwgc3RvcmUuZHJhZnQuZGVsaXZlcnkgIT0gbmlsKScsIFJFUE9SVCkKICAgICAgICBzZWxmLmFzc2VydEluKCcuYWxlcnQoIlJhcHBvcnQgbm9uIGVudm95w6kiLCBpc1ByZXNlbnRlZDogJHNob3dMb2NhbE9ubHlOb3RpY2UpJywgUkVQT1JUKQogICAgICAgIHNlbGYuYXNzZXJ0SW4oJ1RleHRGaWVsZCgiVG9uIG5vbSAoZmFjdWx0YXRpZikiLCB0ZXh0OiBuYW1lKScsIFJFUE9SVCkKICAgICAgICBzZWxmLmFzc2VydEluKCdUZXh0KCJDb21tZW50IHR1IHTigJlhcHBlbGxlcyA/IiknLCBSRVBPUlQpCiAgICAgICAgc2VsZi5hc3NlcnRJbignVGV4dCgiQ+KAmWVzdCBxdW9pIGxlIHByb2Jsw6htZSA/IiknLCBSRVBPUlQpCiAgICAgICAgc2VsZi5hc3NlcnRJbignLmZyYW1lKGhlaWdodDogNjIpJywgUkVQT1JUKQogICAgICAgIGZvciBjaGFubmVsIGluICgiTEFNQnVnUmVwb3J0U2hhcmUiLCAiVUlBY3Rpdml0eVZpZXdDb250cm9sbGVyIiwgIlNoYXJlTGluayIsICJzZXRUb1JlY2lwaWVudHMiLAogICAgICAgICAgICAgICAgICAgICAgICAib3BlblVSTCIsICJVSVBhc3RlYm9hcmQiLCAiVXNlckRlZmF1bHRzIiwgImlkZW50aWZpZXJGb3JWZW5kb3IiLCAiUEhQaG90b0xpYnJhcnkiKToKICAgICAgICAgICAgc2VsZi5hc3NlcnROb3RJbihjaGFubmVsLCBSRVBPUlQpCiAgICAgICAgc2VsZi5hc3NlcnROb3RJbigiVVJMU2Vzc2lvbiIsIHdpdGhvdXRfcGlsb3RfZmxhZ3MoUkVQT1JUKSkKCiAgICBkZWYgdGVzdF9kcmFmdF9pc19sb2NhbF9wcm90ZWN0ZWRfYW5kX2NhcHR1cmVfaXNfYXJtZWRfYnlfZXhwbGljaXRfYnV0dG9uKHNlbGYpOgogICAgICAgIHNlbGYuYXNzZXJ0SW4oJ2ZvcjogLmFwcGxpY2F0aW9uU3VwcG9ydERpcmVjdG9yeScsIFJFUE9SVCkKICAgICAgICBzZWxmLmFzc2VydEluKCdhdHRyaWJ1dGVzLmlzRXhjbHVkZWRGcm9tQmFja3VwID0gdHJ1ZScsIFJFUE9SVCkKICAgICAgICBzZWxmLmFzc2VydEluKCdvcHRpb25zOiBbLmF0b21pYywgLmNvbXBsZXRlRmlsZVByb3RlY3Rpb25dJywgUkVQT1JUKQogICAgICAgIHNlbGYuYXNzZXJ0SW4oJ3ZhciBpc0FybWVkID0gZmFsc2UnLCBSRVBPUlQpCiAgICAgICAgc2VsZi5hc3NlcnRJbignY2FwdHVyZXMuY291bnQgPD0gMicsIFJFUE9SVCkKICAgICAgICBzZWxmLmFzc2VydEluKCdCdXR0b24ocm9sZTogLmRlc3RydWN0aXZlKSB7IHNob3dDbGVhckNvbmZpcm0gPSB0cnVlIH0nLCBSRVBPUlQpCiAgICAgICAgc2VsZi5hc3NlcnRJbignc3RvcmUuY2hhbmdlKHJlcXVpcmVTYXZlOiB0cnVlLCB7IF8gPSAkMC5hcm1DYXB0dXJlKCkgfSknLCBSRVBPUlQpCiAgICAgICAgc2VsZi5hc3NlcnRJbignc3RvcmUubG9hZElmTmVlZGVkKCknLCBSRVBPUlQpCiAgICAgICAgc2VsZi5hc3NlcnRJbigncmV0dXJuIGFjdGlvbigpJywgUkVQT1JUKQogICAgICAgIHNlbGYuYXNzZXJ0SW4oJ25vdGljZT8uaXNIaWRkZW4gPSB0cnVlJywgUkVQT1JUKQoKICAgIGRlZiB0ZXN0X3BpbG90X3NlbmRzX29ubHlfcHJldmlld2VkX2ltYWdlc19hZnRlcl9jb25zZW50KHNlbGYpOgogICAgICAgIGZvciBtYXJrZXIgaW4gKCdCdXR0b24oIkNvbmZpcm1lciBs4oCZZW52b2kiKSB7IGJlZ2luUGlsb3RTZW5kKCkgfScsCiAgICAgICAgICAgICAgICAgICAgICAgJ2ZvciAoaW5kZXgsIGNhcHR1cmUpIGluIGRyYWZ0LmNhcHR1cmVzLmVudW1lcmF0ZWQoKScsCiAgICAgICAgICAgICAgICAgICAgICAgJ3NjcmVlbnNob3RzOiBpbWFnZXMuaXNFbXB0eSA/IG5pbCA6IGltYWdlcycsCiAgICAgICAgICAgICAgICAgICAgICAgJ3NjcmVlbnNob3RzX2FwcHJvdmVkOiBpbWFnZXMuaXNFbXB0eSA/IG5pbCA6IHRydWUnLAogICAgICAgICAgICAgICAgICAgICAgICdMQU1SZXBvcnRQTkcuY3JpdGljYWxDaHVua3MocmVuZGVyZWQpJywKICAgICAgICAgICAgICAgICAgICAgICAnY2FwdHVyZVNlY3Rpb24uZGlzYWJsZWQocGlsb3RCdXN5IHx8IHN0b3JlLmRyYWZ0LmRlbGl2ZXJ5ICE9IG5pbCknLAogICAgICAgICAgICAgICAgICAgICAgICdzdGF0aWMgbGV0IG1heEltYWdlQnl0ZXMgPSAxOTIgKiAxMDI0JywKICAgICAgICAgICAgICAgICAgICAgICAnc3RhdGljIGxldCBtYXhCb2R5Qnl0ZXMgPSA1NDAgKiAxMDI0Jyk6CiAgICAgICAgICAgIHNlbGYuYXNzZXJ0SW4obWFya2VyLCBSRVBPUlQpCiAgICAgICAgY29udiA9IFJFUE9SVC5pbmRleCgnZ3VhcmQgbGV0IHBuZyA9IHBuZ0ZvclVwbG9hZChjYXB0dXJlKScpCiAgICAgICAgc2VsZi5hc3NlcnRMZXNzKGNvbnYsIFJFUE9SVC5pbmRleCgnaW1hZ2VzLmFwcGVuZChwbmcuYmFzZTY0RW5jb2RlZFN0cmluZygpKScpKQogICAgICAgIHNlbGYuYXNzZXJ0SW4oJ3Rocm93IExBTVJlbGF5UGlsb3RFcnJvci5pbnZhbGlkQ2FwdHVyZShpbmRleCArIDEpJywgUkVQT1JUKQogICAgICAgIHNlbGYuYXNzZXJ0SW4oJ2d1YXJkIHBheWxvYWQuY291bnQgPD0gTEFNUmVwb3J0VGV4dERlbGl2ZXJ5Lm1heEJvZHlCeXRlcycsIFJFUE9SVCkKCiAgICBkZWYgdGVzdF9waWxvdF9mYWlsc19jbG9zZWRfYW5kX2tlZXBzX3N0YWJsZV9ieXRlc191bnRpbF9yZWNlaXB0KHNlbGYpOgogICAgICAgIGRpc2FibGVkID0gd2l0aG91dF9waWxvdF9mbGFncyhSRVBPUlQpCiAgICAgICAgZm9yIG1hcmtlciBpbiAoImh0dHBzOi8vbGFtLWJ1Zy1yZWxheS55b2VsY29oZW4wNjkud29ya2Vycy5kZXYiLCAiTEFNUmVsYXlQaWxvdC5lbnJvbGwiLAogICAgICAgICAgICAgICAgICAgICAgICJMQU1SZWxheVBpbG90LnNlbmQiLCAiU2VjdXJlRmllbGQiLCAiWC1MQU0tRGV2aWNlIik6CiAgICAgICAgICAgIHNlbGYuYXNzZXJ0Tm90SW4obWFya2VyLCBkaXNhYmxlZCkKICAgICAgICAgICAgc2VsZi5hc3NlcnRJbihtYXJrZXIsIFJFUE9SVCkKICAgICAgICBmb3IgbWFya2VyIGluICgiY29tcGxldGlvbkhhbmRsZXIobmlsKSIsICJVUkxTZXNzaW9uQ29uZmlndXJhdGlvbi5lcGhlbWVyYWwiLAogICAgICAgICAgICAgICAgICAgICAgICJrU2VjQXR0ckFjY2Vzc2libGVXaGVuVW5sb2NrZWRUaGlzRGV2aWNlT25seSIsICJTZWN1cmVFbmNsYXZlLmlzQXZhaWxhYmxlIiwKICAgICAgICAgICAgICAgICAgICAgICAnY2FzZSBlbnJvbGwgPSAiL3YxL2Vucm9sbCIsIHJlcG9ydHMgPSAiL3YxL3JlcG9ydHMiJywKICAgICAgICAgICAgICAgICAgICAgICAidXVpZFN0cmluZy5sb3dlcmNhc2VkKCkiLCAiJDAuZGVsaXZlcnkgPSBkZWxpdmVyeSIsCiAgICAgICAgICAgICAgICAgICAgICAgImRlbGl2ZXJ5LmRldmljZUlEID09IGNyZWRlbnRpYWwuZGV2aWNlSUQiLCAiYm9keTogZGVsaXZlcnkuYm9keSIsCiAgICAgICAgICAgICAgICAgICAgICAgJ3NlbmRMYWJlbCgiRW52b3llciIpJywgJ2hvc3QgKyBlbmRwb2ludC5yYXdWYWx1ZScpOgogICAgICAgICAgICBzZWxmLmFzc2VydEluKG1hcmtlciwgUkVQT1JUKQogICAgICAgIHNlbGYuYXNzZXJ0TGVzcyhSRVBPUlQuaW5kZXgoIiQwLmRlbGl2ZXJ5ID0gZGVsaXZlcnkiKSwgUkVQT1JULmluZGV4KCJzd2l0Y2ggdHJ5IGF3YWl0IExBTVJlbGF5UGlsb3Quc2VuZCIpKQogICAgICAgIHNlbGYuYXNzZXJ0TGVzcyhSRVBPUlQuaW5kZXgoImNhc2UgLmNvbmZpcm1lZDoiLCBSRVBPUlQuaW5kZXgoInN3aXRjaCB0cnkgYXdhaXQgTEFNUmVsYXlQaWxvdC5zZW5kIikpLCBSRVBPUlQuaW5kZXgoIiQwLmRlbGl2ZXJ5Py5jb25maXJtZWQgPSB0cnVlIikpCiAgICAgICAgYm9keSA9IFJFUE9SVC5zcGxpdCgicHJpdmF0ZSBzdHJ1Y3QgUmVwb3J0Qm9keTogRW5jb2RhYmxlIilbMV0uc3BsaXQoInByaXZhdGUgc3RhdGljIHZhciBub3ciKVswXQogICAgICAgIHNlbGYuYXNzZXJ0Tm90SW4oImNhcHR1cmVzIiwgYm9keSkKICAgICAgICBzZWxmLmFzc2VydEluKCJsZXQgc2NyZWVuc2hvdHM6IFtTdHJpbmddPyIsIGJvZHkpCiAgICAgICAgc2VsZi5hc3NlcnRJbigibGV0IHNjcmVlbnNob3RzX2FwcHJvdmVkOiBCb29sPyIsIGJvZHkpCiAgICAgICAgc2VsZi5hc3NlcnRJbigic2VudF9ieV91c2VyID0gdHJ1ZSIsIGJvZHkpCiAgICAgICAgc2VsZi5hc3NlcnROb3RJbigiU0xBQ0tfQk9UX1RPS0VOIiwgUkVQT1JUKQoKICAgIEB1bml0dGVzdC5za2lwVW5sZXNzKHNodXRpbC53aGljaCgic3dpZnQiKSwgIlN3aWZ0IGluZGlzcG9uaWJsZSIpCiAgICBkZWYgdGVzdF9vdXRnb2luZ19wbmdfcmVtb3Zlc19tZXRhZGF0YV9hbmRfcmVmdXNlc191bnNhZmVfbGF5b3V0KHNlbGYpOgogICAgICAgIGhlbHBlciA9IFJFUE9SVC5zcGxpdCgiLy8gTUFSSzogLSBPdXRnb2luZyBQTkcgKEZvdW5kYXRpb24tb25seSBmaXh0dXJlKSIpWzFdCiAgICAgICAgaGVscGVyID0gaGVscGVyLnNwbGl0KCIvLyBNQVJLOiAtIEJvdW5kZWQgbG9jYWwgcmVwb3J0IGRyYWZ0IChGb3VuZGF0aW9uLW9ubHkgZml4dHVyZSkiKVswXQogICAgICAgIGZpeHR1cmUgPSByIiIiCmZ1bmMgY2h1bmsoXyB0eXBlOiBTdHJpbmcsIF8gYnl0ZXM6IFtVSW50OF0pIC0+IFtVSW50OF0gewogICAgWzAsIDAsIDAsIFVJbnQ4KGJ5dGVzLmNvdW50KV0gKyBBcnJheSh0eXBlLnV0ZjgpICsgYnl0ZXMgKyBbMCwgMCwgMCwgMF0KfQpsZXQgc2lnOiBbVUludDhdID0gWzEzNywgODAsIDc4LCA3MSwgMTMsIDEwLCAyNiwgMTBdCmxldCBpaGRyID0gY2h1bmsoIklIRFIiLCBbMCwwLDAsMSwgMCwwLDAsMSwgOCwyLDAsMCwwXSkKbGV0IGlkYXQgPSBjaHVuaygiSURBVCIsIFsxMjAsMTU2LDEsMl0pCmxldCBpZW5kID0gY2h1bmsoIklFTkQiLCBbXSkKbGV0IG91dCA9IERhdGEoc2lnICsgaWhkciArIGlkYXQgKyBpZW5kKQpsZXQgdGFnZ2VkID0gRGF0YShzaWcgKyBpaGRyICsgY2h1bmsoImlDQ1AiLCBBcnJheSgibWV0YWRhdGEiLnV0ZjgpKSArIGlkYXQgKyBpZW5kKQpwcmVjb25kaXRpb24oTEFNUmVwb3J0UE5HLmNyaXRpY2FsQ2h1bmtzKHRhZ2dlZCkgPT0gb3V0KQpwcmVjb25kaXRpb24oTEFNUmVwb3J0UE5HLmNyaXRpY2FsQ2h1bmtzKERhdGEoc2lnICsgaWhkciArIGNodW5rKCJBQkNEIiwgW10pICsgaWRhdCArIGllbmQpKSA9PSBuaWwpCnByZWNvbmRpdGlvbihMQU1SZXBvcnRQTkcuY3JpdGljYWxDaHVua3Mob3V0LmRyb3BMYXN0KCkpID09IG5pbCkKcHJlY29uZGl0aW9uKExBTVJlcG9ydFBORy5jcml0aWNhbENodW5rcyhvdXQgKyBEYXRhKFswXSkpID09IG5pbCkKbGV0IGdyYXkgPSBjaHVuaygiSUhEUiIsIFswLDAsMCwxLCAwLDAsMCwxLCA4LDAsMCwwLDBdKQpwcmVjb25kaXRpb24oTEFNUmVwb3J0UE5HLmNyaXRpY2FsQ2h1bmtzKERhdGEoc2lnICsgZ3JheSArIGlkYXQgKyBpZW5kKSkgPT0gbmlsKQoiIiIKICAgICAgICB3aXRoIHRlbXBmaWxlLlRlbXBvcmFyeURpcmVjdG9yeSgpIGFzIHRtcDoKICAgICAgICAgICAgY2FzZSA9IFBhdGgodG1wKSAvICJtYWluLnN3aWZ0IgogICAgICAgICAgICBjYXNlLndyaXRlX3RleHQoImltcG9ydCBGb3VuZGF0aW9uXG4iICsgaGVscGVyICsgZml4dHVyZSkKICAgICAgICAgICAgc3VicHJvY2Vzcy5ydW4oWyJzd2lmdCIsIHN0cihjYXNlKV0sIGNoZWNrPVRydWUsIHRpbWVvdXQ9MzApCgogICAgQHVuaXR0ZXN0LnNraXBVbmxlc3Moc2h1dGlsLndoaWNoKCJzd2lmdCIpLCAiU3dpZnQgaW5kaXNwb25pYmxlIikKICAgIGRlZiB0ZXN0X21vY2tfcmVsYXlfcmVzcG9uc2VfYW5kX2V4YWN0X3Byb29mX2VudmVsb3BlKHNlbGYpOgogICAgICAgIG1vZGVsID0gUkVQT1JULnNwbGl0KCIvLyBNQVJLOiAtIEJvdW5kZWQgbG9jYWwgcmVwb3J0IGRyYWZ0IChGb3VuZGF0aW9uLW9ubHkgZml4dHVyZSkiKVsxXQogICAgICAgIG1vZGVsID0gbW9kZWwuc3BsaXQoIiNpZiBMQU1fQlVHX1JFTEFZX1BJTE9UIilbMF0KICAgICAgICBmaXh0dXJlID0gciIiIgpsZXQgZGV2aWNlID0gIjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmIgpsZXQgcmVwb3J0SUQgPSAiN2UwZjc1MDYtZGJlZC00ODAwLTllNmYtZjQxOWUzMzlmZDdhIgpsZXQgZGlnZXN0ID0gU3RyaW5nKHJlcGVhdGluZzogImEiLCBjb3VudDogNjQpCmxldCBzdGFtcCA9ICIxNzkwMDAwMDAwIgpsZXQgYnl0ZXMgPSBMQU1SZXBvcnRUZXh0RGVsaXZlcnkuY2Fub25pY2FsKHRpbWVzdGFtcDogc3RhbXAsIGRldmljZTogZGV2aWNlLCBpZDogcmVwb3J0SUQsIGRpZ2VzdDogZGlnZXN0KQpsZXQgbGluZXMgPSBTdHJpbmcoZGVjb2Rpbmc6IGJ5dGVzLCBhczogVVRGOC5zZWxmKS5zcGxpdChzZXBhcmF0b3I6ICJcbiIsIG9taXR0aW5nRW1wdHlTdWJzZXF1ZW5jZXM6IGZhbHNlKQpwcmVjb25kaXRpb24obGluZXMubWFwKFN0cmluZy5pbml0KSA9PSBbIkxBTS1SRVBPUlQvMSIsICJQT1NUIiwgIi92MS9yZXBvcnRzIiwgc3RhbXAsIGRldmljZSwgcmVwb3J0SUQsIGRpZ2VzdF0pCnByZWNvbmRpdGlvbihMQU1SZXBvcnRSZWxheVZlcmRpY3QuY2xhc3NpZnkoaHR0cFN0YXR1czogMjAwLCBzdGF0dXM6ICJzZW50IikgPT0gLmNvbmZpcm1lZCkKcHJlY29uZGl0aW9uKExBTVJlcG9ydFJlbGF5VmVyZGljdC5jbGFzc2lmeShodHRwU3RhdHVzOiAyMDAsIHN0YXR1czogbmlsKSA9PSAudW5jb25maXJtZWQpCnByZWNvbmRpdGlvbihMQU1SZXBvcnRSZWxheVZlcmRpY3QuY2xhc3NpZnkoaHR0cFN0YXR1czogMjAyLCBzdGF0dXM6ICJzZW50IikgPT0gLnVuY29uZmlybWVkKQpwcmVjb25kaXRpb24oTEFNUmVwb3J0UmVsYXlWZXJkaWN0LmNsYXNzaWZ5KGh0dHBTdGF0dXM6IDUwMywgc3RhdHVzOiAidW5jb25maXJtZWQiKSA9PSAudW5jb25maXJtZWQpCnByZWNvbmRpdGlvbihMQU1SZXBvcnRSZWxheVZlcmRpY3QuY2xhc3NpZnkoaHR0cFN0YXR1czogMzAyLCBzdGF0dXM6ICJzZW50IikgPT0gLnVuY29uZmlybWVkKQpwcmVjb25kaXRpb24oTEFNUmVwb3J0UmVsYXlWZXJkaWN0LmNsYXNzaWZ5KGh0dHBTdGF0dXM6IDQyOSwgc3RhdHVzOiAicmVwb3J0X2xpbWl0IikgPT0gLnF1b3RhKQpwcmVjb25kaXRpb24oTEFNUmVwb3J0UmVsYXlWZXJkaWN0LmNsYXNzaWZ5KGh0dHBTdGF0dXM6IDQwMSwgc3RhdHVzOiAiaW52YWxpZF9wcm9vZiIpID09IC5yZWZ1c2VkKQpsZXQgb3JpZ2luYWwgPSBMQU1SZXBvcnRUZXh0RGVsaXZlcnkoaWQ6IHJlcG9ydElELCBkZXZpY2VJRDogZGV2aWNlLCBib2R5OiBEYXRhKFsxLCAyLCAzXSkpCnZhciBrZXB0ID0gTEFNUmVwb3J0RHJhZnQoKQprZXB0Lm1lc3NhZ2UgPSAiQnJvdWlsbG9uIgprZXB0LmNhcHR1cmVzID0gW0RhdGEoWzQsIDUsIDZdKV0Ka2VwdC5kZWxpdmVyeSA9IG9yaWdpbmFsCmxldCBkaXNrQnl0ZXMgPSB0cnkgUHJvcGVydHlMaXN0RW5jb2RlcigpLmVuY29kZShrZXB0KQpsZXQgcmV0cnkgPSB0cnkgUHJvcGVydHlMaXN0RGVjb2RlcigpLmRlY29kZShMQU1SZXBvcnREcmFmdC5zZWxmLCBmcm9tOiBkaXNrQnl0ZXMpCnByZWNvbmRpdGlvbihyZXRyeS5kZWxpdmVyeSA9PSBvcmlnaW5hbCAmJiByZXRyeS5jYXB0dXJlcyA9PSBrZXB0LmNhcHR1cmVzKQoiIiIKICAgICAgICB3aXRoIHRlbXBmaWxlLlRlbXBvcmFyeURpcmVjdG9yeSgpIGFzIHRtcDoKICAgICAgICAgICAgY2FzZSA9IFBhdGgodG1wKSAvICJtYWluLnN3aWZ0IgogICAgICAgICAgICBjYXNlLndyaXRlX3RleHQoImltcG9ydCBGb3VuZGF0aW9uXG4iICsgbW9kZWwgKyBmaXh0dXJlKQogICAgICAgICAgICBzdWJwcm9jZXNzLnJ1bihbInN3aWZ0Iiwgc3RyKGNhc2UpXSwgY2hlY2s9VHJ1ZSwgdGltZW91dD0zMCkKCiAgICBAdW5pdHRlc3Quc2tpcFVubGVzcyhzaHV0aWwud2hpY2goInN3aWZ0IiksICJTd2lmdCBpbmRpc3BvbmlibGUiKQogICAgZGVmIHRlc3RfbG9jYWxfZHJhZnRfZG9lc19ub3RfcmVwbGFjZV9maXJzdF9jYXB0dXJlX2FuZF9yb3VuZF90cmlwcyhzZWxmKToKICAgICAgICBwYXJ0cyA9IFJFUE9SVC5zcGxpdCgiLy8gTUFSSzogLSBCb3VuZGVkIGxvY2FsIHJlcG9ydCBkcmFmdCAoRm91bmRhdGlvbi1vbmx5IGZpeHR1cmUpIilbMV0KICAgICAgICBtb2RlbCA9IHBhcnRzLnNwbGl0KCIjaWYgTEFNX0JVR19SRUxBWV9QSUxPVCIpWzBdCiAgICAgICAgZml4dHVyZSA9IHIiIiIKdmFyIHZhbHVlID0gTEFNUmVwb3J0RHJhZnQoKQpsZXQgZmlyc3QgPSBEYXRhKFsxLCAyLCAzXSkKbGV0IHNlY29uZCA9IERhdGEoWzQsIDUsIDZdKQpwcmVjb25kaXRpb24odmFsdWUuc2hvdWxkQ2FwdHVyZU9uU2hha2UpCnByZWNvbmRpdGlvbighdmFsdWUuY2FwdHVyZShuaWwsIHRyaWdnZXJlZEJ5U2hha2U6IHRydWUpKQpwcmVjb25kaXRpb24odmFsdWUuY2FwdHVyZShmaXJzdCwgdHJpZ2dlcmVkQnlTaGFrZTogdHJ1ZSkpCnZhbHVlLm5hbWUgPSAiUHLDqW5vbSIKdmFsdWUubWVzc2FnZSA9ICJCcm91aWxsb24iCnByZWNvbmRpdGlvbighdmFsdWUuc2hvdWxkQ2FwdHVyZU9uU2hha2UpCnByZWNvbmRpdGlvbighdmFsdWUuY2FwdHVyZShzZWNvbmQsIHRyaWdnZXJlZEJ5U2hha2U6IHRydWUpKQpwcmVjb25kaXRpb24odmFsdWUuYXJtQ2FwdHVyZSgpKQpwcmVjb25kaXRpb24oIXZhbHVlLmNhcHR1cmUoc2Vjb25kLCB0cmlnZ2VyZWRCeVNoYWtlOiBmYWxzZSkpCnByZWNvbmRpdGlvbighdmFsdWUuY2FwdHVyZShEYXRhKHJlcGVhdGluZzogNjUsIGNvdW50OiBMQU1SZXBvcnREcmFmdC5tYXhDYXB0dXJlQnl0ZXMgKyAxKSwgdHJpZ2dlcmVkQnlTaGFrZTogdHJ1ZSkpCnByZWNvbmRpdGlvbih2YWx1ZS5pc0FybWVkKQpwcmVjb25kaXRpb24odmFsdWUuY2FwdHVyZShzZWNvbmQsIHRyaWdnZXJlZEJ5U2hha2U6IHRydWUpKQpwcmVjb25kaXRpb24odmFsdWUuY2FwdHVyZXMgPT0gW2ZpcnN0LCBzZWNvbmRdKQpwcmVjb25kaXRpb24oIXZhbHVlLmlzQXJtZWQgJiYgIXZhbHVlLmFybUNhcHR1cmUoKSAmJiB2YWx1ZS5pc1ZhbGlkKQpwcmVjb25kaXRpb24oTEFNUmVwb3J0RHJhZnQuYm91bmRlZCgiw6nDqSIsIGNoYXJhY3RlcnM6IDIsIGJ5dGVzOiAzKSA9PSAiw6kiKQpsZXQgZW5jb2RlZCA9IHRyeSBQcm9wZXJ0eUxpc3RFbmNvZGVyKCkuZW5jb2RlKHZhbHVlKQpsZXQgcm91bmRUcmlwID0gdHJ5IFByb3BlcnR5TGlzdERlY29kZXIoKS5kZWNvZGUoTEFNUmVwb3J0RHJhZnQuc2VsZiwgZnJvbTogZW5jb2RlZCkKcHJlY29uZGl0aW9uKHJvdW5kVHJpcCA9PSB2YWx1ZSkKI2lmIGNhbkltcG9ydChEYXJ3aW4pCmxldCBkaXJlY3RvcnkgPSBGaWxlTWFuYWdlci5kZWZhdWx0LnRlbXBvcmFyeURpcmVjdG9yeS5hcHBlbmRpbmdQYXRoQ29tcG9uZW50KFVVSUQoKS51dWlkU3RyaW5nKQpsZXQgZGlzayA9IExBTVJlcG9ydERyYWZ0RGlzayhkaXJlY3Rvcnk6IGRpcmVjdG9yeSkKbGV0IG5vdFlldFdyaXR0ZW4gPSB0cnkgZGlzay5yZWFkKCkKcHJlY29uZGl0aW9uKG5vdFlldFdyaXR0ZW4uaXNFbXB0eSkKdHJ5IGRpc2sud3JpdGUodmFsdWUpCmxldCByZXN0b3JlZCA9IHRyeSBkaXNrLnJlYWQoKQpwcmVjb25kaXRpb24ocmVzdG9yZWQgPT0gdmFsdWUpCmxldCBleGNsdWRlZCA9IHRyeSBkaXJlY3RvcnkucmVzb3VyY2VWYWx1ZXMoZm9yS2V5czogWy5pc0V4Y2x1ZGVkRnJvbUJhY2t1cEtleV0pLmlzRXhjbHVkZWRGcm9tQmFja3VwCnByZWNvbmRpdGlvbihleGNsdWRlZCA9PSB0cnVlKQp0cnkgZGlzay5jbGVhcigpCmxldCBlcmFzZWQgPSB0cnkgZGlzay5yZWFkKCkKcHJlY29uZGl0aW9uKGVyYXNlZC5pc0VtcHR5KQp0cnkgRmlsZU1hbmFnZXIuZGVmYXVsdC5yZW1vdmVJdGVtKGF0OiBkaXJlY3RvcnkpCiNlbmRpZgoiIiIKICAgICAgICB3aXRoIHRlbXBmaWxlLlRlbXBvcmFyeURpcmVjdG9yeSgpIGFzIHRtcDoKICAgICAgICAgICAgY2FzZSA9IFBhdGgodG1wKSAvICJtYWluLnN3aWZ0IgogICAgICAgICAgICBjYXNlLndyaXRlX3RleHQoImltcG9ydCBGb3VuZGF0aW9uXG4iICsgbW9kZWwgKyBmaXh0dXJlKQogICAgICAgICAgICBzdWJwcm9jZXNzLnJ1bihbInN3aWZ0Iiwgc3RyKGNhc2UpXSwgY2hlY2s9VHJ1ZSwgdGltZW91dD0zMCkKCiAgICBAdW5pdHRlc3Quc2tpcFVubGVzcyhzaHV0aWwud2hpY2goInN3aWZ0IiksICJTd2lmdCBpbmRpc3BvbmlibGUiKQogICAgZGVmIHRlc3Rfb25lX2RlbGliZXJhdGVfc2hha2VfcmVqZWN0c19zbWFsbF9tb3Rpb25fYW5kX3JlcGVhdHMoc2VsZik6CiAgICAgICAgdGltaW5nID0gUkVQT1JULnNwbGl0KCIvLyBNQVJLOiAtIERlbGliZXJhdGUgc2hha2UgZml4dHVyZSAoU3dpZnQgd2l0aG91dCBVSUtpdCkiKVsxXS5zcGxpdCgiLy8gTUFSSzogLSBPdXRnb2luZyBQTkcgKEZvdW5kYXRpb24tb25seSBmaXh0dXJlKSIpWzBdCiAgICAgICAgZml4dHVyZSA9IHIiIiIKZnVuYyB2ZXJpZnkoXyBuYW1lOiBTdHJpbmcsIF8gcG9pbnRzOiBbKERvdWJsZSwgRG91YmxlLCBEb3VibGUsIERvdWJsZSldLCBfIGV4cGVjdGVkOiBbRG91YmxlXSkgewogICAgdmFyIGRldGVjdG9yID0gTEFNU2luZ2xlU2hha2UoKQogICAgbGV0IGZvdW5kID0gcG9pbnRzLmNvbXBhY3RNYXAgeyBzYW1wbGUgLT4gRG91YmxlPyBpbgogICAgICAgIGxldCAodCwgeCwgeSwgeikgPSBzYW1wbGUKICAgICAgICByZXR1cm4gZGV0ZWN0b3Iub2JzZXJ2ZSh4OiB4LCB5OiB5LCB6OiB6LCBhdDogdCkgPyB0IDogbmlsCiAgICB9CiAgICBwcmVjb25kaXRpb24oZm91bmQgPT0gZXhwZWN0ZWQsIG5hbWUpCn0KdmVyaWZ5KCJvbmUgZGVsaWJlcmF0ZSBzaGFrZSBvcGVucyBvbmNlIiwgWygwLCAwLjEsIDAsIDApLCAoMC4wNCwgMS4zNSwgMCwgMCksICgwLjE3LCAtMS4xNiwgMCwgMCksICgwLjI5LCAxLjQzLCAwLCAwKSwgKDAuNCwgLTEuNCwgMCwgMCldLCBbMC4xN10pCnZlcmlmeSgid2Fsa2luZyBpcyBpZ25vcmVkIiwgWygwLCAwLjc1LCAwLCAwKSwgKDAuMSwgLTAuODYsIDAsIDApLCAoMC4yMiwgMC45NiwgMCwgMCksICgwLjM0LCAtMC45OSwgMCwgMCksICgwLjQ3LCAwLjcyLCAwLCAwKV0sIFtdKQp2ZXJpZnkoInNvbGl0YXJ5IGJ1bXAgaWdub3JlZCIsIFsoMCwgMS40LCAwLCAwKSwgKDAuMSwgMC4xNSwgMCwgMCksICgwLjIyLCAwLCAwLCAwKSwgKDAuMzgsIDAuMjIsIDAsIDApLCAoMC41MiwgMC4xLCAwLCAwKV0sIFtdKQp2ZXJpZnkoIm5vIG9wcG9zaXRlIGltcHVsc2Ugb24gb3JpZ2luYWwgYXhpcyIsIFsoMCwgMS4zNSwgMCwgMCksICgwLjEyLCAwLCAtMS40MSwgMCksICgwLjIyLCAwLCAxLjQ1LCAwKSwgKDAuMzQsIDAsIDAsIDEuNyldLCBbXSkKdmVyaWZ5KCJzdGFsZSBhbmQgb3V0LW9mLW9yZGVyIHNhbXBsZXMgY2Fubm90IHRyaWdnZXIiLCBbKDAsIDAsIDAsIDEuMzUpLCAoMCwgMCwgMCwgLTEuMjgpLCAoLTAuMSwgMCwgMCwgLTEuMyksICgwLjM0LCAwLCAwLCAtMS40MiksICgwLjQ4LCAwLCAwLCAwKV0sIFtdKQp2ZXJpZnkoInJlb3BlbmluZyB3YWl0cyB1bnRpbCBjb29sZG93biBhbmQgcmVhbCBxdWlldCIsIFsoMCwgMS4yOSwgMCwgMCksICgwLjEyLCAtMS4yMSwgMCwgMCksICgwLjI0LCAxLjMsIDAsIDApLCAoMC4zOSwgLTEuMywgMCwgMCksICgwLjU0LCAxLjMsIDAsIDApLCAoMC42OSwgLTEuMywgMCwgMCksICgwLjg0LCAxLjMsIDAsIDApLCAoMC45OSwgLTEuMywgMCwgMCksICgxLjE0LCAxLjMsIDAsIDApLCAoMS4yOSwgLTEuMywgMCwgMCksICgxLjQ0LCAxLjMsIDAsIDApLCAoMS41OSwgLTEuMywgMCwgMCksICgxLjc0LCAxLjMsIDAsIDApLCAoMS44OCwgLTEuMywgMCwgMCksICgyLjA3LCAwLCAwLCAwKSwgKDIuMTQsIDAsIDAsIDApLCAoMi4yNCwgMCwgMS4yNiwgMCksICgyLjM2LCAwLCAtMS4yLCAwKV0sIFswLjEyLCAyLjM2XSkKdmFyIHJlc2V0T25JbmFjdGl2ZSA9IExBTVNpbmdsZVNoYWtlKCkKcHJlY29uZGl0aW9uKCFyZXNldE9uSW5hY3RpdmUub2JzZXJ2ZSh4OiAxLjQsIHk6IDAsIHo6IDAsIGF0OiAwKSkKcmVzZXRPbkluYWN0aXZlLnJlc2V0KCkKcHJlY29uZGl0aW9uKCFyZXNldE9uSW5hY3RpdmUub2JzZXJ2ZSh4OiAtMS40LCB5OiAwLCB6OiAwLCBhdDogMC4xNCkpCiIiIgogICAgICAgIHdpdGggdGVtcGZpbGUuVGVtcG9yYXJ5RGlyZWN0b3J5KCkgYXMgdG1wOgogICAgICAgICAgICBjYXNlID0gUGF0aCh0bXApIC8gIm1haW4uc3dpZnQiCiAgICAgICAgICAgIGNhc2Uud3JpdGVfdGV4dCh0aW1pbmcgKyBmaXh0dXJlKQogICAgICAgICAgICBzdWJwcm9jZXNzLnJ1bihbInN3aWZ0Iiwgc3RyKGNhc2UpXSwgY2hlY2s9VHJ1ZSwgdGltZW91dD0zMCkKCgppZiBfX25hbWVfXyA9PSAiX19tYWluX18iOgogICAgdW5pdHRlc3QubWFpbigpCg==
+from pathlib import Path
+import unittest
+import shutil
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2] / "SarahIA"
+APP = ROOT / "SarahIA"
+REPORT = (APP / "Views/LAMBugReportView.swift").read_text()
+
+
+def without_pilot_flags(source):
+    """Keep declarations active if LAM_BUG_RELAY_PILOT is absent."""
+    guards = []
+    remaining = []
+    for line in source.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("#if "):
+            guards.append(stripped == "#if LAM_BUG_RELAY_PILOT")
+        elif stripped == "#else" and guards:
+            # Only pilot gates can be hiding lines in this source; leave availability tests alone.
+            if guards[-1]:
+                guards[-1] = False
+        elif stripped == "#endif" and guards:
+            guards.pop()
+        elif not any(guards):
+            remaining.append(line)
+    return "\n".join(remaining)
+
+
+
+class BugReportContracts(unittest.TestCase):
+    def test_only_the_deliberate_foreground_shake_opens_report(self):
+        app = (APP / "SarahIAApp.swift").read_text()
+        self.assertIn("LAMFeedbackWindow(windowScene: windowScene)", app)
+        self.assertIn("sceneDidBecomeActive", app)
+        self.assertIn("?.startReportMotion()", app)
+        for lifecycle in ("sceneWillResignActive", "sceneDidDisconnect", "sceneDidEnterBackground"):
+            block = app.split("func " + lifecycle, 1)[1].split("}", 1)[0]
+            self.assertIn("?.stopReportMotion()", block)
+        self.assertIn("LAMBugReportView.swift in Sources */", (ROOT / "SarahIA.xcodeproj/project.pbxproj").read_text())
+        self.assertIn("NSMotionUsageDescription", (APP / "Info.plist").read_text())
+        for file in ("SidebarView.swift", "SettingsView.swift", "LAMLegacyHomeView.swift"):
+            menu = (APP / "Views" / file).read_text()
+            self.assertNotIn("LAMBugReporter", menu)
+            self.assertNotIn("Signaler un problème", menu)
+            self.assertNotIn("bugReport", menu)
+        self.assertIn("private enum LAMBugReporter", REPORT)
+        self.assertEqual(REPORT.count("LAMBugReporter.presentFromShake(in: self)"), 1)
+        self.assertRegex(REPORT, r"if shake\.observe\([^\n]*\) \{\n\s*LAMBugReporter\.presentFromShake\(in: self\)")
+        self.assertNotIn("static func present()", REPORT)
+        for removed in ("lam.report.shakeEnabled", "motionEnded", "applicationSupportsShakeToEdit"):
+            self.assertNotIn(removed, REPORT)
+
+    def test_single_detector_with_local_optional_snapshot(self):
+        for required in ("CMMotionManager()", "motion.isDeviceMotionAvailable",
+                         "startDeviceMotionUpdates()", "stopDeviceMotionUpdates()",
+                         "poll?.invalidate()", "shake.reset()", "sample.userAcceleration",
+                         "activationState == .foregroundActive"):
+            self.assertIn(required, REPORT)
+        self.assertEqual(REPORT.count("startDeviceMotionUpdates()"), 1)
+        self.assertIn("containsSecureEntry(window) ? nil : window.withoutReportNotice { snapshot(window) }", REPORT)
+        self.assertIn("window.drawHierarchy", REPORT)
+        self.assertLess(REPORT.index("snapshot(window)"), REPORT.index("presenter.present(sheet"))
+        self.assertIn("store.loadIfNeeded(), store.draft.shouldCaptureOnShake", REPORT)
+        self.assertIn("window.syncArmedNotice()", REPORT)
+        for disallowed in ("ReplayKit", "PHPhotoLibrary"):
+            self.assertNotIn(disallowed, REPORT)
+        self.assertNotIn("URLSession", without_pilot_flags(REPORT))
+
+    def test_capture_is_optional_and_send_never_leaves_the_form(self):
+        self.assertIn("$0.captures.remove(at: index)", REPORT)
+        self.assertIn('Button { showLocalOnlyNotice = true }', REPORT)
+        self.assertIn('.disabled(!hasMessage || store.draft.delivery != nil)', REPORT)
+        self.assertIn('.alert("Rapport non envoyé", isPresented: $showLocalOnlyNotice)', REPORT)
+        self.assertIn('TextField("Ton nom (facultatif)", text: name)', REPORT)
+        self.assertIn('Text("Comment tu t’appelles ?")', REPORT)
+        self.assertIn('Text("C’est quoi le problème ?")', REPORT)
+        self.assertIn('.frame(height: 62)', REPORT)
+        for channel in ("LAMBugReportShare", "UIActivityViewController", "ShareLink", "setToRecipients",
+                        "openURL", "UIPasteboard", "UserDefaults", "identifierForVendor", "PHPhotoLibrary"):
+            self.assertNotIn(channel, REPORT)
+        self.assertNotIn("URLSession", without_pilot_flags(REPORT))
+
+    def test_draft_is_local_protected_and_capture_is_armed_by_explicit_button(self):
+        self.assertIn('for: .applicationSupportDirectory', REPORT)
+        self.assertIn('attributes.isExcludedFromBackup = true', REPORT)
+        self.assertIn('options: [.atomic, .completeFileProtection]', REPORT)
+        self.assertIn('var isArmed = false', REPORT)
+        self.assertIn('captures.count <= 2', REPORT)
+        self.assertIn('Button(role: .destructive) { showClearConfirm = true }', REPORT)
+        self.assertIn('store.change(requireSave: true, { _ = $0.armCapture() })', REPORT)
+        self.assertIn('store.loadIfNeeded()', REPORT)
+        self.assertIn('return action()', REPORT)
+        self.assertIn('notice?.isHidden = true', REPORT)
+
+    def test_pilot_sends_only_previewed_images_after_consent(self):
+        for marker in ('Button("Confirmer l’envoi") { beginPilotSend() }',
+                       'for (index, capture) in draft.captures.enumerated()',
+                       'screenshots: images.isEmpty ? nil : images',
+                       'screenshots_approved: images.isEmpty ? nil : true',
+                       'LAMReportPNG.criticalChunks(rendered)',
+                       'captureSection.disabled(pilotBusy || store.draft.delivery != nil)',
+                       'static let maxImageBytes = 192 * 1024',
+                       'static let maxBodyBytes = 540 * 1024'):
+            self.assertIn(marker, REPORT)
+        conv = REPORT.index('guard let png = pngForUpload(capture)')
+        self.assertLess(conv, REPORT.index('images.append(png.base64EncodedString())'))
+        self.assertIn('throw LAMRelayPilotError.invalidCapture(index + 1)', REPORT)
+        self.assertIn('guard payload.count <= LAMReportTextDelivery.maxBodyBytes', REPORT)
+
+    def test_pilot_fails_closed_and_keeps_stable_bytes_until_receipt(self):
+        disabled = without_pilot_flags(REPORT)
+        for marker in ("https://lam-bug-relay.yoelcohen069.workers.dev", "LAMRelayPilot.enroll",
+                       "LAMRelayPilot.send", "SecureField", "X-LAM-Device"):
+            self.assertNotIn(marker, disabled)
+            self.assertIn(marker, REPORT)
+        for marker in ("completionHandler(nil)", "URLSessionConfiguration.ephemeral",
+                       "kSecAttrAccessibleWhenUnlockedThisDeviceOnly", "SecureEnclave.isAvailable",
+                       'case enroll = "/v1/enroll", reports = "/v1/reports"',
+                       "uuidString.lowercased()", "$0.delivery = delivery",
+                       "delivery.deviceID == credential.deviceID", "body: delivery.body",
+                       'sendLabel("Envoyer")', 'host + endpoint.rawValue'):
+            self.assertIn(marker, REPORT)
+        self.assertLess(REPORT.index("$0.delivery = delivery"), REPORT.index("switch try await LAMRelayPilot.send"))
+        self.assertLess(REPORT.index("case .confirmed:", REPORT.index("switch try await LAMRelayPilot.send")), REPORT.index("$0.delivery?.confirmed = true"))
+        body = REPORT.split("private struct ReportBody: Encodable")[1].split("private static var now")[0]
+        self.assertNotIn("captures", body)
+        self.assertIn("let screenshots: [String]?", body)
+        self.assertIn("let screenshots_approved: Bool?", body)
+        self.assertIn("sent_by_user = true", body)
+        self.assertNotIn("SLACK_BOT_TOKEN", REPORT)
+
+    @unittest.skipUnless(shutil.which("swift"), "Swift indisponible")
+    def test_outgoing_png_removes_metadata_and_refuses_unsafe_layout(self):
+        helper = REPORT.split("// MARK: - Outgoing PNG (Foundation-only fixture)")[1]
+        helper = helper.split("// MARK: - Bounded local report draft (Foundation-only fixture)")[0]
+        fixture = r"""
+func chunk(_ type: String, _ bytes: [UInt8]) -> [UInt8] {
+    [0, 0, 0, UInt8(bytes.count)] + Array(type.utf8) + bytes + [0, 0, 0, 0]
+}
+let sig: [UInt8] = [137, 80, 78, 71, 13, 10, 26, 10]
+let ihdr = chunk("IHDR", [0,0,0,1, 0,0,0,1, 8,2,0,0,0])
+let idat = chunk("IDAT", [120,156,1,2])
+let iend = chunk("IEND", [])
+let out = Data(sig + ihdr + idat + iend)
+let tagged = Data(sig + ihdr + chunk("iCCP", Array("metadata".utf8)) + idat + iend)
+precondition(LAMReportPNG.criticalChunks(tagged) == out)
+precondition(LAMReportPNG.criticalChunks(Data(sig + ihdr + chunk("ABCD", []) + idat + iend)) == nil)
+precondition(LAMReportPNG.criticalChunks(out.dropLast()) == nil)
+precondition(LAMReportPNG.criticalChunks(out + Data([0])) == nil)
+let gray = chunk("IHDR", [0,0,0,1, 0,0,0,1, 8,0,0,0,0])
+precondition(LAMReportPNG.criticalChunks(Data(sig + gray + idat + iend)) == nil)
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            case = Path(tmp) / "main.swift"
+            case.write_text("import Foundation\n" + helper + fixture)
+            subprocess.run(["swift", str(case)], check=True, timeout=30)
+
+    @unittest.skipUnless(shutil.which("swift"), "Swift indisponible")
+    def test_mock_relay_response_and_exact_proof_envelope(self):
+        model = REPORT.split("// MARK: - Bounded local report draft (Foundation-only fixture)")[1]
+        model = model.split("#if LAM_BUG_RELAY_PILOT")[0]
+        fixture = r"""
+let device = "0123456789abcdef0123456789abcdef"
+let reportID = "7e0f7506-dbed-4800-9e6f-f419e339fd7a"
+let digest = String(repeating: "a", count: 64)
+let stamp = "1790000000"
+let bytes = LAMReportTextDelivery.canonical(timestamp: stamp, device: device, id: reportID, digest: digest)
+let lines = String(decoding: bytes, as: UTF8.self).split(separator: "\n", omittingEmptySubsequences: false)
+precondition(lines.map(String.init) == ["LAM-REPORT/1", "POST", "/v1/reports", stamp, device, reportID, digest])
+precondition(LAMReportRelayVerdict.classify(httpStatus: 200, status: "sent") == .confirmed)
+precondition(LAMReportRelayVerdict.classify(httpStatus: 200, status: nil) == .unconfirmed)
+precondition(LAMReportRelayVerdict.classify(httpStatus: 202, status: "sent") == .unconfirmed)
+precondition(LAMReportRelayVerdict.classify(httpStatus: 503, status: "unconfirmed") == .unconfirmed)
+precondition(LAMReportRelayVerdict.classify(httpStatus: 302, status: "sent") == .unconfirmed)
+precondition(LAMReportRelayVerdict.classify(httpStatus: 429, status: "report_limit") == .quota)
+precondition(LAMReportRelayVerdict.classify(httpStatus: 401, status: "invalid_proof") == .refused)
+let original = LAMReportTextDelivery(id: reportID, deviceID: device, body: Data([1, 2, 3]))
+var kept = LAMReportDraft()
+kept.message = "Brouillon"
+kept.captures = [Data([4, 5, 6])]
+kept.delivery = original
+let diskBytes = try PropertyListEncoder().encode(kept)
+let retry = try PropertyListDecoder().decode(LAMReportDraft.self, from: diskBytes)
+precondition(retry.delivery == original && retry.captures == kept.captures)
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            case = Path(tmp) / "main.swift"
+            case.write_text("import Foundation\n" + model + fixture)
+            subprocess.run(["swift", str(case)], check=True, timeout=30)
+
+    @unittest.skipUnless(shutil.which("swift"), "Swift indisponible")
+    def test_local_draft_does_not_replace_first_capture_and_round_trips(self):
+        parts = REPORT.split("// MARK: - Bounded local report draft (Foundation-only fixture)")[1]
+        model = parts.split("#if LAM_BUG_RELAY_PILOT")[0]
+        fixture = r"""
+var value = LAMReportDraft()
+let first = Data([1, 2, 3])
+let second = Data([4, 5, 6])
+precondition(value.shouldCaptureOnShake)
+precondition(!value.capture(nil, triggeredByShake: true))
+precondition(value.capture(first, triggeredByShake: true))
+value.name = "Prénom"
+value.message = "Brouillon"
+precondition(!value.shouldCaptureOnShake)
+precondition(!value.capture(second, triggeredByShake: true))
+precondition(value.armCapture())
+precondition(!value.capture(second, triggeredByShake: false))
+precondition(!value.capture(Data(repeating: 65, count: LAMReportDraft.maxCaptureBytes + 1), triggeredByShake: true))
+precondition(value.isArmed)
+precondition(value.capture(second, triggeredByShake: true))
+precondition(value.captures == [first, second])
+precondition(!value.isArmed && !value.armCapture() && value.isValid)
+precondition(LAMReportDraft.bounded("éé", characters: 2, bytes: 3) == "é")
+let encoded = try PropertyListEncoder().encode(value)
+let roundTrip = try PropertyListDecoder().decode(LAMReportDraft.self, from: encoded)
+precondition(roundTrip == value)
+#if canImport(Darwin)
+let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+let disk = LAMReportDraftDisk(directory: directory)
+let notYetWritten = try disk.read()
+precondition(notYetWritten.isEmpty)
+try disk.write(value)
+let restored = try disk.read()
+precondition(restored == value)
+let excluded = try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
+precondition(excluded == true)
+try disk.clear()
+let erased = try disk.read()
+precondition(erased.isEmpty)
+try FileManager.default.removeItem(at: directory)
+#endif
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            case = Path(tmp) / "main.swift"
+            case.write_text("import Foundation\n" + model + fixture)
+            subprocess.run(["swift", str(case)], check=True, timeout=30)
+
+    @unittest.skipUnless(shutil.which("swift"), "Swift indisponible")
+    def test_one_deliberate_shake_rejects_small_motion_and_repeats(self):
+        timing = REPORT.split("// MARK: - Deliberate shake fixture (Swift without UIKit)")[1].split("// MARK: - Outgoing PNG (Foundation-only fixture)")[0]
+        fixture = r"""
+func verify(_ name: String, _ points: [(Double, Double, Double, Double)], _ expected: [Double]) {
+    var detector = LAMSingleShake()
+    let found = points.compactMap { sample -> Double? in
+        let (t, x, y, z) = sample
+        return detector.observe(x: x, y: y, z: z, at: t) ? t : nil
+    }
+    precondition(found == expected, name)
+}
+verify("one deliberate shake opens once", [(0, 0.1, 0, 0), (0.04, 1.35, 0, 0), (0.17, -1.16, 0, 0), (0.29, 1.43, 0, 0), (0.4, -1.4, 0, 0)], [0.17])
+verify("walking is ignored", [(0, 0.75, 0, 0), (0.1, -0.86, 0, 0), (0.22, 0.96, 0, 0), (0.34, -0.99, 0, 0), (0.47, 0.72, 0, 0)], [])
+verify("solitary bump ignored", [(0, 1.4, 0, 0), (0.1, 0.15, 0, 0), (0.22, 0, 0, 0), (0.38, 0.22, 0, 0), (0.52, 0.1, 0, 0)], [])
+verify("no opposite impulse on original axis", [(0, 1.35, 0, 0), (0.12, 0, -1.41, 0), (0.22, 0, 1.45, 0), (0.34, 0, 0, 1.7)], [])
+verify("stale and out-of-order samples cannot trigger", [(0, 0, 0, 1.35), (0, 0, 0, -1.28), (-0.1, 0, 0, -1.3), (0.34, 0, 0, -1.42), (0.48, 0, 0, 0)], [])
+verify("reopening waits until cooldown and real quiet", [(0, 1.29, 0, 0), (0.12, -1.21, 0, 0), (0.24, 1.3, 0, 0), (0.39, -1.3, 0, 0), (0.54, 1.3, 0, 0), (0.69, -1.3, 0, 0), (0.84, 1.3, 0, 0), (0.99, -1.3, 0, 0), (1.14, 1.3, 0, 0), (1.29, -1.3, 0, 0), (1.44, 1.3, 0, 0), (1.59, -1.3, 0, 0), (1.74, 1.3, 0, 0), (1.88, -1.3, 0, 0), (2.07, 0, 0, 0), (2.14, 0, 0, 0), (2.24, 0, 1.26, 0), (2.36, 0, -1.2, 0)], [0.12, 2.36])
+var resetOnInactive = LAMSingleShake()
+precondition(!resetOnInactive.observe(x: 1.4, y: 0, z: 0, at: 0))
+resetOnInactive.reset()
+precondition(!resetOnInactive.observe(x: -1.4, y: 0, z: 0, at: 0.14))
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            case = Path(tmp) / "main.swift"
+            case.write_text(timing + fixture)
+            subprocess.run(["swift", str(case)], check=True, timeout=30)
+
+
+if __name__ == "__main__":
+    unittest.main()
