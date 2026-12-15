@@ -1,13 +1,13 @@
 workflows:
-  ios-testflight-1242:
-    name: LAM 1242 - iPhone, Apple Watch et iPad vers TestFlight
+  ios-testflight-1244:
+    name: LAM 1244 - iPhone, Apple Watch et iPad vers TestFlight
     instance_type: mac_mini_m2
     max_build_duration: 120
     environment:
       xcode: "27.2"
       cocoapods: default
       vars:
-        LAM_BUILD_NUMBER: "1242"
+        LAM_BUILD_NUMBER: "1244"
         LAM_APP_VERSION: "3.1.3"
         LAM_IOS_FRAMEWORK_MIN: "15.5"
         LAM_LEGACY_MODEL: "qwen2.5-0.5b-instruct-q2_k.gguf"
@@ -23,12 +23,12 @@ workflows:
           export RUNNER_TEMP="$root/.lam-run"
           mkdir -p "$RUNNER_TEMP"
           cd "$root"
-          if [[ -n "${CM_BRANCH:-}" && "$CM_BRANCH" != ci/lam-codemagic-testflight-1242 ]]; then
-            echo "La branche Codemagic ne correspond pas à la demande 1242."
+          if [[ -n "${CM_BRANCH:-}" && "$CM_BRANCH" != ci/lam-codemagic-testflight-1244 ]]; then
+            echo "La branche Codemagic ne correspond pas à la demande 1244."
             exit 1
           fi
           [[ "${LAM_EXPECTED_COMMIT:-}" =~ ^[0-9a-f]{40}$ && "$(git rev-parse HEAD)" == "$LAM_EXPECTED_COMMIT" ]] || {
-            echo "Le code téléchargé ne contient pas la candidate 1242."
+            echo "Le code téléchargé ne contient pas la candidate 1244."
             exit 1
           }
           echo "Architecture du shell : $(uname -m)"
@@ -101,6 +101,17 @@ workflows:
           for file in SarahIA/SarahIA/SarahIAApp.swift SarahIA/SarahIA/ContentView.swift SarahIA/SarahIA/Views/{BureauOvaleView,ChatScreenView,SettingsView,LAMLegacyHomeView,VoiceOrbModalView}.swift SarahIA/SarahIA/ViewModels/ChatViewModel.swift SarahIA/SarahIA/Services/{SarahActionCoordinator,MultiAgentVoiceManager,SpeechManager,TranslationEngine,AIService,BackgroundModelDownloader}.swift; do
             xcrun swiftc -frontend -parse "$file"
           done
+      - name: Vérifier le pilote Swift sans réseau avant compilation
+        script: |
+          #!/bin/bash
+          set -euo pipefail
+          python3 .github/scripts/test_lam_bug_report.py
+          FILE=SarahIA/SarahIA/Views/LAMBugReportView.swift
+          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          xcrun --sdk iphoneos swiftc -swift-version 5 -typecheck -sdk "$SDK" -target arm64-apple-ios15.5 -D LAM_BUG_RELAY_PILOT "$FILE"
+          xcrun --sdk iphoneos swiftc -swift-version 5 -typecheck -sdk "$SDK" -target arm64-apple-ios15.5 "$FILE"
+          xcodebuild -help 2>&1 | grep 'testFlightInternalTestingOnly' >/dev/null
+
       - name: Vérifier les secrets Apple
         script: |
           #!/bin/bash
@@ -151,7 +162,7 @@ workflows:
           export LAM_SIGN_IDENTITY="$IDENTITY"
           python3 -m venv "$RUNNER_TEMP/lam-apple-api"
           "$RUNNER_TEMP/lam-apple-api/bin/python" -m pip --quiet install 'PyJWT[crypto]==2.10.1'
-          "$RUNNER_TEMP/lam-apple-api/bin/python" .github/scripts/resolve_lam_pack_activity_profile.py "$SIGN/widget.mobileprovision" 1242
+          "$RUNNER_TEMP/lam-apple-api/bin/python" .github/scripts/resolve_lam_pack_activity_profile.py "$SIGN/widget.mobileprovision" 1244
           for TYPE in iphone watch widget; do
             security cms -D -i "$SIGN/$TYPE.mobileprovision" > "$SIGN/$TYPE-profile.plist"
             plutil -extract Entitlements xml1 -o "$SIGN/$TYPE-entitlements.plist" "$SIGN/$TYPE-profile.plist"
@@ -206,7 +217,7 @@ workflows:
           plutil -replace CFBundleShortVersionString -string "$LAM_APP_VERSION" "$PLIST"
           echo "LAM_APP_VERSION=$LAM_APP_VERSION" >> "$CM_ENV"
           echo "Build $LAM_BUILD_NUMBER"
-      - name: Compiler l'app iPhone + Watch
+      - name: Archiver l’app iPhone, Watch et widget avec le pilote
         script: |
           #!/bin/bash
           export RUNNER_TEMP="$CM_BUILD_DIR/.lam-run"
@@ -216,13 +227,32 @@ workflows:
           WHISPER_FRAMEWORK=$(find "$WORK/whisper.cpp/build-apple/whisper.xcframework" -path '*/ios-arm64/whisper.framework' -type d -print -quit)
           LLAMA_FRAMEWORK=$(find "$WORK/llama.cpp/build-apple/llama.xcframework" -path '*/ios-arm64/llama.framework' -type d -print -quit)
           test -n "$WHISPER_FRAMEWORK" && test -n "$LLAMA_FRAMEWORK"
+          # Only this pinned CI invocation modifies the host target's Release condition.
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("SarahIA/SarahIA.xcodeproj/project.pbxproj")
+          text = path.read_text()
+          target = "A1B2C3D40007000100000002 /* Release */ = {"
+          assert text.count(target) == 1 and "LAM_BUG_RELAY_PILOT" not in text
+          assert 'A1B2C3D40007000100000002 /* Release */,' in text.split('Build configuration list for PBXNativeTarget "SarahIA" */ = {',1)[1].split('};',1)[0]
+          start = text.index(target)
+          end = text.index("\t\t\t};", start)
+          chunk = text[start:end]
+          assert "SWIFT_ACTIVE_COMPILATION_CONDITIONS" not in chunk
+          old = "buildSettings = {"
+          assert chunk.count(old) == 1
+          new = old + '\n\t\t\t\tSWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) LAM_BUG_RELAY_PILOT";'
+          path.write_text(text[:start] + chunk.replace(old,new,1) + text[end:])
+          PY
           cd SarahIA
+          ARCHIVE="$CM_BUILD_DIR/.lam-run/LocalAgentLLM.xcarchive"
           xcodebuild \
             -workspace SarahIA.xcworkspace \
             -scheme SarahIA \
             -configuration Release \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
+            -archivePath "$ARCHIVE" \
             -derivedDataPath "$CM_BUILD_DIR/DerivedData" \
             CURRENT_PROJECT_VERSION="$LAM_BUILD_NUMBER" \
             MARKETING_VERSION="$LAM_APP_VERSION" \
@@ -235,8 +265,11 @@ workflows:
             CLANG_ENABLE_MODULES=YES \
             FRAMEWORK_SEARCH_PATHS="\$(inherited) $(dirname "$WHISPER_FRAMEWORK") $(dirname "$LLAMA_FRAMEWORK")" \
             LD_RUNPATH_SEARCH_PATHS='$(inherited) @executable_path/Frameworks' \
-            build 2>&1 | tee "$CM_BUILD_DIR/xcodebuild.log"
-          grep -q '\*\* BUILD SUCCEEDED \*\*' "$CM_BUILD_DIR/xcodebuild.log"
+            archive 2>&1 | tee "$CM_BUILD_DIR/xcodebuild.log"
+          grep -q '\*\* ARCHIVE SUCCEEDED \*\*' "$CM_BUILD_DIR/xcodebuild.log"
+          test -f "$ARCHIVE/Info.plist"
+          test -s "$ARCHIVE/Products/Applications/SarahIA.app/SarahIA"
+          strings "$ARCHIVE/Products/Applications/SarahIA.app/SarahIA" | grep -Fx 'https://lam-bug-relay.yoelcohen069.workers.dev' >/dev/null
       - name: Whisper multilingue vérifié, licences et catalogue
         script: |
           #!/bin/bash
@@ -264,8 +297,8 @@ workflows:
           mkdir -p "$RUNNER_TEMP"
           set -euo pipefail
           WORK="$RUNNER_TEMP"
-          APP=$(find "$CM_BUILD_DIR/DerivedData" -name 'SarahIA.app' -type d -print -quit)
-          test -n "$APP"
+          APP="$RUNNER_TEMP/LocalAgentLLM.xcarchive/Products/Applications/SarahIA.app"
+          test -d "$APP"
           mkdir -p "$APP/WhisperModels" "$APP/LegacyModels"
           cp "$WORK/QwenModels/$LAM_LEGACY_MODEL" "$APP/LegacyModels/"
           cp "$WORK/QwenModels/LICENSE" "$APP/LegacyModels/LICENSE-Qwen-Apache-2.0.txt"
@@ -345,51 +378,79 @@ workflows:
             --oldest "$LAM_IOS_FRAMEWORK_MIN" --model "LegacyModels/$LAM_LEGACY_MODEL" \
             --model-sha256 "$LAM_LEGACY_MODEL_SHA"
           ls -lh "$CM_BUILD_DIR/dist/LocalAgentLLM-TestFlight.ipa"
-      - name: Envoyer à TestFlight
+      - name: Exporter et envoyer à TestFlight interne uniquement
         script: |
           #!/bin/bash
           export RUNNER_TEMP="$CM_BUILD_DIR/.lam-run"
           mkdir -p "$RUNNER_TEMP"
           set -euo pipefail
           umask 077
-          mkdir -p "$HOME/.appstoreconnect/private_keys"
-          KEY_FILE="$HOME/.appstoreconnect/private_keys/AuthKey_$APP_STORE_CONNECT_KEY_ID.p8"
+          SIGN="$RUNNER_TEMP/lamsign"
+          ARCHIVE="$RUNNER_TEMP/LocalAgentLLM.xcarchive"
+          ARCHIVED_APP="$ARCHIVE/Products/Applications/SarahIA.app"
+          test -f "$ARCHIVE/Info.plist" && test -d "$ARCHIVED_APP" && test -d "$SIGN/Payload/SarahIA.app"
+          rm -rf "$ARCHIVED_APP"
+          ditto "$SIGN/Payload/SarahIA.app" "$ARCHIVED_APP"
+          codesign --verify --deep --strict "$ARCHIVED_APP"
+          export SIGN ARCHIVE
+          export LAM_SIGN_IDENTITY="$(security find-identity -v -p codesigning "$RUNNER_TEMP/lam-signing.keychain-db" | grep 'Apple Distribution:' | head -n 1 | awk '{print $2}')"
+          test -n "$LAM_SIGN_IDENTITY"
+          python3 - <<'PY'
+          import os, pathlib, plistlib, re, shutil
+          sign = pathlib.Path(os.environ["SIGN"])
+          archive = pathlib.Path(os.environ["ARCHIVE"])
+          team = os.environ["APPLE_TEAM_ID"]
+          identity = os.environ["LAM_SIGN_IDENTITY"]
+          assert re.fullmatch(r"[A-Z0-9]{10}", team) and re.fullmatch(r"[A-F0-9]{40}", identity)
+          host = "com.localagentllm.apple"
+          by_bundle = {}
+          profiles = pathlib.Path.home()/"Library/Developer/Xcode/UserData/Provisioning Profiles"
+          profiles.mkdir(parents=True, exist_ok=True)
+          for suffix, kind in (("", "iphone"),(".watchkitapp", "watch"),(".packactivity", "widget")):
+              profile = plistlib.loads((sign/f"{kind}-profile.plist").read_bytes())
+              uuid = profile["UUID"]
+              assert re.fullmatch(r"[a-fA-F0-9-]{36}", uuid)
+              assert team in profile["TeamIdentifier"]
+              assert profile["Entitlements"]["application-identifier"].split(".",1)[1] == host+suffix
+              shutil.copyfile(sign/f"{kind}.mobileprovision", profiles/f"{uuid}.mobileprovision")
+              by_bundle[host+suffix] = uuid
+          archive_plist = archive/"Info.plist"
+          metadata = plistlib.loads(archive_plist.read_bytes())
+          app = metadata["ApplicationProperties"]
+          assert app["ApplicationPath"] == "Applications/SarahIA.app"
+          app["CFBundleIdentifier"] = host
+          app["CFBundleShortVersionString"] = "3.1.3"
+          app["CFBundleVersion"] = "1244"
+          app["SigningIdentity"] = "Apple Distribution"
+          app["Team"] = team
+          archive_plist.write_bytes(plistlib.dumps(metadata))
+          # The upload must use Xcode's internal-only export; no ordinary IPA upload fallback.
+          (sign/"ExportInternalOnly.plist").write_bytes(plistlib.dumps({
+              "method":"app-store-connect", "destination":"upload",
+              "testFlightInternalTestingOnly":True, "manageAppVersionAndBuildNumber":False,
+              "uploadSymbols":False, "signingStyle":"manual", "teamID":team,
+              "signingCertificate":identity, "provisioningProfiles":by_bundle,
+          }))
+          PY
+          test "$(plutil -extract testFlightInternalTestingOnly raw "$SIGN/ExportInternalOnly.plist")" = true
+          KEY_FILE="$SIGN/auth.p8"
           trap 'rm -f "$KEY_FILE"' EXIT
-          if printf '%s' "$APP_STORE_CONNECT_PRIVATE_KEY" | grep -q "BEGIN PRIVATE KEY"; then
+          if printf %s "$APP_STORE_CONNECT_PRIVATE_KEY" | grep -q "BEGIN PRIVATE KEY"; then
             printf %s "$APP_STORE_CONNECT_PRIVATE_KEY" > "$KEY_FILE"
           else
             printf %s "$APP_STORE_CONNECT_PRIVATE_KEY" | base64 -D > "$KEY_FILE"
           fi
-          python3 - <<'PY'
-          import os, re, subprocess, time
-          env = os.environ
-          command = ["xcrun", "altool", "--upload-app", "--type", "ios",
-                     "--file", env["CM_BUILD_DIR"] + "/dist/LocalAgentLLM-TestFlight.ipa",
-                     "--apiKey", env["APP_STORE_CONNECT_KEY_ID"], "--apiIssuer", env["APP_STORE_CONNECT_ISSUER_ID"]]
-          for attempt in (1, 2):
-              try:
-                  result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                          text=True, errors="replace", timeout=18*60)
-                  output, code = result.stdout, result.returncode
-              except subprocess.TimeoutExpired as e:
-                  output = e.stdout or ""
-                  if isinstance(output, bytes): output = output.decode(errors="replace")
-                  code = 124
-              for key in ("APP_STORE_CONNECT_KEY_ID", "APP_STORE_CONNECT_ISSUER_ID"):
-                  output = output.replace(env[key], "[redacted]")
-              print(output, end="" if output.endswith("\n") else "\n", flush=True)
-              if code == 0:
-                  print("Build 1242 envoyé à App Store Connect.", flush=True)
-                  break
-              transient_preupload = re.search(r"GET APP SETTINGS[^\n]{0,180}\b500\b", output, re.I)
-              may_have_uploaded = re.search(r"delivery id|no errors uploading|upload(?:ing)? (?:the |app|package|success)|\buploaded\b|\b100%\b", output, re.I)
-              if attempt == 1 and transient_preupload and not may_have_uploaded:
-                  print("Apple a renvoyé HTTP 500 avant transfert. Un seul nouvel essai du même envoi.", flush=True)
-                  time.sleep(45)
-                  continue
-              print("Envoi non confirmé : aucun nouvel essai automatique.", flush=True)
-              raise SystemExit(code if 1 <= code <= 125 else 1)
-          PY
+          # Never echo Xcode's raw upload output or identifiers; distinguish success from ambiguity.
+          if ! xcodebuild -exportArchive -archivePath "$ARCHIVE" \
+            -exportPath "$SIGN/internal-export" -exportOptionsPlist "$SIGN/ExportInternalOnly.plist" \
+            -authenticationKeyPath "$KEY_FILE" -authenticationKeyID "$APP_STORE_CONNECT_KEY_ID" \
+            -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID" >"$SIGN/xcode-export.log" 2>&1; then
+            echo "Export/envoi interne non confirmé. Aucune relance automatique et aucun envoi ordinaire."
+            exit 1
+          fi
+          grep -q '\*\* EXPORT SUCCEEDED \*\*' "$SIGN/xcode-export.log"
+          echo "Build 1244 exporté et envoyé en mode TestFlight Internal Only. Attendre la confirmation Apple."
+
       - name: Nettoyer les éléments locaux de signature
         script: |
           #!/bin/bash
@@ -397,5 +458,3 @@ workflows:
           mkdir -p "$RUNNER_TEMP"
           security delete-keychain "$RUNNER_TEMP/lam-signing.keychain-db" 2>/dev/null || true
           rm -rf "$RUNNER_TEMP/lamsign"
-    artifacts:
-      - xcodebuild.log
