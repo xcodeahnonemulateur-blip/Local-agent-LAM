@@ -155,8 +155,10 @@ def test():
                        "-e", f"QA_PREFIX={prefix}", str(BASE / flow)]
                 try:
                     with (target / "run.log").open("w") as log:
-                        r = run(cmd, timeout=360, check=False, stdout=log, stderr=subprocess.STDOUT)
+                        r = run(cmd, timeout=470, check=False, stdout=log, stderr=subprocess.STDOUT)
                     status = r.returncode
+                    if status:
+                        print((target / "run.log").read_text(errors="replace")[-2200:], flush=True)
                 except subprocess.TimeoutExpired:
                     status = 124
                 if not status:

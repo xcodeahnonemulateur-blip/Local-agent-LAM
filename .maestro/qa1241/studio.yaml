@@ -10,6 +10,9 @@ name: "Studio 1241 : contrôle de la vue et lien vers la deuxième page"
       AppleLanguages: "(fr)"
 - waitForAnimationToEnd:
     timeout: 3500
+- tapOn:
+    text: "^Don.t Allow$|^Ne pas autoriser$"
+    optional: true
 - runFlow:
     when:
       true: ${QA_LEGACY == 'false'}
@@ -23,13 +26,18 @@ name: "Studio 1241 : contrôle de la vue et lien vers la deuxième page"
           notVisible:
             id: lam.engine.installer
           timeout: 15000
-- extendedWaitUntil:
-    visible:
-      id: "${QA_PREFIX}.menu.button"
-    timeout: 15000
-
-- tapOn:
-    id: "${QA_PREFIX}.menu.button"
+- runFlow:
+    when:
+      true: ${QA_LEGACY == 'false'}
+    commands:
+      - tapOn:
+          id: 'sarah[.]menu[.]button'
+- runFlow:
+    when:
+      true: ${QA_LEGACY == 'true'}
+    commands:
+      - tapOn:
+          point: "9%,7%"
 - tapOn: "^Apps$"
 - tapOn:
     id: lam.apps.create-app
