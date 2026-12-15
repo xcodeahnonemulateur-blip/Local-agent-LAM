@@ -138,7 +138,6 @@ enum LAMBugReporter {
         var presenter = root
         while let next = presenter.presentedViewController { presenter = next }
         guard !(presenter is LAMBugReportHost),
-              !(presenter is UIActivityViewController),
               !(presenter is UIAlertController),
               !presenter.isBeingPresented, !presenter.isBeingDismissed,
               presenter.viewIfLoaded?.window === window else { return }
@@ -180,7 +179,7 @@ private struct LAMBugReportView: View {
     @State private var screenshot: UIImage?
     @State private var description = ""
     @State private var reporterName = ""
-    @State private var showShare = false
+    @State private var showLocalOnlyNotice = false
 
     init(screenshot: UIImage?) { _screenshot = State(initialValue: screenshot) }
 
@@ -190,12 +189,6 @@ private struct LAMBugReportView: View {
         return "LAM \(version) (\(number)) · iOS \(UIDevice.current.systemVersion)"
     }
     private var trimmed: String { description.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var reportText: String {
-        let name = reporterName.split(whereSeparator: \.isNewline).joined(separator: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let signature = name.isEmpty ? "" : "\n\nNom : \(name)"
-        return "\(trimmed)\(signature)\n\n\(build)"
-    }
 
     var body: some View {
         NavigationView {
@@ -213,7 +206,7 @@ private struct LAMBugReportView: View {
                     } else {
                         Text("Aucune capture jointe").foregroundColor(.secondary)
                     }
-                    Text("Vérifiez que la capture ne montre rien de privé avant de la partager.")
+                    Text("La capture reste dans ce formulaire. Vous pouvez la retirer.")
                         .font(.footnote).foregroundColor(.secondary)
                 }
                 Section(header: Text("Décrivez le problème")) {
@@ -233,10 +226,10 @@ private struct LAMBugReportView: View {
                     Text(build).font(.footnote).foregroundColor(.secondary)
                 }
                 Section {
-                    Button("Partager le rapport…") { showShare = true }
+                    Button("Envoyer") { showLocalOnlyNotice = true }
                         .disabled(trimmed.isEmpty)
-                        .accessibilityIdentifier("lam.report.share")
-                    Text("Rien n’est envoyé tant que tu n’as pas choisi de partager le rapport.")
+                        .accessibilityIdentifier("lam.report.send")
+                    Text("La réception des signalements n’est pas encore connectée.")
                         .font(.footnote).foregroundColor(.secondary)
                 }
             }
@@ -245,19 +238,10 @@ private struct LAMBugReportView: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fermer") { dismiss() } } }
         }
         .navigationViewStyle(.stack)
-        .sheet(isPresented: $showShare) {
-            LAMBugReportShare(text: reportText, screenshot: screenshot)
+        .alert("Rapport non envoyé", isPresented: $showLocalOnlyNotice) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Aucun destinataire n’est connecté. Ton texte et ta capture restent dans ce formulaire jusqu’à sa fermeture.")
         }
     }
-}
-
-private struct LAMBugReportShare: UIViewControllerRepresentable {
-    let text: String
-    let screenshot: UIImage?
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        var items: [Any] = [text]
-        if let screenshot { items.append(screenshot) }
-        return UIActivityViewController(activityItems: items, applicationActivities: nil)
-    }
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }

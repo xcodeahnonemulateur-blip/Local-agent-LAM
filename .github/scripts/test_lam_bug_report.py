@@ -40,14 +40,16 @@ class BugReportContracts(unittest.TestCase):
         for disallowed in ("ReplayKit", "URLSession", "PHPhotoLibrary"):
             self.assertNotIn(disallowed, REPORT)
 
-    def test_capture_is_optional_and_transfer_is_explicit(self):
+    def test_capture_is_optional_and_send_never_leaves_the_form(self):
         self.assertIn("self.screenshot = nil", REPORT)
-        self.assertIn('Button("Partager le rapport…") { showShare = true }', REPORT)
+        self.assertIn('Button("Envoyer") { showLocalOnlyNotice = true }', REPORT)
+        self.assertIn('.disabled(trimmed.isEmpty)', REPORT)
+        self.assertIn('.alert("Rapport non envoyé", isPresented: $showLocalOnlyNotice)', REPORT)
         self.assertIn('TextField("Ton nom (facultatif)", text: $reporterName)', REPORT)
-        for channel in ("LAMBugReportEmail", "setToRecipients", "URLSession"):
+        for channel in ("LAMBugReportShare", "UIActivityViewController", "ShareLink", "setToRecipients",
+                        "URLSession", "openURL", "UIPasteboard", "FileManager", "UserDefaults"):
             self.assertNotIn(channel, REPORT)
         self.assertNotIn("identifierForVendor", REPORT)
-        self.assertIn("if let screenshot { items.append(screenshot) }", REPORT)
 
     @unittest.skipUnless(shutil.which("swift"), "Swift indisponible")
     def test_distinct_shakes_hysteresis_resume_and_debounce(self):
