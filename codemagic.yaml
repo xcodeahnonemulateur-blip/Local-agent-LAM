@@ -1,13 +1,13 @@
 workflows:
-  ios-testflight-1245:
-    name: LAM 1245 - iPhone, Apple Watch et iPad vers TestFlight
+  ios-testflight-1246:
+    name: LAM 1246 - iPhone, Apple Watch et iPad vers TestFlight
     instance_type: mac_mini_m2
     max_build_duration: 120
     environment:
       xcode: "27.2"
       cocoapods: default
       vars:
-        LAM_BUILD_NUMBER: "1245"
+        LAM_BUILD_NUMBER: "1246"
         LAM_APP_VERSION: "3.1.3"
         LAM_IOS_FRAMEWORK_MIN: "15.5"
         LAM_LEGACY_MODEL: "qwen2.5-0.5b-instruct-q2_k.gguf"
@@ -23,12 +23,12 @@ workflows:
           export RUNNER_TEMP="$root/.lam-run"
           mkdir -p "$RUNNER_TEMP"
           cd "$root"
-          if [[ -n "${CM_BRANCH:-}" && "$CM_BRANCH" != ci/lam-codemagic-testflight-1245 ]]; then
-            echo "La branche Codemagic ne correspond pas à la demande 1245."
+          if [[ -n "${CM_BRANCH:-}" && "$CM_BRANCH" != ci/lam-codemagic-testflight-1246 ]]; then
+            echo "La branche Codemagic ne correspond pas à la demande 1246."
             exit 1
           fi
           [[ "${LAM_EXPECTED_COMMIT:-}" =~ ^[0-9a-f]{40}$ && "$(git rev-parse HEAD)" == "$LAM_EXPECTED_COMMIT" ]] || {
-            echo "Le code téléchargé ne contient pas la candidate 1245."
+            echo "Le code téléchargé ne contient pas la candidate 1246."
             exit 1
           }
           echo "Architecture du shell : $(uname -m)"
@@ -162,7 +162,7 @@ workflows:
           export LAM_SIGN_IDENTITY="$IDENTITY"
           python3 -m venv "$RUNNER_TEMP/lam-apple-api"
           "$RUNNER_TEMP/lam-apple-api/bin/python" -m pip --quiet install 'PyJWT[crypto]==2.10.1'
-          "$RUNNER_TEMP/lam-apple-api/bin/python" .github/scripts/resolve_lam_pack_activity_profile.py "$SIGN/widget.mobileprovision" 1245
+          "$RUNNER_TEMP/lam-apple-api/bin/python" .github/scripts/resolve_lam_pack_activity_profile.py "$SIGN/widget.mobileprovision" 1246
           for TYPE in iphone watch widget; do
             security cms -D -i "$SIGN/$TYPE.mobileprovision" > "$SIGN/$TYPE-profile.plist"
             plutil -extract Entitlements xml1 -o "$SIGN/$TYPE-entitlements.plist" "$SIGN/$TYPE-profile.plist"
@@ -420,7 +420,7 @@ workflows:
           assert app["ApplicationPath"] == "Applications/SarahIA.app"
           app["CFBundleIdentifier"] = host
           app["CFBundleShortVersionString"] = "3.1.3"
-          app["CFBundleVersion"] = "1245"
+          app["CFBundleVersion"] = "1246"
           app["SigningIdentity"] = "Apple Distribution"
           app["Team"] = team
           archive_plist.write_bytes(plistlib.dumps(metadata))
@@ -449,7 +449,7 @@ workflows:
             exit 1
           fi
           grep -q '\*\* EXPORT SUCCEEDED \*\*' "$SIGN/xcode-export.log"
-          echo "Build 1245 exporté et envoyé en mode TestFlight Internal Only. Attendre la confirmation Apple."
+          echo "Build 1246 exporté et envoyé en mode TestFlight Internal Only. Attendre la confirmation Apple."
 
       - name: Nettoyer les éléments locaux de signature
         script: |
