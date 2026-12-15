@@ -219,15 +219,23 @@ precondition(roundTrip == value)
 #if canImport(Darwin)
 let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 let disk = LAMReportDraftDisk(directory: directory)
-let notYetWritten = try disk.read()
+func draftStage<T>(_ label: String, _ operation: () throws -> T) -> T {
+    do { return try operation() }
+    catch {
+        let failure = error as NSError
+        fatalError("report draft stage: \(label), Foundation code: \(failure.code)")
+    }
+}
+let notYetWritten = draftStage("read-missing", disk.read)
 precondition(notYetWritten.isEmpty)
-try disk.write(value)
-let restored = try disk.read()
+draftStage("write", { try disk.write(value) })
+let restored = draftStage("read-saved", disk.read)
 precondition(restored == value)
 let excluded = try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
 precondition(excluded == true)
-try disk.clear()
-let erased = try disk.read()
+draftStage("clear-saved", disk.clear)
+draftStage("clear-missing", disk.clear)
+let erased = draftStage("read-cleared", disk.read)
 precondition(erased.isEmpty)
 try FileManager.default.removeItem(at: directory)
 #endif
