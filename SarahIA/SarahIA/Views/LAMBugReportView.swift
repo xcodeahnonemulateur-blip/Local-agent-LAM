@@ -1,64 +1,128 @@
+import CoreMotion
 import UIKit
 import SwiftUI
 
-// MARK: - Double-shake timing (shared by the source-level test)
+// MARK: - Double-shake fixture (Swift without UIKit)
+/// A shake is a pair of opposed impulses, not two sensor samples. The second
+/// shake must be separated by a brief quiet period to avoid counting one long shake twice.
 struct LAMDoubleShake {
-    private var first: Double?
+    private struct Impulse {
+        let axis: Int
+        let sign: Double
+        let time: Double
+    }
+
+    private var impulse: Impulse?
+    private var lastMotionTime: Double?
+    private var firstShake: Double?
+    private var secondAllowed = false
+    private var previousSample: Double?
     private var lastTrigger: Double?
 
-    mutating func reset() { first = nil; lastTrigger = nil }
+    mutating func reset() { self = Self() }
 
-    mutating func record(at now: Double) -> Bool {
-        if let lastTrigger, now >= lastTrigger, now - lastTrigger < 0.8 { return false }
-        if let first {
-            let delta = now - first
-            if (0.25...2.2).contains(delta) {
-                self.first = nil
-                lastTrigger = now
-                return true
+    mutating func observe(x: Double, y: Double, z: Double, at time: Double) -> Bool {
+        guard x.isFinite, y.isFinite, z.isFinite, time.isFinite else { return false }
+        if let previousSample {
+            if time <= previousSample { return false } // Repeated Core Motion reading.
+            if time - previousSample > 0.30 {
+                impulse = nil
+                lastMotionTime = nil
+                firstShake = nil
+                secondAllowed = false
             }
-            if delta >= 0 && delta < 0.25 { return false }
         }
-        first = now
+        previousSample = time
+        if let lastTrigger, time - lastTrigger < 2.0 { return false }
+        if let firstShake, time - firstShake > 2.20 {
+            self.firstShake = nil
+            impulse = nil
+            secondAllowed = false
+        }
+
+        let vectors = [x, y, z]
+        let axis = abs(x) >= abs(y) ? (abs(x) >= abs(z) ? 0 : 2) : (abs(y) >= abs(z) ? 1 : 2)
+        let peak = vectors[axis]
+        if abs(peak) <= 0.38, let lastMotionTime, time - lastMotionTime >= 0.12 {
+            if firstShake != nil { secondAllowed = true }
+        }
+        if abs(peak) > 0.38 { lastMotionTime = time }
+        if firstShake != nil, !secondAllowed { return false }
+        if let current = impulse {
+            let duration = time - current.time
+            if duration > 0.42 {
+                impulse = nil
+            } else if duration >= 0.07, vectors[current.axis] * current.sign <= -0.90 {
+                impulse = nil
+                if let firstShake {
+                    guard time - firstShake >= 0.24 else { return false }
+                    self.firstShake = nil
+                    secondAllowed = false
+                    lastTrigger = time
+                    return true
+                }
+                firstShake = time
+                secondAllowed = false
+                return false
+            } else {
+                return false
+            }
+        }
+        if abs(peak) >= 0.90 { impulse = Impulse(axis: axis, sign: peak >= 0 ? 1 : -1, time: time) }
         return false
     }
 }
-// MARK: - UIKit shake handling
+// MARK: - Foreground-only Core Motion listener
 
-/// Count only completed iOS shake events in the active app window.
 final class LAMFeedbackWindow: UIWindow {
+    private let motion = CMMotionManager()
+    private var poll: Timer?
     private var shakes = LAMDoubleShake()
 
+    override func becomeKey() {
+        super.becomeKey()
+        startReportMotion()
+    }
+
     override func resignKey() {
-        shakes.reset()
+        stopReportMotion()
         super.resignKey()
     }
 
-    override func motionCancelled(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {
-        if motion == .motionShake { shakes.reset() }
-        super.motionCancelled(motion, with: event)
+    func startReportMotion() {
+        guard isKeyWindow, windowScene?.activationState == .foregroundActive,
+              poll == nil, motion.isDeviceMotionAvailable else { return }
+        motion.deviceMotionUpdateInterval = 1.0 / 30.0
+        motion.startDeviceMotionUpdates()
+        let timer = Timer(timeInterval: 1.0 / 30.0, target: self,
+                          selector: #selector(sampleReportMotion(_:)), userInfo: nil, repeats: true)
+        poll = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 
-    override func motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {
-        guard motion == .motionShake else {
-            super.motionEnded(motion, with: event)
+    func stopReportMotion() {
+        poll?.invalidate()
+        poll = nil
+        motion.stopDeviceMotionUpdates()
+        shakes.reset()
+    }
+
+    @objc private func sampleReportMotion(_ timer: Timer) {
+        guard timer === poll else { return }
+        guard isKeyWindow, windowScene?.activationState == .foregroundActive else {
+            stopReportMotion()
             return
         }
-        guard isKeyWindow, windowScene?.activationState == .foregroundActive,
-              (UserDefaults.standard.object(forKey: LAMBugReporter.shakeKey) as? Bool ?? true) else {
-            shakes.reset()
-            super.motionEnded(motion, with: event)
-            return
+        guard let sample = motion.deviceMotion else { return }
+        let acceleration = sample.userAcceleration // Gravity is excluded; nothing is stored.
+        if shakes.observe(x: acceleration.x, y: acceleration.y, z: acceleration.z, at: sample.timestamp) {
+            LAMBugReporter.present(in: self)
         }
-        guard shakes.record(at: ProcessInfo.processInfo.systemUptime) else { return }
-        LAMBugReporter.present(in: self)
     }
 }
 
 @MainActor
 enum LAMBugReporter {
-    nonisolated static let shakeKey = "lam.report.shakeEnabled"
-
     static func present() {
         let windows = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
@@ -113,7 +177,6 @@ private final class LAMBugReportHost: UIHostingController<LAMBugReportView> {}
 
 private struct LAMBugReportView: View {
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(LAMBugReporter.shakeKey) private var shakeEnabled = true
     @State private var screenshot: UIImage?
     @State private var description = ""
     @State private var reporterName = ""
@@ -170,8 +233,6 @@ private struct LAMBugReportView: View {
                     Text(build).font(.footnote).foregroundColor(.secondary)
                 }
                 Section {
-                    Toggle("Secouer deux fois pour signaler", isOn: $shakeEnabled)
-                        .accessibilityIdentifier("lam.report.shake")
                     Button("Partager le rapport…") { showShare = true }
                         .disabled(trimmed.isEmpty)
                         .accessibilityIdentifier("lam.report.share")

@@ -191,24 +191,6 @@ public struct SettingsView: View {
 
                             settingsDivider
 
-                            Button { LAMBugReporter.present() } label: {
-                                HStack(spacing: 13) {
-                                    Image(systemName: "ladybug").font(.system(size: 17, weight: .semibold))
-                                        .foregroundColor(.pink).frame(width: 36, height: 36)
-                                        .background(RoundedRectangle(cornerRadius: 10).fill(Color.pink.opacity(0.14)))
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text("Signaler un problème").font(.system(size: 17)).foregroundColor(LAMInterfaceColors.ink)
-                                        Text("Ajouter une capture facultative").font(.system(size: 13)).foregroundColor(LAMInterfaceColors.muted)
-                                    }
-                                    Spacer(minLength: 8)
-                                }
-                                .padding(.horizontal, 14).frame(minHeight: 68).contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("lam.settings.bugReport")
-
-                            settingsDivider
-
                             settingsLink(
                                 destination: AboutSettingsView(),
                                 icon: "info.circle.fill",

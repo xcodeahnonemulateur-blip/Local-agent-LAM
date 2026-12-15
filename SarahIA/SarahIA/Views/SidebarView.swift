@@ -230,6 +230,16 @@ public struct SidebarView: View {
             catalogLink(title: "Apps", icon: "square.grid.2x2", tint: LAMDrawerPalette.accent, catalog: .apps)
             catalogLink(title: "Connexions", icon: "at", tint: LAMDrawerPalette.muted, catalog: .connections)
             catalogLink(title: "Skills", icon: "sparkles.rectangle.stack", tint: LAMDrawerPalette.muted, catalog: .skills)
+            Button { LAMBugReporter.present() } label: {
+                Label("Signaler un problème", systemImage: "ladybug")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(LAMDrawerPalette.ink)
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("lam.drawer.bugReport")
         }
         .background(Color.clear, in: RoundedRectangle(cornerRadius: 16))
         .padding(.horizontal, horizontal)

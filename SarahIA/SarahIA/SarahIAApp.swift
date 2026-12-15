@@ -242,6 +242,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func sceneDidBecomeActive(_ scene: UIScene) {
+        (window as? LAMFeedbackWindow)?.startReportMotion()
         // The installer and its background session are shared with iOS 15.
         SarahEnginePackInstaller.shared.resumeAfterForegrounding()
         SessionTimeoutManager.shared.checkAndResetSessionIfNeeded()
@@ -252,7 +253,16 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         if UserDefaults.standard.bool(forKey: "sarahIsraelAlertsEnabled") { RedAlertService.shared.startMonitoring() }
     }
 
+    func sceneWillResignActive(_ scene: UIScene) {
+        (window as? LAMFeedbackWindow)?.stopReportMotion()
+    }
+
+    func sceneDidDisconnect(_ scene: UIScene) {
+        (window as? LAMFeedbackWindow)?.stopReportMotion()
+    }
+
     func sceneDidEnterBackground(_ scene: UIScene) {
+        (window as? LAMFeedbackWindow)?.stopReportMotion()
         LAMStudioPhoneWarmup.discardSpare()
         SessionTimeoutManager.shared.recordAppBackgroundTime()
         RedAlertService.shared.stopMonitoring()
