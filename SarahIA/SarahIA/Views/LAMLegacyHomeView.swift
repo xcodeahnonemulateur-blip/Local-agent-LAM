@@ -238,10 +238,6 @@ struct LAMLegacyHomeView: View {
                 .accessibilityIdentifier("legacy.menu.connections")
             drawerRow("Skills", icon: "sparkles.rectangle.stack", selected: false) { present(.skills) }
                 .accessibilityIdentifier("legacy.menu.skills")
-            drawerRow("Signaler un problème", icon: "ladybug", selected: false) {
-                LAMBugReporter.present()
-            }
-            .accessibilityIdentifier("legacy.menu.bugReport")
             Divider().padding(.vertical, 6)
             discussionHistory
         }

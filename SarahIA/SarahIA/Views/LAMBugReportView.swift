@@ -499,7 +499,7 @@ final class LAMFeedbackWindow: UIWindow {
         guard let sample = motion.deviceMotion else { return }
         let acceleration = sample.userAcceleration // Gravity is excluded; nothing is stored.
         if shake.observe(x: acceleration.x, y: acceleration.y, z: acceleration.z, at: sample.timestamp) {
-            LAMBugReporter.present(in: self, triggeredByShake: true)
+            LAMBugReporter.presentFromShake(in: self)
         }
     }
 
@@ -560,17 +560,8 @@ final class LAMFeedbackWindow: UIWindow {
 }
 
 @MainActor
-enum LAMBugReporter {
-    static func present() {
-        let windows = UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .filter { $0.activationState == .foregroundActive }
-            .flatMap { $0.windows }
-        guard let window = windows.first(where: { $0.isKeyWindow && $0 is LAMFeedbackWindow }) as? LAMFeedbackWindow else { return }
-        present(in: window)
-    }
-
-    static func present(in window: LAMFeedbackWindow, triggeredByShake: Bool = false) {
+private enum LAMBugReporter {
+    static func presentFromShake(in window: LAMFeedbackWindow) {
         guard window.isKeyWindow, window.windowScene?.activationState == .foregroundActive,
               !window.isHidden, let root = window.rootViewController else { return }
         var presenter = root
@@ -582,13 +573,12 @@ enum LAMBugReporter {
 
         let store = LAMReportDraftStore.shared
         var captureUnavailable = false
-        if store.loadIfNeeded(),
-           (triggeredByShake ? store.draft.shouldCaptureOnShake : store.draft.isEmpty) {
+        if store.loadIfNeeded(), store.draft.shouldCaptureOnShake {
             // Screenshot of this app window only, without the armed notice or secure input.
             let screenshot = containsSecureEntry(window) ? nil : window.withoutReportNotice { snapshot(window) }
             let data = screenshot.flatMap(encodeCapture)
             captureUnavailable = data == nil
-            _ = store.change { _ = $0.capture(data, triggeredByShake: triggeredByShake) }
+            _ = store.change { _ = $0.capture(data, triggeredByShake: true) }
         }
         window.syncArmedNotice()
         let sheet = LAMBugReportHost(rootView: LAMBugReportView(

@@ -30,7 +30,7 @@ def without_pilot_flags(source):
 
 
 class BugReportContracts(unittest.TestCase):
-    def test_foreground_sensor_and_drawer_fallback(self):
+    def test_only_the_deliberate_foreground_shake_opens_report(self):
         app = (APP / "SarahIAApp.swift").read_text()
         self.assertIn("LAMFeedbackWindow(windowScene: windowScene)", app)
         self.assertIn("sceneDidBecomeActive", app)
@@ -40,10 +40,15 @@ class BugReportContracts(unittest.TestCase):
             self.assertIn("?.stopReportMotion()", block)
         self.assertIn("LAMBugReportView.swift in Sources */", (ROOT / "SarahIA.xcodeproj/project.pbxproj").read_text())
         self.assertIn("NSMotionUsageDescription", (APP / "Info.plist").read_text())
-        for file in ("SidebarView.swift", "LAMLegacyHomeView.swift"):
-            self.assertIn("LAMBugReporter.present()", (APP / "Views" / file).read_text())
-        for file in ("SettingsView.swift", "LAMLegacyHomeView.swift"):
-            self.assertNotRegex((APP / "Views" / file).read_text(), 'settings.bugReport')
+        for file in ("SidebarView.swift", "SettingsView.swift", "LAMLegacyHomeView.swift"):
+            menu = (APP / "Views" / file).read_text()
+            self.assertNotIn("LAMBugReporter", menu)
+            self.assertNotIn("Signaler un problème", menu)
+            self.assertNotIn("bugReport", menu)
+        self.assertIn("private enum LAMBugReporter", REPORT)
+        self.assertEqual(REPORT.count("LAMBugReporter.presentFromShake(in: self)"), 1)
+        self.assertRegex(REPORT, r"if shake\.observe\([^\n]*\) \{\n\s*LAMBugReporter\.presentFromShake\(in: self\)")
+        self.assertNotIn("static func present()", REPORT)
         for removed in ("lam.report.shakeEnabled", "motionEnded", "applicationSupportsShakeToEdit"):
             self.assertNotIn(removed, REPORT)
 
@@ -57,7 +62,7 @@ class BugReportContracts(unittest.TestCase):
         self.assertIn("containsSecureEntry(window) ? nil : window.withoutReportNotice { snapshot(window) }", REPORT)
         self.assertIn("window.drawHierarchy", REPORT)
         self.assertLess(REPORT.index("snapshot(window)"), REPORT.index("presenter.present(sheet"))
-        self.assertIn("triggeredByShake ? store.draft.shouldCaptureOnShake : store.draft.isEmpty", REPORT)
+        self.assertIn("store.loadIfNeeded(), store.draft.shouldCaptureOnShake", REPORT)
         self.assertIn("window.syncArmedNotice()", REPORT)
         for disallowed in ("ReplayKit", "PHPhotoLibrary"):
             self.assertNotIn(disallowed, REPORT)
