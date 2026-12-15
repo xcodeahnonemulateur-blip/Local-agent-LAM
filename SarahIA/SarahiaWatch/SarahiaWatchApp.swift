@@ -589,6 +589,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
     private var captureID: UUID?
     private var lastInputAt: TimeInterval = 0
     private var phoneReceiverReady = false // sendQueue only
+    private var lastLinkNudgeAt: TimeInterval = -.infinity // sendQueue only
     private var outstandingBatch: UUID?     // sendQueue only
     private var outstandingBatchSentAt: TimeInterval = 0 // sendQueue only
     private var lastLevelUpdate = ProcessInfo.processInfo.systemUptime
@@ -847,6 +848,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
             backlog.removeAll()
             outstandingBatch = nil
             phoneReceiverReady = mode != "translate"
+            lastLinkNudgeAt = -.infinity
         }
         attemptPendingStart()
     }
@@ -1138,6 +1140,25 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         backlog.append(CapturedChunk(data: packet, uptime: ProcessInfo.processInfo.systemUptime))
         pruneBacklog()
         flushBacklog()
+        // Captured audio can continue while watchOS delays the UI timer.
+        // On this path only recover the link; never restart the mic or discard buffers.
+        nudgePhoneLinkFromCapture()
+    }
+
+    // sendQueue only. Revalidate the packet and capture epochs on the main queue.
+    private func nudgePhoneLinkFromCapture() {
+        let session = WCSession.default
+        guard let capture = captureID, session.activationState == .activated,
+              !phoneReceiverReady || !session.isReachable else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastLinkNudgeAt >= 3 else { return }
+        lastLinkNudgeAt = now
+        let packetSession = packetSessionID
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isRecording, self.mode == "translate", !self.audioInterrupted,
+                  self.sendQueue.sync(execute: { self.packetSessionID == packetSession && self.captureID == capture }) else { return }
+            self.requestPhoneResumeIfNeeded()
+        }
     }
 
     private func pruneBacklog() {

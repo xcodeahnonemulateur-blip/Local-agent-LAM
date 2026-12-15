@@ -57,6 +57,23 @@ class WristAudioTests(unittest.TestCase):
         stop = section("func stop(notifyPhone:", "func togglePhoneVoice()")
         self.assertIn("resumeProbeID = nil", stop)
 
+    def test_live_capture_rechecks_the_link_even_when_the_ui_timer_waits(self):
+        enqueue = section("private func enqueue(", "private func nudgePhoneLinkFromCapture()")
+        self.assertLess(enqueue.index("flushBacklog()"), enqueue.index("nudgePhoneLinkFromCapture()"))
+        nudge = section("private func nudgePhoneLinkFromCapture()", "private func pruneBacklog()")
+        for contract in (
+            "let capture = captureID", "!phoneReceiverReady || !session.isReachable",
+            "now - lastLinkNudgeAt >= 3", "lastLinkNudgeAt = now",
+            'self.isRecording, self.mode == "translate", !self.audioInterrupted',
+            "self.packetSessionID == packetSession && self.captureID == capture",
+            "self.requestPhoneResumeIfNeeded()",
+        ):
+            self.assertIn(contract, nudge)
+        for action in ("stop()", "startAudioCapture", "setActive", "removeAll"):
+            self.assertNotIn(action, nudge)
+        start = section("func start(mode:", "private func attemptPendingStart()")
+        self.assertIn("lastLinkNudgeAt = -.infinity", start)
+
     def test_stalled_ack_expires_without_replaying_batch(self):
         enqueue = section("private func enqueue(", "private func pruneBacklog()")
         self.assertIn("flushBacklog()", enqueue)  # tap delivery, not only the UI watchdog
