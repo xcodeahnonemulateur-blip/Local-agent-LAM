@@ -9,6 +9,26 @@ APP = ROOT / "SarahIA"
 REPORT = (APP / "Views/LAMBugReportView.swift").read_text()
 
 
+def without_pilot_flags(source):
+    """Keep declarations active if DEBUG + LAM_BUG_RELAY_PILOT is absent."""
+    guards = []
+    remaining = []
+    for line in source.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("#if "):
+            guards.append(stripped == "#if DEBUG && LAM_BUG_RELAY_PILOT")
+        elif stripped == "#else" and guards:
+            # Only pilot gates can be hiding lines in this source; leave availability tests alone.
+            if guards[-1]:
+                guards[-1] = False
+        elif stripped == "#endif" and guards:
+            guards.pop()
+        elif not any(guards):
+            remaining.append(line)
+    return "\n".join(remaining)
+
+
+
 class BugReportContracts(unittest.TestCase):
     def test_foreground_sensor_and_drawer_fallback(self):
         app = (APP / "SarahIAApp.swift").read_text()
@@ -39,22 +59,23 @@ class BugReportContracts(unittest.TestCase):
         self.assertLess(REPORT.index("snapshot(window)"), REPORT.index("presenter.present(sheet"))
         self.assertIn("triggeredByShake ? store.draft.shouldCaptureOnShake : store.draft.isEmpty", REPORT)
         self.assertIn("window.syncArmedNotice()", REPORT)
-        for disallowed in ("ReplayKit", "URLSession", "PHPhotoLibrary"):
+        for disallowed in ("ReplayKit", "PHPhotoLibrary"):
             self.assertNotIn(disallowed, REPORT)
+        self.assertNotIn("URLSession", without_pilot_flags(REPORT))
 
     def test_capture_is_optional_and_send_never_leaves_the_form(self):
         self.assertIn("$0.captures.remove(at: index)", REPORT)
         self.assertIn('Button { showLocalOnlyNotice = true }', REPORT)
-        self.assertIn('.disabled(!hasMessage)', REPORT)
+        self.assertIn('.disabled(!hasMessage || store.draft.delivery != nil)', REPORT)
         self.assertIn('.alert("Rapport non envoyé", isPresented: $showLocalOnlyNotice)', REPORT)
         self.assertIn('TextField("Ton nom (facultatif)", text: name)', REPORT)
         self.assertIn('Text("Comment tu t’appelles ?")', REPORT)
         self.assertIn('Text("C’est quoi le problème ?")', REPORT)
         self.assertIn('.frame(height: 62)', REPORT)
         for channel in ("LAMBugReportShare", "UIActivityViewController", "ShareLink", "setToRecipients",
-                        "URLSession", "openURL", "UIPasteboard", "UserDefaults", "identifierForVendor",
-                        "PHPhotoLibrary"):
+                        "openURL", "UIPasteboard", "UserDefaults", "identifierForVendor", "PHPhotoLibrary"):
             self.assertNotIn(channel, REPORT)
+        self.assertNotIn("URLSession", without_pilot_flags(REPORT))
 
     def test_draft_is_local_protected_and_capture_is_armed_by_explicit_button(self):
         self.assertIn('for: .applicationSupportDirectory', REPORT)
@@ -68,10 +89,64 @@ class BugReportContracts(unittest.TestCase):
         self.assertIn('return action()', REPORT)
         self.assertIn('notice?.isHidden = true', REPORT)
 
+    def test_pilot_fails_closed_and_keeps_stable_bytes_until_receipt(self):
+        disabled = without_pilot_flags(REPORT)
+        for marker in ("https://lam-bug-relay.yoelcohen069.workers.dev", "LAMRelayPilot.enroll",
+                       "LAMRelayPilot.send", "SecureField", "X-LAM-Device"):
+            self.assertNotIn(marker, disabled)
+            self.assertIn(marker, REPORT)
+        for marker in ("completionHandler(nil)", "URLSessionConfiguration.ephemeral",
+                       "kSecAttrAccessibleWhenUnlockedThisDeviceOnly", "SecureEnclave.isAvailable",
+                       'case enroll = "/v1/enroll", reports = "/v1/reports"',
+                       "uuidString.lowercased()", "$0.delivery = delivery",
+                       "delivery.deviceID == credential.deviceID", "body: delivery.body",
+                       'sendLabel("Envoyer le texte seul")', 'host + endpoint.rawValue'):
+            self.assertIn(marker, REPORT)
+        self.assertLess(REPORT.index("$0.delivery = delivery"), REPORT.index("switch try await LAMRelayPilot.send"))
+        self.assertLess(REPORT.index("case .confirmed:", REPORT.index("switch try await LAMRelayPilot.send")), REPORT.index("$0.delivery?.confirmed = true"))
+        body = REPORT.split("private struct ReportBody: Encodable")[1].split("private static var now")[0]
+        self.assertNotIn("captures", body)
+        self.assertNotIn("screenshots", body)
+        self.assertIn("sent_by_user = true", body)
+        self.assertNotIn("SLACK_BOT_TOKEN", REPORT)
+
+    @unittest.skipUnless(shutil.which("swift"), "Swift indisponible")
+    def test_mock_relay_response_and_exact_proof_envelope(self):
+        model = REPORT.split("// MARK: - Bounded local report draft (Foundation-only fixture)")[1]
+        model = model.split("#if DEBUG && LAM_BUG_RELAY_PILOT")[0]
+        fixture = """
+let device = "0123456789abcdef0123456789abcdef"
+let reportID = "7e0f7506-dbed-4800-9e6f-f419e339fd7a"
+let digest = String(repeating: "a", count: 64)
+let stamp = "1790000000"
+let bytes = LAMReportTextDelivery.canonical(timestamp: stamp, device: device, id: reportID, digest: digest)
+let lines = String(decoding: bytes, as: UTF8.self).split(separator: "\\n", omittingEmptySubsequences: false)
+precondition(lines.map(String.init) == ["LAM-REPORT/1", "POST", "/v1/reports", stamp, device, reportID, digest])
+precondition(LAMReportRelayVerdict.classify(httpStatus: 200, status: "sent") == .confirmed)
+precondition(LAMReportRelayVerdict.classify(httpStatus: 200, status: nil) == .unconfirmed)
+precondition(LAMReportRelayVerdict.classify(httpStatus: 202, status: "sent") == .unconfirmed)
+precondition(LAMReportRelayVerdict.classify(httpStatus: 503, status: "unconfirmed") == .unconfirmed)
+precondition(LAMReportRelayVerdict.classify(httpStatus: 302, status: "sent") == .unconfirmed)
+precondition(LAMReportRelayVerdict.classify(httpStatus: 429, status: "report_limit") == .quota)
+precondition(LAMReportRelayVerdict.classify(httpStatus: 401, status: "invalid_proof") == .refused)
+let original = LAMReportTextDelivery(id: reportID, deviceID: device, body: Data([1, 2, 3]))
+var kept = LAMReportDraft()
+kept.message = "Brouillon"
+kept.captures = [Data([4, 5, 6])]
+kept.delivery = original
+let diskBytes = try PropertyListEncoder().encode(kept)
+let retry = try PropertyListDecoder().decode(LAMReportDraft.self, from: diskBytes)
+precondition(retry.delivery == original && retry.captures == kept.captures)
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            case = Path(tmp) / "main.swift"
+            case.write_text("import Foundation\n" + model + fixture)
+            subprocess.run(["swift", str(case)], check=True, timeout=30)
+
     @unittest.skipUnless(shutil.which("swift"), "Swift indisponible")
     def test_local_draft_does_not_replace_first_capture_and_round_trips(self):
         parts = REPORT.split("// MARK: - Bounded local report draft (Foundation-only fixture)")[1]
-        model = parts.split("// MARK: - SwiftUI draft store")[0]
+        model = parts.split("#if DEBUG && LAM_BUG_RELAY_PILOT")[0]
         fixture = """
 var value = LAMReportDraft()
 let first = Data([1, 2, 3])
