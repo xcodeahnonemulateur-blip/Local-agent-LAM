@@ -1,0 +1,57 @@
+name: Lire la cause de l’échec LAM 1245
+on:
+  push:
+    branches: [ci/lam-1245-read-diagnostics]
+    paths: [.github/workflows/lam-1245-diagnostics-trigger]
+permissions: {}
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Lire seulement le contrôle Swift en échec
+        env:
+          CM_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          umask 077
+          CM_BUILD_ID=6b21baefb5053e0fc20fda39
+          RESP=$(mktemp)
+          trap 'rm -f "$RESP"' EXIT
+          curl -fsS --max-time 20 -H "x-auth-token: $CM_TOKEN" "https://api.codemagic.io/builds/$CM_BUILD_ID" -o "$RESP"
+          python3 - "$RESP" "$CM_BUILD_ID" <<'PY'
+          import json,os,pathlib,re,subprocess,sys,tempfile
+          p,bid=sys.argv[1:]
+          if not re.fullmatch(r"[a-f0-9]{24}",bid): sys.exit(0)
+          b=json.loads(pathlib.Path(p).read_text())
+          b=b.get("build",b)
+          allowed=("Vérifier Xcode et la branche","Vérifier les voix natives, les commandes, les gestes et la reprise Watch","Vérifier les secrets Apple","Vérifier le pont vocal du site déjà présent dans le code","Préparer les profils iPhone, Watch et widget avant compilation","Build or restore llama.cpp v0.4.1 XCFramework","Build or restore Whisper XCFramework","Integrate CocoaPods dependencies (Google ML Kit, minimum iOS 15.5)","Numéro de build","Archiver l’app iPhone, Watch et widget avec le pilote", "Vérifier le pilote Swift sans réseau avant compilation","Whisper multilingue vérifié, licences et catalogue","Ajouter frameworks, Whisper et licences","Signer iPhone, Watch et widget (certificat Distribution)","Exporter et envoyer à TestFlight interne uniquement")
+          for s in b.get("buildActions", b.get("actions",[])):
+              if str(s.get("status",s.get("state",""))).lower()!="failed": continue
+              name=s.get("name")
+              if name in allowed: print("Étape Codemagic en échec :",name)
+              sid=s.get("_id") or s.get("id")
+              if not isinstance(sid,str) or not re.fullmatch(r"[a-f0-9]{24}",sid): continue
+              url=f"https://api.codemagic.io/builds/{bid}/step/{sid}"
+              with tempfile.NamedTemporaryFile() as f:
+                  result=subprocess.run(["curl","-sS","--max-time","20","-H","x-auth-token: "+os.environ["CM_TOKEN"],"-o",f.name,"-w","%{http_code}",url],capture_output=True,text=True)
+                  if result.stdout!="200": continue
+                  lines=pathlib.Path(f.name).read_text(errors="replace").splitlines()
+                  for ln in lines:
+                      for pattern in (r"(?:main(?:/main)?\.swift|main)/(?:[^\s:]{1,60}\.swift:)?(\d+):\s*(?:Precondition failed|Fatal error)", r"(?:main(?:/main)?\.swift|main):(\d+)(?::\d+)?:\s*(?:Precondition failed|Fatal error)"):
+                          m=re.search(pattern,ln)
+                          if m: print("Swift probe failed at line:"+m[1]); break
+                      m=re.search(r"(?:NSCocoaErrorDomain|NSPOSIXErrorDomain) Code=(\d{1,5})",ln)
+                      if m: print("Foundation error code:"+m[1])
+                  for line in lines:
+                      mtest=re.search(r"\b(?:FAIL|ERROR): (test_[A-Za-z0-9_]+)\b",line)
+                      if mtest: print("Test en échec :",mtest[1])
+                      m=re.search(r"\b([A-Za-z][A-Za-z0-9_]+\.swift:\d+:\d+):\s*error:\s*(.+)",line)
+                      if m:
+                          msg=m[2].replace("‘","'").replace("’","'").replace("“",'"').replace("”",'"').strip()
+                          if re.fullmatch(r"""[a-zA-Z0-9 !'"()\[\]<>:;?.,_@=+&*\-]{1,250}""",msg):
+                              print("Erreur Swift :",m[1],msg)
+                      if re.search(r"\b(no space left|not enough disk space)\b",line,re.I): print("Cause Codemagic : stockage local saturé")
+                      if re.search(r"error:.*(?:signing|provisioning|certificate)",line,re.I): print("Cause Codemagic : erreur de signature")
+                      if re.search(r"\b(?:ITMS|STATE_ERROR)[-_ ]?\d{4,6}\b",line): print("Validation Apple :",re.search(r"\b(?:ITMS|STATE_ERROR)[-_ ]?\d{4,6}\b",line)[0])
+          PY
