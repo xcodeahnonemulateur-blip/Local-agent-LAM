@@ -691,7 +691,7 @@ private enum SarahPackRetry {
     static func shouldTryBackup(status: Int?, errorCode: URLError.Code?) -> Bool {
         if let status { return [403, 404, 408, 410, 429].contains(status) || (500...599).contains(status) }
         switch errorCode {
-        case .timedOut, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed, .networkConnectionLost:
+        case .timedOut, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed:
             return true
         default:
             return false
@@ -891,7 +891,9 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
     private var waitingForNetwork = Set<Int>()
     private let networkMonitor = NWPathMonitor()
     private var networkAvailable: Bool?
-    private var firstByteChecks = Set<Int>()
+    private var firstByteChecks: [Int: UUID] = [:]
+    private var reconnectTicket: UUID?
+    private var retriedOnCurrentConnection = false
     private var replaceAfterCancellation = Set<Int>()
     private var retriedFresh = Set<String>()
     private var responseErrors: [Int: Int] = [:]
@@ -919,9 +921,16 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
             let connected = path.status == .satisfied
             DispatchQueue.main.async {
                 guard let self else { return }
+                let previous = self.networkAvailable
                 self.networkAvailable = connected
                 if connected {
                     for task in self.active.values { self.armFirstByteCheck(for: task) }
+                    self.scheduleInterruptedDownloadRecovery()
+                } else if previous != false {
+                    self.reconnectTicket = nil
+                    self.retriedOnCurrentConnection = false
+                    // An old watchdog must not expire early on a new connection.
+                    self.firstByteChecks.removeAll()
                 }
                 self.refresh()
             }
@@ -942,19 +951,42 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
         return true
     }
 
+    // The background session still owns live tasks. Reconcile only a completed
+    // transient failure, at most once until the path goes offline again.
+    private func scheduleInterruptedDownloadRecovery() {
+        guard networkAvailable == true, retryOnReturn, !restoring,
+              !cancelled, !Self.ready, !retriedOnCurrentConnection,
+              reconnectTicket == nil, UserDefaults.standard.bool(forKey: intentKey) else { return }
+        let ticket = UUID()
+        reconnectTicket = ticket
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self, self.reconnectTicket == ticket else { return }
+            self.reconnectTicket = nil
+            guard self.networkAvailable == true, self.retryOnReturn, !self.restoring,
+                  !self.cancelled, !Self.ready, !self.retriedOnCurrentConnection,
+                  UserDefaults.standard.bool(forKey: self.intentKey) else { return }
+            self.retriedOnCurrentConnection = true
+            self.retryOnReturn = false
+            self.restore()
+        }
+    }
+
     private func armFirstByteCheck(for task: URLSessionDownloadTask) {
         let id = task.taskIdentifier
-        guard networkAvailable == true, task.countOfBytesReceived == 0, !cancelled,
+        guard networkAvailable == true, !waitingForNetwork.contains(id),
+              task.countOfBytesReceived == 0, !cancelled,
               let asset = Self.asset(for: task), Self.backupURL(for: asset) != nil,
               !UserDefaults.standard.bool(forKey: Self.backupKey(asset)),
-              firstByteChecks.insert(id).inserted else { return }
+              firstByteChecks[id] == nil else { return }
+        let ticket = UUID()
+        firstByteChecks[id] = ticket
         // While suspended the OS still owns the URLSession transfer; this is only
         // a recovery check for an unstarted transfer when our process can run.
         DispatchQueue.main.asyncAfter(deadline: .now() + 35) { [weak self] in
-            guard let self else { return }
-            self.firstByteChecks.remove(id)
+            guard let self, self.firstByteChecks[id] == ticket else { return }
+            self.firstByteChecks.removeValue(forKey: id)
             guard !self.cancelled, !Self.ready,
-                  let current = self.active[id],
+                  let current = self.active[id], !self.waitingForNetwork.contains(id),
                   UserDefaults.standard.bool(forKey: self.intentKey),
                   SarahPackRetry.shouldCheckFirstByte(networkAvailable: self.networkAvailable == true,
                       bytes: max(current.countOfBytesReceived, self.received[asset.name] ?? 0),
@@ -1018,12 +1050,14 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
                 self.reconciliationInFlight = false
                 self.restoring = false
                 if !self.cancelled && UserDefaults.standard.bool(forKey: self.intentKey) {
-                    if self.retryOnReturn && UIApplication.shared.applicationState == .active {
+                    if self.retryOnReturn && self.networkAvailable != false &&
+                        UIApplication.shared.applicationState == .active {
                         self.retryOnReturn = false
                         self.error = nil
                     }
-                    if self.error == nil { self.startMissing() }
+                    if self.error == nil && !self.retryOnReturn { self.startMissing() }
                 }
+                self.scheduleInterruptedDownloadRecovery()
                 self.refresh()
                 self.endHandoffLease()
                 self.finishBackgroundEventsIfPossible()
@@ -1055,6 +1089,8 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
         cancelled = false
         error = nil
         retryOnReturn = false
+        reconnectTicket = nil
+        retriedOnCurrentConnection = false
         retriedFresh.removeAll()
         UserDefaults.standard.set(true, forKey: intentKey)
         isInstalling = true
@@ -1130,6 +1166,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
     @MainActor func cancel() {
         cancelled = true
         retryOnReturn = false
+        reconnectTicket = nil
         endHandoffLease()
         for asset in Self.recommended {
             UserDefaults.standard.removeObject(forKey: "SarahEngine.resume." + asset.name)
@@ -1203,7 +1240,11 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
             status = SarahPackCopy.text("Installation annulée")
             error = SarahPackCopy.text("Les composants déjà vérifiés sont conservés.")
         } else if retryOnReturn {
-            status = SarahPackCopy.text("Téléchargement interrompu · reprise à la réouverture")
+            if networkAvailable == false || reconnectTicket != nil {
+                status = SarahPackCopy.text("En attente de connexion · reprise automatique")
+            } else {
+                status = SarahPackCopy.text("Téléchargement interrompu · reprise à la réouverture")
+            }
         } else if error != nil {
             status = SarahPackCopy.text("Installation interrompue · Réessayez")
         } else {
@@ -1276,6 +1317,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
     func urlSession(_ session: URLSession, taskIsWaitingForConnectivity task: URLSessionTask) {
         guard Self.asset(for: task) != nil, !cancelled, !Self.ready else { return }
         waitingForNetwork.insert(task.taskIdentifier)
+        firstByteChecks.removeValue(forKey: task.taskIdentifier)
         refresh()
     }
 
@@ -1328,7 +1370,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
         completedIDs.insert(id)
         active.removeValue(forKey: id)
         waitingForNetwork.remove(id)
-        firstByteChecks.remove(id)
+        firstByteChecks.removeValue(forKey: id)
         let statusCode = responseErrors.removeValue(forKey: id)
         if replaceAfterCancellation.remove(id) != nil {
             if !cancelled { startMissing() }
@@ -1366,6 +1408,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
                 }
                 retryOnReturn = true
                 error = nil
+                scheduleInterruptedDownloadRecovery()
             case .showError:
                 UserDefaults.standard.removeObject(forKey: key)
                 received.removeValue(forKey: asset.name)

@@ -206,7 +206,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     ) {
         guard let windowScene = scene as? UIWindowScene else { return }
 
-        let window = UIWindow(windowScene: windowScene)
+        let window = LAMFeedbackWindow(windowScene: windowScene)
         let hostingController: UIViewController
         if #available(iOS 16.2, *) {
             hostingController = UIHostingController(rootView: LAMAppLanguageRoot(LAMStudioIncomingHost(content: ContentView())))

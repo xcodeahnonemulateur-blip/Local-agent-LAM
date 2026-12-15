@@ -31,6 +31,7 @@
 		A1B2C3D40001000100000017 /* HapticService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000017 /* HapticService.swift */; };
 		A1B2C3D40001000100000018 /* MemoryVaultView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000018 /* MemoryVaultView.swift */; };
 		A1B2C3D40001000100000019 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000019 /* SettingsView.swift */; };
+		A4F15C780E694B0AAB160002 /* LAMBugReportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4F15C780E694B0AAB160001 /* LAMBugReportView.swift */; };
 		A1B2C3D4000100010000001E /* LocalNeuralIntelligenceEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4000200010000001E /* LocalNeuralIntelligenceEngine.swift */; };
 		A1B2C3D4000100010000001F /* TranslationEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4000200010000001F /* TranslationEngine.swift */; };
 		A1B2C3D40001000100000020 /* ModelDownloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000020 /* ModelDownloader.swift */; };
@@ -160,6 +161,7 @@ D1000000000000000000000D /* PBXContainerItemProxy */ = {isa = PBXContainerItemPr
 		A1B2C3D40002000100000017 /* HapticService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HapticService.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000018 /* MemoryVaultView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryVaultView.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000019 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		A4F15C780E694B0AAB160001 /* LAMBugReportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LAMBugReportView.swift; sourceTree = "<group>"; };
 		A1B2C3D4000200010000001E /* LocalNeuralIntelligenceEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalNeuralIntelligenceEngine.swift; sourceTree = "<group>"; };
 		A1B2C3D4000200010000001F /* TranslationEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranslationEngine.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000020 /* ModelDownloader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelDownloader.swift; sourceTree = "<group>"; };
@@ -385,6 +387,7 @@ D10000000000000000000006 /* SarahWatchBridge.swift */,
 				A1B2C3D40002000100000009 /* TypingIndicatorView.swift */,
 				A1B2C3D40002000100000018 /* MemoryVaultView.swift */,
 				A1B2C3D40002000100000019 /* SettingsView.swift */,
+				A4F15C780E694B0AAB160001 /* LAMBugReportView.swift */,
 				A1B2C3D40002000100000030 /* SidebarView.swift */,
 				E2D163DF49CA519CBA5AD920 /* LAMAppStudioView.swift */,
 				A17A011600191A17A0116002 /* LAMNativePhoneSimulator.swift */,
@@ -557,6 +560,7 @@ D1000000000000000000000A /* Sources Watch */ = {isa = PBXSourcesBuildPhase; buil
 				A1B2C3D40001000100000017 /* HapticService.swift in Sources */,
 				A1B2C3D40001000100000018 /* MemoryVaultView.swift in Sources */,
 				A1B2C3D40001000100000019 /* SettingsView.swift in Sources */,
+				A4F15C780E694B0AAB160002 /* LAMBugReportView.swift in Sources */,
 				A1B2C3D4000100010000001E /* LocalNeuralIntelligenceEngine.swift in Sources */,
 				A1B2C3D4000100010000008A /* AdvancedVisionEngine.swift in Sources */,
 				A1B2C3D4000100010000008B /* OpenSourceMusicEngine.swift in Sources */,

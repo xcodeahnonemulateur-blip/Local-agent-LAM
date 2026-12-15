@@ -165,6 +165,29 @@ class LegacyPackEntry(unittest.TestCase):
         self.assertIn("session == voiceGeneration, showsVoice, scenePhase == .active", legacy)
         self.assertIn("if $0 == .background { closeVoice() }", legacy)
 
+    def test_waiting_background_task_keeps_its_source(self):
+        timer = content.split("private func armFirstByteCheck", 1)[1].split("private static let resumedTag", 1)[0]
+        before, after = timer.split("DispatchQueue.main.asyncAfter", 1)
+        self.assertIn("!waitingForNetwork.contains(id)", before)
+        self.assertIn("self.firstByteChecks[id] == ticket", after)
+        self.assertLess(after.index("!self.waitingForNetwork.contains(id)"), after.index("self.switchToBackup(asset)"))
+        callback = content.split("taskIsWaitingForConnectivity task:", 1)[1].split("didResumeAtOffset", 1)[0]
+        self.assertIn("firstByteChecks.removeValue(forKey: task.taskIdentifier)", callback)
+
+    def test_interrupted_transfer_reconciles_once_without_waiting_for_foreground(self):
+        recovery = content.split("private func scheduleInterruptedDownloadRecovery", 1)[1].split("private func armFirstByteCheck", 1)[0]
+        self.assertIn("self.reconnectTicket == ticket", recovery)
+        self.assertIn("self.networkAvailable == true", recovery)
+        self.assertIn("!self.retriedOnCurrentConnection", recovery)
+        self.assertLess(recovery.index("self.retriedOnCurrentConnection = true"), recovery.index("self.restore()"))
+        path = content.split("networkMonitor.pathUpdateHandler", 1)[1].split("networkMonitor.start", 1)[0]
+        self.assertIn("scheduleInterruptedDownloadRecovery()", path)
+        self.assertIn("self.firstByteChecks.removeAll()", path)
+        failed = content.split("case .onReturn:", 1)[1].split("case .showError:", 1)[0]
+        self.assertLess(failed.index("UserDefaults.standard.set(resume, forKey: key)"), failed.index("scheduleInterruptedDownloadRecovery()"))
+        mirror = content.split("static func shouldTryBackup", 1)[1].split("static func shouldCheckFirstByte", 1)[0]
+        self.assertNotIn(".networkConnectionLost", mirror)
+
     def test_signed_legacy_model_no_redownload(self):
         self.assertIn('identifier.hasPrefix("iPhone9,")', content)
         self.assertIn('guard tier == "Legacy" else { return nil }', content)
