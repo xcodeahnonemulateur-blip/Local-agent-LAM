@@ -1,0 +1,11 @@
+appId: com.localagentllm.apple
+name: "Studio 1241 : geste Accueil inchangé"
+---
+- swipe:
+    start: "${HOME_START}"
+    end: "${HOME_END}"
+    duration: 300
+- assertNotVisible: "^Destination QA 1241$"
+- assertVisible: "^Maquette$"
+- tapOn: "^Maquette$"
+- assertVisible: "^Ouvrir détail QA$"

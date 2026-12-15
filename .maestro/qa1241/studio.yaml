@@ -1,0 +1,48 @@
+appId: com.localagentllm.apple
+name: "Studio 1241 : contrôle de la vue et lien vers la deuxième page"
+---
+- launchApp:
+    clearState: true
+    permissions:
+      all: deny
+    arguments:
+      lamQALegacy: "${QA_LEGACY}"
+      AppleLanguages: "(fr)"
+- waitForAnimationToEnd:
+    timeout: 3500
+- runFlow:
+    when:
+      true: ${QA_LEGACY == 'false'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: lam.engine.installer
+          timeout: 35000
+      - tapOn: "^Fermer$"
+      - extendedWaitUntil:
+          notVisible:
+            id: lam.engine.installer
+          timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: "${QA_PREFIX}.menu.button"
+    timeout: 15000
+
+- tapOn:
+    id: "${QA_PREFIX}.menu.button"
+- tapOn: "^Apps$"
+- tapOn:
+    id: lam.apps.create-app
+- assertVisible:
+    id: lam.app-studio.create-empty
+- tapOn:
+    id: lam.app-studio.create-empty
+- assertVisible:
+    id: lam.app-studio.phone-canvas
+- assertVisible: "^Ouvrir détail QA$"
+- takeScreenshot: 01-view
+- tapOn:
+    id: lam.app-studio.inline-mode
+- tapOn: "^Ouvrir détail QA$"
+- assertVisible: "^Destination QA 1241$"
+- takeScreenshot: 02-destination
