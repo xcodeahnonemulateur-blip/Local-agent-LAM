@@ -206,7 +206,7 @@ struct LAMReportDraftDisk {
             let value = try PropertyListDecoder().decode(LAMReportDraft.self, from: data)
             guard value.isValid else { throw CocoaError(.fileReadCorruptFile) }
             return value
-        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+        } catch let error where Self.isMissingFile(error) {
             return LAMReportDraft()
         }
     }
@@ -229,9 +229,18 @@ struct LAMReportDraftDisk {
         #endif
     }
 
+    // Foundation URL APIs can throw bridged NSError values. Compare their
+    // domain and code directly, and never treat corruption or permission as an empty draft.
+    private static func isMissingFile(_ error: Error) -> Bool {
+        let failure = error as NSError
+        return (failure.domain == NSCocoaErrorDomain &&
+                [CocoaError.Code.fileNoSuchFile.rawValue, CocoaError.Code.fileReadNoSuchFile.rawValue].contains(failure.code))
+            || (failure.domain == NSPOSIXErrorDomain && failure.code == Int(POSIXErrorCode.ENOENT.rawValue))
+    }
+
     func clear() throws {
         do { try FileManager.default.removeItem(at: file) }
-        catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {}
+        catch let error where Self.isMissingFile(error) {}
     }
 }
 
