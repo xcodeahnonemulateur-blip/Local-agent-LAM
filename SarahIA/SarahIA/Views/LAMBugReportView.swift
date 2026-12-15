@@ -2,10 +2,10 @@ import CoreMotion
 import UIKit
 import SwiftUI
 
-// MARK: - Double-shake fixture (Swift without UIKit)
-/// A shake is a pair of opposed impulses, not two sensor samples. The second
-/// shake must be separated by a brief quiet period to avoid counting one long shake twice.
-struct LAMDoubleShake {
+// MARK: - Deliberate shake fixture (Swift without UIKit)
+/// One deliberate back-and-forth shake is two opposing impulses in one gesture.
+/// Ignore weak motion, isolated bumps, repeated samples and a long continuous shake.
+struct LAMSingleShake {
     private struct Impulse {
         let axis: Int
         let sign: Double
@@ -13,62 +13,45 @@ struct LAMDoubleShake {
     }
 
     private var impulse: Impulse?
-    private var lastMotionTime: Double?
-    private var firstShake: Double?
-    private var secondAllowed = false
     private var previousSample: Double?
     private var lastTrigger: Double?
+    private var lastStrongMotion: Double?
 
     mutating func reset() { self = Self() }
 
     mutating func observe(x: Double, y: Double, z: Double, at time: Double) -> Bool {
         guard x.isFinite, y.isFinite, z.isFinite, time.isFinite else { return false }
         if let previousSample {
-            if time <= previousSample { return false } // Repeated Core Motion reading.
-            if time - previousSample > 0.30 {
-                impulse = nil
-                lastMotionTime = nil
-                firstShake = nil
-                secondAllowed = false
-            }
+            guard time > previousSample else { return false }
+            if time - previousSample > 0.30 { impulse = nil }
         }
         previousSample = time
-        if let lastTrigger, time - lastTrigger < 2.0 { return false }
-        if let firstShake, time - firstShake > 2.20 {
-            self.firstShake = nil
-            impulse = nil
-            secondAllowed = false
-        }
 
         let vectors = [x, y, z]
         let axis = abs(x) >= abs(y) ? (abs(x) >= abs(z) ? 0 : 2) : (abs(y) >= abs(z) ? 1 : 2)
         let peak = vectors[axis]
-        if abs(peak) <= 0.38, let lastMotionTime, time - lastMotionTime >= 0.12 {
-            if firstShake != nil { secondAllowed = true }
+        let quietBeforeSample = lastStrongMotion.map { time - $0 >= 0.20 } ?? true
+        if abs(peak) > 0.48 { lastStrongMotion = time }
+        if let lastTrigger {
+            guard time - lastTrigger >= 1.50, quietBeforeSample else { return false }
+            self.lastTrigger = nil
         }
-        if abs(peak) > 0.38 { lastMotionTime = time }
-        if firstShake != nil, !secondAllowed { return false }
+
         if let current = impulse {
             let duration = time - current.time
             if duration > 0.42 {
                 impulse = nil
-            } else if duration >= 0.07, vectors[current.axis] * current.sign <= -0.90 {
+            } else if duration >= 0.07, vectors[current.axis] * current.sign <= -1.05 {
                 impulse = nil
-                if let firstShake {
-                    guard time - firstShake >= 0.24 else { return false }
-                    self.firstShake = nil
-                    secondAllowed = false
-                    lastTrigger = time
-                    return true
-                }
-                firstShake = time
-                secondAllowed = false
-                return false
+                lastTrigger = time
+                return true
             } else {
                 return false
             }
         }
-        if abs(peak) >= 0.90 { impulse = Impulse(axis: axis, sign: peak >= 0 ? 1 : -1, time: time) }
+        if abs(peak) >= 1.10 {
+            impulse = Impulse(axis: axis, sign: peak >= 0 ? 1 : -1, time: time)
+        }
         return false
     }
 }
@@ -77,7 +60,7 @@ struct LAMDoubleShake {
 final class LAMFeedbackWindow: UIWindow {
     private let motion = CMMotionManager()
     private var poll: Timer?
-    private var shakes = LAMDoubleShake()
+    private var shake = LAMSingleShake()
 
     override func becomeKey() {
         super.becomeKey()
@@ -104,7 +87,7 @@ final class LAMFeedbackWindow: UIWindow {
         poll?.invalidate()
         poll = nil
         motion.stopDeviceMotionUpdates()
-        shakes.reset()
+        shake.reset()
     }
 
     @objc private func sampleReportMotion(_ timer: Timer) {
@@ -115,7 +98,7 @@ final class LAMFeedbackWindow: UIWindow {
         }
         guard let sample = motion.deviceMotion else { return }
         let acceleration = sample.userAcceleration // Gravity is excluded; nothing is stored.
-        if shakes.observe(x: acceleration.x, y: acceleration.y, z: acceleration.z, at: sample.timestamp) {
+        if shake.observe(x: acceleration.x, y: acceleration.y, z: acceleration.z, at: sample.timestamp) {
             LAMBugReporter.present(in: self)
         }
     }
@@ -209,20 +192,28 @@ private struct LAMBugReportView: View {
                     Text("La capture reste dans ce formulaire. Vous pouvez la retirer.")
                         .font(.footnote).foregroundColor(.secondary)
                 }
-                Section(header: Text("Décrivez le problème")) {
-                    Text("Que faisiez-vous ? Quelles étapes font réapparaître le bug ?")
-                        .font(.footnote).foregroundColor(.secondary)
-                    TextEditor(text: $description).frame(minHeight: 105)
-                        .accessibilityLabel("Description du problème")
-                        .accessibilityIdentifier("lam.report.description")
-                        .onChange(of: description) { value in
-                            if value.count > 5000 { description = String(value.prefix(5000)) }
-                        }
-                    TextField("Ton nom (facultatif)", text: $reporterName)
-                        .accessibilityIdentifier("lam.report.name")
-                        .onChange(of: reporterName) { value in
-                            if value.count > 80 { reporterName = String(value.prefix(80)) }
-                        }
+                Section {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Comment tu t’appelles ?")
+                            .font(.caption).foregroundColor(.secondary)
+                        TextField("Ton nom (facultatif)", text: $reporterName)
+                            .accessibilityLabel("Comment tu t’appelles ?")
+                            .accessibilityHint("Facultatif")
+                            .accessibilityIdentifier("lam.report.name")
+                            .onChange(of: reporterName) { value in
+                                if value.count > 80 { reporterName = String(value.prefix(80)) }
+                            }
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("C’est quoi le problème ?")
+                            .font(.caption).foregroundColor(.secondary)
+                        TextEditor(text: $description).frame(height: 62)
+                            .accessibilityLabel("C’est quoi le problème ?")
+                            .accessibilityIdentifier("lam.report.description")
+                            .onChange(of: description) { value in
+                                if value.count > 5000 { description = String(value.prefix(5000)) }
+                            }
+                    }
                     Text(build).font(.footnote).foregroundColor(.secondary)
                 }
                 Section {

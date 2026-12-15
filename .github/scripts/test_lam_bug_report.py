@@ -30,7 +30,7 @@ class BugReportContracts(unittest.TestCase):
     def test_single_detector_with_local_optional_snapshot(self):
         for required in ("CMMotionManager()", "motion.isDeviceMotionAvailable",
                          "startDeviceMotionUpdates()", "stopDeviceMotionUpdates()",
-                         "poll?.invalidate()", "shakes.reset()", "sample.userAcceleration",
+                         "poll?.invalidate()", "shake.reset()", "sample.userAcceleration",
                          "activationState == .foregroundActive"):
             self.assertIn(required, REPORT)
         self.assertEqual(REPORT.count("startDeviceMotionUpdates()"), 1)
@@ -46,36 +46,36 @@ class BugReportContracts(unittest.TestCase):
         self.assertIn('.disabled(trimmed.isEmpty)', REPORT)
         self.assertIn('.alert("Rapport non envoyé", isPresented: $showLocalOnlyNotice)', REPORT)
         self.assertIn('TextField("Ton nom (facultatif)", text: $reporterName)', REPORT)
+        self.assertIn('Text("Comment tu t’appelles ?")', REPORT)
+        self.assertIn('Text("C’est quoi le problème ?")', REPORT)
+        self.assertIn('TextEditor(text: $description).frame(height: 62)', REPORT)
         for channel in ("LAMBugReportShare", "UIActivityViewController", "ShareLink", "setToRecipients",
                         "URLSession", "openURL", "UIPasteboard", "FileManager", "UserDefaults"):
             self.assertNotIn(channel, REPORT)
         self.assertNotIn("identifierForVendor", REPORT)
 
     @unittest.skipUnless(shutil.which("swift"), "Swift indisponible")
-    def test_distinct_shakes_hysteresis_resume_and_debounce(self):
-        timing = REPORT.split("// MARK: - Double-shake fixture (Swift without UIKit)")[1].split("// MARK: - Foreground-only Core Motion listener")[0]
+    def test_one_deliberate_shake_rejects_small_motion_and_repeats(self):
+        timing = REPORT.split("// MARK: - Deliberate shake fixture (Swift without UIKit)")[1].split("// MARK: - Foreground-only Core Motion listener")[0]
         fixture = """
 func verify(_ name: String, _ points: [(Double, Double, Double, Double)], _ expected: [Double]) {
-    var detector = LAMDoubleShake()
-    let found = points.compactMap { x, y, z, t in
-        detector.observe(x: x, y: y, z: z, at: t) ? t : nil
+    var detector = LAMSingleShake()
+    let found = points.compactMap { sample -> Double? in
+        let (t, x, y, z) = sample
+        return detector.observe(x: x, y: y, z: z, at: t) ? t : nil
     }
     precondition(found == expected, name)
 }
-verify("alternative axes, double triggers once", [(0.2, 0, 0, 0), (1.3, 0, 0, 0.04), (-1.2, 0, 0, 0.14), (0.15, 0, 0, 0.22), (0.15, 0, 0, 0.28), (0, 1.1, 0, 0.38), (0, -1.1, 0, 0.5), (1.2, 0, 0, 0.6), (-1.3, 0, 0, 0.74)], [0.5])
-verify("one continuous shake", [(1.2, 0, 0, 0), (-1.2, 0, 0, 0.14), (1.2, 0, 0, 0.22), (-1.3, 0, 0, 0.34), (1.2, 0, 0, 0.44), (-1.3, 0, 0, 0.54), (0, 0, 0, 0.68)], [])
-verify("normal walking or sustained acceleration", [(0.5, 0, 0, 0), (-0.45, 0, 0, 0.09), (0.55, 0, 0, 0.21), (1.15, 0, 0, 0.29), (1.2, 0, 0, 0.39), (1, 0, 0, 0.49), (1.2, 0, 0, 0.6), (0.2, 0, 0, 0.7)], [])
-verify("non-monotonic timestamps", [(1, 0, 0, 0), (-1.1, 0, 0, 0.09), (1.2, 0, 0, 0.09), (-1.2, 0, 0, 0.01), (1.3, 0, 0, 0.13), (-1.3, 0, 0, 0.24), (0, 0, 0, 0.3)], [])
-verify("interruption drops pending shake", [(1.2, 0, 0, 0), (-1.2, 0, 0, 0.1), (0, 0, 0, 0.25), (1.3, 0, 0, 0.81), (-1.3, 0, 0, 0.9), (0, 0, 0, 1.04), (-1.3, 0, 0, 1.12), (1.3, 0, 0, 1.24)], [1.24])
-verify("one direction bump is not even one shake", [(1.5, 0, 0, 0), (0, 0, 0, 0.1), (1.5, 0, 0, 0.2), (0, 0, 0, 0.3), (0, 0, 0, 0.7)], [])
-verify("too-late second shake becomes first", [(1.1, 0, 0, 0), (-1.1, 0, 0, 0.11), (0, 0, 0, 0.3), (0, 0, 0, 0.5), (0, 0, 0, 0.7), (0, 0, 0, 0.9000000000000001), (0, 0, 0, 1.1), (0, 0, 0, 1.3), (0, 0, 0, 1.5000000000000002), (0, 0, 0, 1.7000000000000002), (0, 0, 0, 1.9000000000000001), (0, 0, 0, 2.1), (0, 0, 0, 2.3), (1.2, 0, 0, 2.43), (-1.3, 0, 0, 2.55)], [])
-var resetOnInactive = LAMDoubleShake()
-precondition(!resetOnInactive.observe(x: 1.2, y: 0, z: 0, at: 0))
-precondition(!resetOnInactive.observe(x: -1.2, y: 0, z: 0, at: 0.1))
+verify("one deliberate shake opens once", [(0, 0.1, 0, 0), (0.04, 1.35, 0, 0), (0.17, -1.16, 0, 0), (0.29, 1.43, 0, 0), (0.4, -1.4, 0, 0)], [0.17])
+verify("walking is ignored", [(0, 0.75, 0, 0), (0.1, -0.86, 0, 0), (0.22, 0.96, 0, 0), (0.34, -0.99, 0, 0), (0.47, 0.72, 0, 0)], [])
+verify("solitary bump ignored", [(0, 1.4, 0, 0), (0.1, 0.15, 0, 0), (0.22, 0, 0, 0), (0.38, 0.22, 0, 0), (0.52, 0.1, 0, 0)], [])
+verify("no opposite impulse on original axis", [(0, 1.35, 0, 0), (0.12, 0, -1.41, 0), (0.22, 0, 1.45, 0), (0.34, 0, 0, 1.7)], [])
+verify("stale and out-of-order samples cannot trigger", [(0, 0, 0, 1.35), (0, 0, 0, -1.28), (-0.1, 0, 0, -1.3), (0.34, 0, 0, -1.42), (0.48, 0, 0, 0)], [])
+verify("reopening waits until cooldown and real quiet", [(0, 1.29, 0, 0), (0.12, -1.21, 0, 0), (0.24, 1.3, 0, 0), (0.39, -1.3, 0, 0), (0.54, 1.3, 0, 0), (0.69, -1.3, 0, 0), (0.84, 1.3, 0, 0), (0.99, -1.3, 0, 0), (1.14, 1.3, 0, 0), (1.29, -1.3, 0, 0), (1.44, 1.3, 0, 0), (1.59, -1.3, 0, 0), (1.74, 1.3, 0, 0), (1.88, -1.3, 0, 0), (2.07, 0, 0, 0), (2.14, 0, 0, 0), (2.24, 0, 1.26, 0), (2.36, 0, -1.2, 0)], [0.12, 2.36])
+var resetOnInactive = LAMSingleShake()
+precondition(!resetOnInactive.observe(x: 1.4, y: 0, z: 0, at: 0))
 resetOnInactive.reset()
-precondition(!resetOnInactive.observe(x: 0, y: 0, z: 0, at: 0.25))
-precondition(!resetOnInactive.observe(x: 1.2, y: 0, z: 0, at: 0.35))
-precondition(!resetOnInactive.observe(x: -1.2, y: 0, z: 0, at: 0.45))
+precondition(!resetOnInactive.observe(x: -1.4, y: 0, z: 0, at: 0.14))
 """
         with tempfile.TemporaryDirectory() as tmp:
             case = Path(tmp) / "main.swift"

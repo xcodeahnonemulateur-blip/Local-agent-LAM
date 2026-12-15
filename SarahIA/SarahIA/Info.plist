@@ -77,7 +77,7 @@
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Local Agent utilise Bluetooth pour connecter ton clavier MIDI à Piano Live.</string>
 	<key>NSMotionUsageDescription</key>
-	<string>Local Agent détecte deux secousses lorsque l’application est affichée pour ouvrir un signalement. Les mesures de mouvement restent sur l’appareil et ne sont pas conservées.</string>
+	<string>Local Agent détecte une secousse volontaire lorsque l’application est affichée pour ouvrir un signalement. Les mesures de mouvement restent sur l’appareil et ne sont pas conservées.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Local Agent LLM utilise le microphone pour le mode vocal et transcrit votre voix sur l’iPhone avec OpenAI Whisper.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
