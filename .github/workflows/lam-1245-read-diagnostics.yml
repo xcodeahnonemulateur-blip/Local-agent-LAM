@@ -42,7 +42,13 @@ jobs:
                           m=re.search(pattern,ln)
                           if m: print("Swift probe failed at line:"+m[1]); break
                       m=re.search(r"(?:NSCocoaErrorDomain|NSPOSIXErrorDomain) Code=(\d{1,5})",ln)
-                      if m: print("Foundation error code:"+m[1])
+                      if m:
+                          print("Foundation error code:"+m[1])
+                          if "draft-v1.plist" in ln: print("Foundation target: draft file")
+                          elif re.search(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}",ln): print("Foundation target: temporary draft folder")
+                          else: print("Foundation target: other")
+                          if "NSUnderlyingError" in ln: print("Foundation contains wrapped error")
+                          if "Top-level" in ln or "top level" in ln.lower(): print("Foundation escaped top-level fixture")
                   for line in lines:
                       mtest=re.search(r"\b(?:FAIL|ERROR): (test_[A-Za-z0-9_]+)\b",line)
                       if mtest: print("Test en échec :",mtest[1])
