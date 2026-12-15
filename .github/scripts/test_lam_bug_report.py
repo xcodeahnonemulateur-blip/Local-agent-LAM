@@ -34,25 +34,86 @@ class BugReportContracts(unittest.TestCase):
                          "activationState == .foregroundActive"):
             self.assertIn(required, REPORT)
         self.assertEqual(REPORT.count("startDeviceMotionUpdates()"), 1)
-        self.assertIn("containsSecureEntry(window) ? nil : snapshot(window)", REPORT)
+        self.assertIn("containsSecureEntry(window) ? nil : window.withoutReportNotice { snapshot(window) }", REPORT)
         self.assertIn("window.drawHierarchy", REPORT)
         self.assertLess(REPORT.index("snapshot(window)"), REPORT.index("presenter.present(sheet"))
+        self.assertIn("triggeredByShake ? store.draft.shouldCaptureOnShake : store.draft.isEmpty", REPORT)
+        self.assertIn("window.syncArmedNotice()", REPORT)
         for disallowed in ("ReplayKit", "URLSession", "PHPhotoLibrary"):
             self.assertNotIn(disallowed, REPORT)
 
     def test_capture_is_optional_and_send_never_leaves_the_form(self):
-        self.assertIn("self.screenshot = nil", REPORT)
-        self.assertIn('Button("Envoyer") { showLocalOnlyNotice = true }', REPORT)
-        self.assertIn('.disabled(trimmed.isEmpty)', REPORT)
+        self.assertIn("$0.captures.remove(at: index)", REPORT)
+        self.assertIn('Button { showLocalOnlyNotice = true }', REPORT)
+        self.assertIn('.disabled(!hasMessage)', REPORT)
         self.assertIn('.alert("Rapport non envoyé", isPresented: $showLocalOnlyNotice)', REPORT)
-        self.assertIn('TextField("Ton nom (facultatif)", text: $reporterName)', REPORT)
+        self.assertIn('TextField("Ton nom (facultatif)", text: name)', REPORT)
         self.assertIn('Text("Comment tu t’appelles ?")', REPORT)
         self.assertIn('Text("C’est quoi le problème ?")', REPORT)
-        self.assertIn('TextEditor(text: $description).frame(height: 62)', REPORT)
+        self.assertIn('.frame(height: 62)', REPORT)
         for channel in ("LAMBugReportShare", "UIActivityViewController", "ShareLink", "setToRecipients",
-                        "URLSession", "openURL", "UIPasteboard", "FileManager", "UserDefaults"):
+                        "URLSession", "openURL", "UIPasteboard", "UserDefaults", "identifierForVendor",
+                        "PHPhotoLibrary"):
             self.assertNotIn(channel, REPORT)
-        self.assertNotIn("identifierForVendor", REPORT)
+
+    def test_draft_is_local_protected_and_capture_is_armed_by_explicit_button(self):
+        self.assertIn('for: .applicationSupportDirectory', REPORT)
+        self.assertIn('attributes.isExcludedFromBackup = true', REPORT)
+        self.assertIn('options: [.atomic, .completeFileProtection]', REPORT)
+        self.assertIn('var isArmed = false', REPORT)
+        self.assertIn('captures.count <= 2', REPORT)
+        self.assertIn('Button(role: .destructive) { showClearConfirm = true }', REPORT)
+        self.assertIn('store.change(requireSave: true, { _ = $0.armCapture() })', REPORT)
+        self.assertIn('store.loadIfNeeded()', REPORT)
+        self.assertIn('return action()', REPORT)
+        self.assertIn('notice?.isHidden = true', REPORT)
+
+    @unittest.skipUnless(shutil.which("swift"), "Swift indisponible")
+    def test_local_draft_does_not_replace_first_capture_and_round_trips(self):
+        parts = REPORT.split("// MARK: - Bounded local report draft (Foundation-only fixture)")[1]
+        model = parts.split("// MARK: - SwiftUI draft store")[0]
+        fixture = """
+var value = LAMReportDraft()
+let first = Data([1, 2, 3])
+let second = Data([4, 5, 6])
+precondition(value.shouldCaptureOnShake)
+precondition(!value.capture(nil, triggeredByShake: true))
+precondition(value.capture(first, triggeredByShake: true))
+value.name = "Prénom"
+value.message = "Brouillon"
+precondition(!value.shouldCaptureOnShake)
+precondition(!value.capture(second, triggeredByShake: true))
+precondition(value.armCapture())
+precondition(!value.capture(second, triggeredByShake: false))
+precondition(!value.capture(Data(repeating: 65, count: LAMReportDraft.maxCaptureBytes + 1), triggeredByShake: true))
+precondition(value.isArmed)
+precondition(value.capture(second, triggeredByShake: true))
+precondition(value.captures == [first, second])
+precondition(!value.isArmed && !value.armCapture() && value.isValid)
+precondition(LAMReportDraft.bounded("éé", characters: 2, bytes: 3) == "é")
+let encoded = try PropertyListEncoder().encode(value)
+let roundTrip = try PropertyListDecoder().decode(LAMReportDraft.self, from: encoded)
+precondition(roundTrip == value)
+#if canImport(Darwin)
+let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+let disk = LAMReportDraftDisk(directory: directory)
+let notYetWritten = try disk.read()
+precondition(notYetWritten.isEmpty)
+try disk.write(value)
+let restored = try disk.read()
+precondition(restored == value)
+let excluded = try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
+precondition(excluded == true)
+try disk.clear()
+let erased = try disk.read()
+precondition(erased.isEmpty)
+try FileManager.default.removeItem(at: directory)
+#endif
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            case = Path(tmp) / "main.swift"
+            case.write_text("import Foundation\n" + model + fixture)
+            subprocess.run(["swift", str(case)], check=True, timeout=30)
 
     @unittest.skipUnless(shutil.which("swift"), "Swift indisponible")
     def test_one_deliberate_shake_rejects_small_motion_and_repeats(self):
