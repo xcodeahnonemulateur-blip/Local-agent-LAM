@@ -40,7 +40,10 @@ for forbidden in ('WKWebView', 'URLSession', 'openURL', 'AVCaptureSession', 'sta
 assert 'token == bureauAgentChatVoiceToken()' in model
 assert 'allowModelDownload: false' in model
 assert 'if allowModelDownload { ensureDownloaded(from: source, to: target) }' in engine
-assert 'isShowingAgentChat = false' in chat.split('private func presentContinuousTranslation()', 1)[1].split('private func', 1)[0]
+# Opening Translate Live must dismiss Agent Chat, regardless of optional launch parameters.
+translation = chat.split('private func presentContinuousTranslation(', 1)[1].split('private func', 1)[0]
+assert 'isShowingAgentChat = false' in translation
+assert translation.index('isShowingAgentChat = false') < translation.index('isShowingLiveTranslation = true')
 
 assets = root / "Assets.xcassets" / "AgentChatDesktopIcon.imageset"
 manifest = json.loads((assets / "Contents.json").read_text())
