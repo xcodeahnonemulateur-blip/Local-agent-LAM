@@ -789,7 +789,6 @@ private struct LAMBugReportView: View {
                             .font(.footnote).foregroundColor(accentColor)
                     }
                     if store.didLoad {
-                        captureSection.disabled(pilotBusy || store.draft.delivery != nil)
                         fields.disabled(pilotBusy || store.draft.delivery != nil)
                         sendSection
                     }
@@ -810,7 +809,12 @@ private struct LAMBugReportView: View {
             .navigationTitle("Signaler un problème")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) {
-                Button("Fermer") { dismiss() }.disabled(pilotBusy)
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel("Fermer")
+                .disabled(pilotBusy)
             } }
         }
         .navigationViewStyle(.stack)
@@ -861,14 +865,9 @@ private struct LAMBugReportView: View {
 
     private var captureSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Captures facultatives (\(store.draft.captures.count)/2)")
-                .font(.subheadline.weight(.semibold))
-            if store.draft.captures.isEmpty {
-                Text("Aucune capture jointe").font(.footnote).foregroundColor(.secondary)
-            }
             HStack(alignment: .top, spacing: 10) {
                 ForEach(store.draft.captures.indices, id: \.self) { index in
-                    VStack(spacing: 0) {
+                    ZStack(alignment: .topTrailing) {
                         if let image = UIImage(data: store.draft.captures[index]) {
                             Button {
                                 enlargedCapture = index
@@ -886,14 +885,21 @@ private struct LAMBugReportView: View {
                                 if $0.captures.indices.contains(index) { $0.captures.remove(at: index) }
                             }
                         } label: {
-                            Image(systemName: "xmark.circle")
-                                .frame(minWidth: 44, minHeight: 44)
+                            Image(systemName: "xmark")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(.white)
+                                .frame(width: 22, height: 22)
+                                .background(.black.opacity(0.75), in: Circle())
+                                .frame(width: 44, height: 44, alignment: .topTrailing)
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
                         .accessibilityLabel("Retirer la capture \(index + 1)")
                         .accessibilityIdentifier("lam.report.removeCapture.\(index + 1)")
                     }
-                    .padding(4)
-                    .background(fieldColor, in: RoundedRectangle(cornerRadius: 10))
+                    .frame(width: 68, height: 82)
+                    .background(sheetColor, in: RoundedRectangle(cornerRadius: 9))
+                    .clipShape(RoundedRectangle(cornerRadius: 9))
                 }
             }
             if captureUnavailable {
@@ -937,12 +943,15 @@ private struct LAMBugReportView: View {
                 .accessibilityIdentifier("lam.report.name")
             Text("C’est quoi le problème ?")
                 .font(.caption).foregroundColor(accentColor)
-            editor
-                .frame(height: 62)
-                .padding(6)
-                .background(fieldColor, in: RoundedRectangle(cornerRadius: 10))
-                .accessibilityLabel("C’est quoi le problème ?")
-                .accessibilityIdentifier("lam.report.description")
+            VStack(alignment: .leading, spacing: 6) {
+                captureSection
+                editor
+                    .frame(height: 62)
+                    .accessibilityLabel("C’est quoi le problème ?")
+                    .accessibilityIdentifier("lam.report.description")
+            }
+            .padding(8)
+            .background(fieldColor, in: RoundedRectangle(cornerRadius: 12))
         }
     }
 
