@@ -180,6 +180,14 @@ struct LAMReportDraft: Codable, Equatable {
             && (delivery?.isValid ?? true)
     }
 
+    // A user-approved capture can be the entire report. The relay's description
+    // stays nonempty without pretending the reporter typed any text.
+    var relayDescription: String? {
+        let cleaned = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleaned.isEmpty { return message }
+        return captures.isEmpty ? nil : "Capture jointe, sans description."
+    }
+
     var shouldCaptureOnShake: Bool { delivery == nil && (isEmpty || isArmed) }
     var canStartAnotherReport: Bool { delivery?.confirmed == true }
 
@@ -203,8 +211,15 @@ struct LAMReportDraft: Codable, Equatable {
         self = Self()
     }
 
+    var canArmCapture: Bool { delivery == nil && captures.count < 2 && !isArmed }
+
+    mutating func removeCapture(at index: Int) {
+        guard delivery == nil, captures.indices.contains(index) else { return }
+        captures.remove(at: index)
+    }
+
     mutating func armCapture() -> Bool {
-        guard delivery == nil, captures.count < 2, !isArmed else { return false }
+        guard canArmCapture else { return false }
         isArmed = true
         return true
     }
@@ -491,7 +506,8 @@ private enum LAMRelayPilot {
     }
 
     @MainActor static func validateAndEncode(_ draft: LAMReportDraft) throws -> Data {
-        let text = try checkedText(draft.message, limit: 1500, required: true)
+        guard let description = draft.relayDescription else { throw LAMRelayPilotError.invalidReport }
+        let text = try checkedText(description, limit: 1500, required: true)
         let name = try checkedText(draft.name, limit: 80, required: false)
         let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         let number = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
@@ -816,7 +832,10 @@ private enum LAMBugReporter {
             _ = store.change(requireSave: replacingSentReport) {
                 // Leaving or reopening the app never discards an unsent or unconfirmed report.
                 $0.beginNewReportAfterConfirmation()
-                _ = $0.capture(data, triggeredByShake: true)
+                if !$0.capture(data, triggeredByShake: true) {
+                    // A protected/failed capture must not keep text sending locked.
+                    $0.isArmed = false
+                }
             }
         }
         window.syncArmedNotice()
@@ -923,7 +942,7 @@ private struct LAMBugReportView: View {
         pilotRetryUntil > Date().timeIntervalSince1970
     }
     private var pilotSendDisabled: Bool {
-        pilotBusy || !hasMessage || store.draft.isArmed || store.storageUnavailable
+        pilotBusy || !hasSendableContent || store.draft.isArmed || store.storageUnavailable
             || pilotCoolingDown || pilotServerBlocked
     }
     #else
@@ -933,7 +952,7 @@ private struct LAMBugReportView: View {
     private let sheetColor = Color(red: 39.0 / 255, green: 34.0 / 255, blue: 51.0 / 255)
     private let fieldColor = Color(red: 22.0 / 255, green: 19.0 / 255, blue: 29.0 / 255)
     private let accentColor = Color(red: 223.0 / 255, green: 188.0 / 255, blue: 1)
-    private var hasMessage: Bool { !store.draft.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var hasSendableContent: Bool { store.draft.relayDescription != nil }
 
     private var reportName: String {
         if store.draft.delivery != nil { return store.draft.name }
@@ -1090,8 +1109,10 @@ private struct LAMBugReportView: View {
                             .accessibilityLabel("Agrandir la capture \(index + 1)")
                         }
                         Button(role: .destructive) {
-                            _ = store.change {
-                                if $0.captures.indices.contains(index) { $0.captures.remove(at: index) }
+                            if store.change(requireSave: true, { $0.removeCapture(at: index) }) {
+                                enlargedCapture = nil
+                                showCapturePreview = false
+                                onDraftChange()
                             }
                         } label: {
                             Image(systemName: "xmark")
@@ -1111,7 +1132,7 @@ private struct LAMBugReportView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 9))
                 }
 
-                if shakeEnabled, !store.draft.isArmed, store.draft.captures.count < 2 {
+                if shakeEnabled, store.draft.canArmCapture {
                     Button {
                         if store.change(requireSave: true, { _ = $0.armCapture() }) {
                             onDraftChange()
@@ -1135,7 +1156,7 @@ private struct LAMBugReportView: View {
                 }
             }
             if captureUnavailable {
-                Text("Capture indisponible ou écran protégé. Tu peux conserver le texte seul.")
+                Text("Capture indisponible ou écran protégé. Appuie sur + pour réessayer, ou envoie le texte seul.")
                     .font(.footnote).foregroundColor(.secondary)
             }
             if store.draft.isArmed {
@@ -1225,7 +1246,7 @@ private struct LAMBugReportView: View {
                 #else
                 Button { showLocalOnlyNotice = true } label: { sendLabel("Envoyer") }
                     .buttonStyle(.plain)
-                    .disabled(!hasMessage || store.draft.delivery != nil)
+                    .disabled(!hasSendableContent || store.draft.delivery != nil)
                     .accessibilityIdentifier("lam.report.send")
                 Text("Brouillon local. Aucun destinataire n’est connecté.")
                     .font(.footnote).foregroundColor(.secondary)
@@ -1246,7 +1267,7 @@ private struct LAMBugReportView: View {
         }
         .frame(maxWidth: .infinity, minHeight: 44)
         .foregroundColor(fieldColor)
-        .background(accentColor.opacity(hasMessage ? 1 : 0.55), in: RoundedRectangle(cornerRadius: 10))
+        .background(accentColor.opacity(hasSendableContent ? 1 : 0.55), in: RoundedRectangle(cornerRadius: 10))
     }
 
     #if LAM_BUG_RELAY_PILOT

@@ -69,9 +69,9 @@ class BugReportContracts(unittest.TestCase):
         self.assertNotIn("URLSession", without_pilot_flags(REPORT))
 
     def test_capture_is_optional_and_send_never_leaves_the_form(self):
-        self.assertIn("$0.captures.remove(at: index)", REPORT)
+        self.assertIn("captures.remove(at: index)", REPORT)
         self.assertIn('Button { showLocalOnlyNotice = true }', REPORT)
-        self.assertIn('.disabled(!hasMessage || store.draft.delivery != nil)', REPORT)
+        self.assertIn('.disabled(!hasSendableContent || store.draft.delivery != nil)', REPORT)
         self.assertIn('.alert("Rapport non envoyé", isPresented: $showLocalOnlyNotice)', REPORT)
         self.assertIn('TextField("Ton nom (facultatif)"', REPORT)
         self.assertIn('localNickname: LAMLocalNickname.current', REPORT)
@@ -172,7 +172,7 @@ class BugReportContracts(unittest.TestCase):
         present = REPORT.split("static func presentFromShake", 1)[1].split("private static func encodeCapture", 1)[0]
         self.assertLess(present.index("LAMShakeReportPreference.enabled()"), present.index("snapshot(window)"))
         self.assertIn("Menu {\n                    LAMShakeReportToggle()", REPORT)
-        self.assertIn("if shakeEnabled, !store.draft.isArmed, store.draft.captures.count < 2", REPORT)
+        self.assertIn("if shakeEnabled, store.draft.canArmCapture", REPORT)
         for file in ("SettingsView.swift", "LAMLegacyHomeView.swift"):
             self.assertIn("LAMShakeReportToggle()", (APP / "Views" / file).read_text())
 
@@ -270,13 +270,25 @@ defaults.removePersistentDomain(forName: suite)
         self.assertIn(".focused($focusedField, equals: .description)", editor)
         self.assertIn(".onSubmit { focusedField = .description }", fields)
 
-    def test_description_not_name_unlocks_send(self):
-        message_check = REPORT.split("private var hasMessage:", 1)[1].splitlines()[0]
-        self.assertIn("store.draft.message.trimmingCharacters", message_check)
-        self.assertNotIn("name", message_check)
-        self.assertIn("pilotBusy || !hasMessage", REPORT)
+    def test_description_or_capture_not_name_unlocks_send(self):
+        message_check = REPORT.split("private var hasSendableContent:", 1)[1].splitlines()[0]
+        self.assertIn("store.draft.relayDescription != nil", message_check)
+        payload = REPORT.split("var relayDescription: String?", 1)[1].split("var shouldCaptureOnShake", 1)[0]
+        self.assertIn("message.trimmingCharacters", payload)
+        self.assertIn('captures.isEmpty ? nil : "Capture jointe, sans description."', payload)
+        self.assertNotIn("name", payload)
+        self.assertIn("guard let description = draft.relayDescription", REPORT)
+        self.assertIn("checkedText(description, limit: 1500, required: true)", REPORT)
+        self.assertIn("pilotBusy || !hasSendableContent", REPORT)
         self.assertIn("TextEditor(text: message)", REPORT)
         self.assertIn("$0.message = LAMReportDraft.bounded", REPORT)
+
+    def test_capture_removal_and_failed_retake_keep_the_draft_editable(self):
+        self.assertIn("store.change(requireSave: true, { $0.removeCapture(at: index) })", REPORT)
+        self.assertIn("if shakeEnabled, store.draft.canArmCapture", REPORT)
+        self.assertIn("Appuie sur + pour réessayer", REPORT)
+        failed = REPORT.split("if !$0.capture(data, triggeredByShake: true) {", 1)[1].split("}", 1)[0]
+        self.assertIn("$0.isArmed = false", failed)
 
     @unittest.skipUnless(shutil.which("swift"), "Swift indisponible")
     def test_outgoing_png_removes_metadata_and_refuses_unsafe_layout(self):
@@ -381,6 +393,21 @@ precondition(sent.captures == [Data([7, 8, 9])])
         model = parts.split("#if LAM_BUG_RELAY_PILOT")[0]
         fixture = r"""
 var value = LAMReportDraft()
+precondition(value.relayDescription == nil)
+var reportContent = LAMReportDraft()
+reportContent.name = "Nom seulement"
+reportContent.message = " \n  "
+precondition(reportContent.relayDescription == nil)
+reportContent.captures = [Data([1])]
+precondition(reportContent.relayDescription == "Capture jointe, sans description.")
+reportContent.message = "Le bouton ne marche pas"
+precondition(reportContent.relayDescription == reportContent.message)
+reportContent.removeCapture(at: 0)
+precondition(reportContent.captures.isEmpty && reportContent.message == "Le bouton ne marche pas")
+precondition(reportContent.armCapture())
+let replacement = Data([9, 8, 7])
+precondition(reportContent.capture(replacement, triggeredByShake: true))
+precondition(reportContent.captures == [replacement] && !reportContent.isArmed)
 let first = Data([1, 2, 3])
 let second = Data([4, 5, 6])
 precondition(value.shouldCaptureOnShake)
