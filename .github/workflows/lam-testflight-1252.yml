@@ -19,13 +19,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Vérifier les prérequis du pilote Staff
-        env:
-          LAM_STAFF_PILOT_READY: ${{ vars.LAM_STAFF_1252_READY }}
-          LAM_STAFF_PILOT_URL: ${{ vars.LAM_STAFF_1252_URL }}
-        run: |
-          set -euo pipefail
-          test "$LAM_STAFF_PILOT_READY" = verified
-          test "$LAM_STAFF_PILOT_URL" = 'https://lam-bug-relay.yoelcohen069.workers.dev'
+        run: python3 .github/scripts/verify_lam_staff_relay.py
       - name: Vérifier qu’aucune autre compilation GitHub n’est active
         env:
           GH_TOKEN: ${{ github.token }}
