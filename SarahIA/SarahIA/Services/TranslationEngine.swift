@@ -1,5 +1,5 @@
 import Foundation
-#if canImport(Translation)
+#if os(iOS) && canImport(Translation)
 import Translation
 #endif
 #if canImport(MLKitTranslate)
@@ -337,7 +337,7 @@ public final class TranslationEngine {
         Task {
             for (index, source) in codes.enumerated() {
                 for target in codes.dropFirst(index + 1) {
-                    #if canImport(Translation) && compiler(>=6.2)
+                    #if os(iOS) && canImport(Translation) && compiler(>=6.2)
                     if #available(iOS 26.0, *),
                        case .installed = await onDeviceStatus(from: source, to: target),
                        case .installed = await onDeviceStatus(from: target, to: source) { continue }
@@ -392,7 +392,7 @@ public final class TranslationEngine {
 
     @available(iOS 13.0, *)
     public func onDeviceStatus(from source: String, to target: String) async -> OnDeviceStatus {
-        #if canImport(Translation)
+        #if os(iOS) && canImport(Translation)
         if #available(iOS 18.0, *) {
             let status = await LanguageAvailability().status(
                 from: Locale.Language(identifier: source),
@@ -410,7 +410,7 @@ public final class TranslationEngine {
 
     @available(iOS 13.0, *)
     private func translateOnDevice(_ text: String, from source: String, to target: String) async -> String? {
-        #if canImport(Translation) && compiler(>=6.2)
+        #if os(iOS) && canImport(Translation) && compiler(>=6.2)
         if #available(iOS 26.0, *) {
             return await OnDeviceTranslator.shared.translate(text, from: source, to: target)
         }
@@ -460,7 +460,7 @@ public final class TranslationEngine {
 
 // MARK: - Traducteur iOS sur l'appareil (iOS 26+, hébreu à partir d'iOS 27)
 
-#if canImport(Translation) && compiler(>=6.2)
+#if os(iOS) && canImport(Translation) && compiler(>=6.2)
 @available(iOS 26.0, *)
 private actor OnDeviceTranslator {
     static let shared = OnDeviceTranslator()
