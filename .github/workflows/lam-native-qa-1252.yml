@@ -230,7 +230,7 @@ jobs:
           plutil -replace CFBundleVersion -string "$LAM_BUILD_NUMBER" "$PLIST"
           echo "LAM_BUILD_NUMBER=$LAM_BUILD_NUMBER" >> "$CM_ENV"
           plutil -replace CFBundleShortVersionString -string "$LAM_APP_VERSION" "$PLIST"
-          plutil -insert LAMStaffPilotEndpoint -string 'https://lam-1252-test.yoelcohen069.workers.dev' "$PLIST"
+          plutil -insert LAMStaffPilotEndpoint -string 'https://lam-bug-relay.yoelcohen069.workers.dev' "$PLIST"
           echo "LAM_APP_VERSION=$LAM_APP_VERSION" >> "$CM_ENV"
           echo "Build $LAM_BUILD_NUMBER"
       - name: "Archiver l’app iPhone, Watch et widget avec le pilote"
@@ -286,8 +286,8 @@ jobs:
           grep -q '\*\* ARCHIVE SUCCEEDED \*\*' "$CM_BUILD_DIR/xcodebuild.log"
           test -f "$ARCHIVE/Info.plist"
           test -s "$ARCHIVE/Products/Applications/SarahIA.app/SarahIA"
-          test "$(plutil -extract LAMStaffPilotEndpoint raw "$ARCHIVE/Products/Applications/SarahIA.app/Info.plist")" = 'https://lam-1252-test.yoelcohen069.workers.dev'
-          if strings "$ARCHIVE/Products/Applications/SarahIA.app/SarahIA" | grep -Fx 'https://lam-bug-relay.yoelcohen069.workers.dev' > /dev/null; then
-            echo "Le relais public apparaît dans la bêta Staff; archivage refusé."
+          test "$(plutil -extract LAMStaffPilotEndpoint raw "$ARCHIVE/Products/Applications/SarahIA.app/Info.plist")" = 'https://lam-bug-relay.yoelcohen069.workers.dev'
+          if strings "$ARCHIVE/Products/Applications/SarahIA.app/SarahIA" | grep -Fx 'https://lam-1252-test.yoelcohen069.workers.dev' > /dev/null; then
+            echo "Le relais de test obsolète apparaît dans la bêta Staff; archivage refusé."
             exit 1
           fi
