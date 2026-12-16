@@ -73,14 +73,13 @@ class BugReportContracts(unittest.TestCase):
         self.assertIn('Button { showLocalOnlyNotice = true }', REPORT)
         self.assertIn('.disabled(!hasMessage || store.draft.delivery != nil)', REPORT)
         self.assertIn('.alert("Rapport non envoyé", isPresented: $showLocalOnlyNotice)', REPORT)
-        self.assertNotIn('TextField("Ton nom (facultatif)"', REPORT)
+        self.assertIn('TextField("Ton nom (facultatif)"', REPORT)
         self.assertIn('localNickname: LAMLocalNickname.current', REPORT)
-        self.assertIn('if reportName.isEmpty { Text("Sans nom")', REPORT)
+        self.assertIn('if localNickname != nil || store.draft.delivery != nil', REPORT)
         self.assertIn('if store.draft.delivery != nil { return store.draft.name }', REPORT)
-        self.assertIn('if draft.delivery == nil { draft.name = localNickname ?? "" }', REPORT)
-        self.assertIn('Text("Nom")', REPORT)
+        self.assertIn('if draft.delivery == nil { draft.name = reportName }', REPORT)
         self.assertIn('Text("C’est quoi le problème ?")', REPORT)
-        self.assertIn('.frame(height: reportEditorHeight)', REPORT)
+        self.assertIn('.frame(height: max(44, reportEditorHeight))', REPORT)
         for channel in ("LAMBugReportShare", "UIActivityViewController", "ShareLink", "setToRecipients",
                         "openURL", "UIPasteboard", "identifierForVendor", "PHPhotoLibrary"):
             self.assertNotIn(channel, REPORT)
@@ -143,6 +142,12 @@ class BugReportContracts(unittest.TestCase):
         self.assertIn("presentation.selectedDetentIdentifier = startsLarge ? .large : .medium", presentation)
         self.assertIn("presentation.prefersGrabberVisible = true", presentation)
         self.assertIn("presentation.prefersScrollingExpandsWhenScrolledToEdge = false", presentation)
+        self.assertIn("if #available(iOS 16.0, *), !startsLarge", presentation)
+        self.assertIn(".custom(identifier: compact)", presentation)
+        self.assertIn("context.maximumDetentValue * 0.27", presentation)
+        self.assertIn("presentation.selectedDetentIdentifier = compact", presentation)
+        self.assertIn("presentation.animateChanges { presentation.selectedDetentIdentifier = .large }", REPORT)
+        self.assertIn(".safeAreaInset(edge: .bottom, spacing: 0)", REPORT)
         self.assertIn("ScrollView {", REPORT.split("var body: some View", 1)[1])
 
     def test_sheet_closes_only_after_the_matching_report_is_confirmed(self):
@@ -166,7 +171,7 @@ class BugReportContracts(unittest.TestCase):
             self.assertIn(marker, change)
         present = REPORT.split("static func presentFromShake", 1)[1].split("private static func encodeCapture", 1)[0]
         self.assertLess(present.index("LAMShakeReportPreference.enabled()"), present.index("snapshot(window)"))
-        self.assertIn("LAMShakeReportToggle(showsExplanation: true)", REPORT)
+        self.assertIn("Menu {\n                    LAMShakeReportToggle()", REPORT)
         self.assertIn("if shakeEnabled, !store.draft.isArmed, store.draft.captures.count < 2", REPORT)
         for file in ("SettingsView.swift", "LAMLegacyHomeView.swift"):
             self.assertIn("LAMShakeReportToggle()", (APP / "Views" / file).read_text())
@@ -224,13 +229,13 @@ defaults.removePersistentDomain(forName: suite)
         self.assertEqual(part.count(".frame(width: captureTileSide, height: captureTileSide)"), 3)
         self.assertIn('Image(systemName: "plus")', part)
         self.assertIn('accessibilityLabel(store.draft.captures.isEmpty', part)
-        self.assertIn('private let captureTileSide: CGFloat = 68', REPORT)
+        self.assertIn('private let captureTileSide: CGFloat = 46', REPORT)
         self.assertIn('preferredContentSizeCategory.isAccessibilityCategory', REPORT)
         self.assertIn("showCapturePreview = true", part)
         self.assertIn("ZStack(alignment: .topTrailing)", part)
         self.assertIn('Image(systemName: "xmark")', part)
         fields = REPORT.split("private var fields: some View")[1].split("private var editor: some View")[0]
-        self.assertLess(fields.index("editor"), fields.index("captureSection"))
+        self.assertLess(fields.index("captureSection"), fields.index("editor"))
         self.assertNotIn("pngForUpload", part)
         self.assertIn("for (index, capture) in draft.captures.enumerated()", REPORT)
         self.assertIn("guard let png = pngForUpload(capture)", REPORT)
@@ -252,14 +257,26 @@ defaults.removePersistentDomain(forName: suite)
 
     def test_description_editor_is_prominent_and_placeholder_does_not_intercept_input(self):
         fields = REPORT.split("private var fields: some View")[1].split("private var editor: some View")[0]
-        self.assertLess(fields.index("lam.report.name"), fields.index("lam.report.description"))
-        self.assertLess(fields.index("lam.report.description"), fields.index("captureSection"))
+        self.assertLess(fields.index("lam.report.name"), fields.index("captureSection"))
+        self.assertLess(fields.index("captureSection"), fields.index('Text("C’est quoi le problème ?")'))
+        self.assertLess(fields.index('Text("C’est quoi le problème ?")'), fields.index("editor"))
         self.assertIn(".strokeBorder(accentColor.opacity(0.35)", fields)
         editor = REPORT.split("private var editor: some View")[1].split("private var sendSection: some View")[0]
-        for marker in ('if store.draft.message.isEmpty', 'Text("Décris le problème…")',
+        for marker in ('if store.draft.message.isEmpty', 'Text("Ex. : l’application ne marche pas.")',
                        '.allowsHitTesting(false)', '.accessibilityHidden(true)', 'TextEditor(text: message)'):
             self.assertIn(marker, editor)
         self.assertIn("if #available(iOS 16.0, *)", editor)
+        self.assertIn('accessibilityIdentifier("lam.report.description")', editor)
+        self.assertIn(".focused($focusedField, equals: .description)", editor)
+        self.assertIn(".onSubmit { focusedField = .description }", fields)
+
+    def test_description_not_name_unlocks_send(self):
+        message_check = REPORT.split("private var hasMessage:", 1)[1].splitlines()[0]
+        self.assertIn("store.draft.message.trimmingCharacters", message_check)
+        self.assertNotIn("name", message_check)
+        self.assertIn("pilotBusy || !hasMessage", REPORT)
+        self.assertIn("TextEditor(text: message)", REPORT)
+        self.assertIn("$0.message = LAMReportDraft.bounded", REPORT)
 
     @unittest.skipUnless(shutil.which("swift"), "Swift indisponible")
     def test_outgoing_png_removes_metadata_and_refuses_unsafe_layout(self):
