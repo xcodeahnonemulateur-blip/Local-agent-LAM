@@ -709,6 +709,13 @@ private enum LAMBugReporter {
         ))
         // The feedback always belongs to this presenter; repeat shakes must not stack sheets.
         sheet.modalPresentationStyle = .pageSheet
+        if let presentation = sheet.sheetPresentationController {
+            // Open halfway up. Keep the form scrollable without forcing it to expand.
+            presentation.detents = [.medium(), .large()]
+            presentation.selectedDetentIdentifier = .medium
+            presentation.prefersGrabberVisible = true
+            presentation.prefersScrollingExpandsWhenScrolledToEdge = false
+        }
         presenter.present(sheet, animated: true)
     }
 
