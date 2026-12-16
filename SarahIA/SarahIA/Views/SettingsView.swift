@@ -66,6 +66,17 @@ public struct SettingsView: View {
                             settingsDivider
 
                             settingsLink(
+                                destination: LAMAppearanceSettingsView(),
+                                icon: "circle.lefthalf.filled",
+                                tint: LAMInterfaceColors.accent,
+                                title: "Apparence",
+                                detail: "Thème sombre ou clair",
+                                accessibilityID: "lam.settings.appearance"
+                            )
+
+                            settingsDivider
+
+                            settingsLink(
                                 destination: AgentsSettingsView(viewModel: viewModel),
                                 icon: "person.2.fill",
                                 tint: .sarahIndigo,

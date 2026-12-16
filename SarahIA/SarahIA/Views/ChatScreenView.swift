@@ -12,6 +12,7 @@ import AVFoundation
 @available(iOS 16.2, *)
 public struct ChatScreenView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var viewModel: ChatViewModel
     @ObservedObject private var keyboard = KeyboardObserver.shared
     @Binding var isShowingSettings: Bool
@@ -368,7 +369,7 @@ public struct ChatScreenView: View {
 
     private var modernBackground: some View {
         ZStack {
-            Color.black
+            colorScheme == .dark ? Color.black : LAMInterfaceColors.background
             RadialGradient(
                 colors: [viewModel.activeAgent.themeColor.opacity(0.16), Color.clear],
                 center: .top,
@@ -376,7 +377,8 @@ public struct ChatScreenView: View {
                 endRadius: 440
             )
             LinearGradient(
-                colors: [Color.white.opacity(0.035), Color.clear, Color.black.opacity(0.25)],
+                colors: [Color.white.opacity(0.035), Color.clear,
+                         Color.black.opacity(colorScheme == .dark ? 0.25 : 0.025)],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
@@ -540,7 +542,7 @@ public struct ChatScreenView: View {
         VStack(spacing: 5) {
         ZStack {
             HStack {
-                LAMHomeChrome.menu {
+                LAMHomeChrome.menu(onDarkCanvas: viewModel.isShowingBureau) {
                     HapticService.shared.buttonTap()
                     keyboard.dismiss()
                     viewModel.openDrawer()
@@ -556,7 +558,8 @@ public struct ChatScreenView: View {
                 LAMHomeChrome.mode(
                     "Vision",
                     icon: "eye.fill",
-                    selected: viewModel.isShowingBureau
+                    selected: viewModel.isShowingBureau,
+                    onDarkCanvas: viewModel.isShowingBureau
                 ) {
                     HapticService.shared.buttonTap()
                     selectMode(showBureau: true)
@@ -566,7 +569,8 @@ public struct ChatScreenView: View {
                 LAMHomeChrome.mode(
                     "Chat",
                     icon: "bubble.left.and.bubble.right.fill",
-                    selected: !viewModel.isShowingBureau
+                    selected: !viewModel.isShowingBureau,
+                    onDarkCanvas: viewModel.isShowingBureau
                 ) {
                     HapticService.shared.buttonTap()
                     selectMode(showBureau: false)

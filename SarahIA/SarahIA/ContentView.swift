@@ -31,6 +31,11 @@ public struct ContentView: View {
     @State private var isShowingStartupAnimation = true
     @State private var didScheduleStartupDismissal = false
     @State private var startupEngineDecisionResolved = false
+    @State private var showAppearancePrompt = false
+    @State private var interruptedAppearanceLaunch = false
+    @AppStorage(LAMAppearance.storageKey) private var appearance = ""
+    private let showsAppearanceOnLaunch: Bool
+    private let existingInstallation: Bool
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.layoutDirection) private var layoutDirection
@@ -40,11 +45,17 @@ public struct ContentView: View {
     @AppStorage("lam.review.lastAttempt") private var reviewLastAttempt = 0.0
     @AppStorage("lam.review.lastVersion") private var reviewLastVersion = ""
 
-    public init() {}
+    public init() { self.init(showsAppearanceOnLaunch: false, existingInstallation: true) }
+
+    init(showsAppearanceOnLaunch: Bool, existingInstallation: Bool) {
+        self.showsAppearanceOnLaunch = showsAppearanceOnLaunch
+        self.existingInstallation = existingInstallation
+    }
 
     private func presentPendingEngineProgress() {
         guard AppDelegate.consumeEngineProgressPresentation() else { return }
         engine.refreshInstallationStatus()
+        showAppearancePrompt = false
         showEngineInstaller = true
     }
 
@@ -78,7 +89,7 @@ public struct ContentView: View {
                     )
                     .frame(width: sidebarWidth)
                     .frame(maxHeight: .infinity)
-                    .background(Color.black)
+                    .background(LAMInterfaceColors.background)
                     .ignoresSafeArea(.container, edges: [.top, .bottom])
                     .offset(x: -drawerOpeningSign * sidebarWidth * (1 - drawerProgress))
                     .allowsHitTesting(viewModel.isDrawerOpen && drawerDragProgress == nil)
@@ -106,7 +117,8 @@ public struct ContentView: View {
                 }
             ))
         }
-        .background(Color.black.ignoresSafeArea())
+        .background(LAMInterfaceColors.background.ignoresSafeArea())
+        .lamAppearancePrompt(isPresented: $showAppearancePrompt)
         .onChange(of: canDragConversationDrawer) { enabled in
             if !enabled, drawerDragProgress != nil { settleDrawer(open: drawerDragOrigin == 1) }
         }
@@ -135,6 +147,8 @@ public struct ContentView: View {
             SarahEngineInstallerView(engine: engine)
         }
         .onReceive(NotificationCenter.default.publisher(for: .sarahPresentLiveTranslation)) { notice in
+            interruptedAppearanceLaunch = true
+            showAppearancePrompt = false
             guard notice.userInfo?["watchNotificationTap"] as? Bool == true else { return }
             openedWatchNotification = true
             showEngineInstaller = false
@@ -146,7 +160,10 @@ public struct ContentView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("SarahEngineInstallRequested"))) { _ in
             engine.refreshInstallationStatus()
-            if !engine.isInstalled && !LiveTranslationSession.shared.isActive { showEngineInstaller = true }
+            if !engine.isInstalled && !LiveTranslationSession.shared.isActive {
+                showAppearancePrompt = false
+                showEngineInstaller = true
+            }
         }
         .onChange(of: viewModel.isGeneratingResponse) { isGenerating in
             reviewRequestTask?.cancel()
@@ -183,8 +200,18 @@ public struct ContentView: View {
             // mode vocal ouvre l'interface immédiatement.
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.35) {
                 // Do not keep a second inference context in RAM while the chat loads.
-                if !openedWatchNotification && !engine.isInstalled && !LiveTranslationSession.shared.isActive {
-                    showEngineInstaller = true
+                if !openedWatchNotification && !interruptedAppearanceLaunch &&
+                    !showEngineInstaller && !isShowingSettings && !viewModel.isShowingVoiceOrbModal &&
+                    !LiveTranslationSession.shared.isActive {
+                    if showsAppearanceOnLaunch {
+                        switch LAMAppearance.startup(existingInstallation: existingInstallation, stored: appearance) {
+                        case .installer: showEngineInstaller = true
+                        case .prompt: showAppearancePrompt = true
+                        case .none: if !engine.isInstalled { showEngineInstaller = true }
+                        }
+                    } else if LAMAppearance(rawValue: appearance) != nil && !engine.isInstalled {
+                        showEngineInstaller = true
+                    }
                 }
                 startupEngineDecisionResolved = true
                 // Réutilise les langues système téléchargées ; prépare autrement le secours local.
@@ -212,6 +239,8 @@ public struct ContentView: View {
             )
         ) { notification in
             guard let host = notification.object as? String else { return }
+            interruptedAppearanceLaunch = true
+            showAppearancePrompt = false
 
             switch host {
             case "chat":
@@ -314,7 +343,7 @@ public struct ContentView: View {
 
     private var canDragConversationDrawer: Bool {
         scenePhase == .active && !isShowingStartupAnimation &&
-        !viewModel.isShowingBureau && !isShowingSettings && !showEngineInstaller &&
+        !viewModel.isShowingBureau && !isShowingSettings && !showEngineInstaller && !showAppearancePrompt &&
         !viewModel.isShowingVoiceOrbModal && !viewModel.isShowingVAICodingStudio &&
         !viewModel.isShowingWebsiteBuilder && !LiveTranslationSession.shared.isActive
     }
@@ -1577,6 +1606,184 @@ private final class SarahPackLiveProgress {
 }
 #endif
 
+enum LAMAppearance: String, CaseIterable {
+    case dark, light
+    static let storageKey = "lam.app.appearance.v1"
+
+    var colorScheme: ColorScheme { self == .dark ? .dark : .light }
+    var title: LocalizedStringKey { self == .dark ? "Thème sombre" : "Thème clair" }
+    var symbol: String { self == .dark ? "moon" : "sun.max" }
+
+    enum Startup: Equatable { case none, installer, prompt }
+
+    static func startup(existingInstallation: Bool, stored: String) -> Startup {
+        guard LAMAppearance(rawValue: stored) == nil else { return .none }
+        return existingInstallation ? .prompt : .installer
+    }
+}
+
+/// One preference applies to the host and all inherited app surfaces, including iOS 15.
+struct LAMAppearanceRoot<Content: View>: View {
+    @AppStorage(LAMAppearance.storageKey) private var stored = ""
+    let content: Content
+
+    var body: some View {
+        content.preferredColorScheme((LAMAppearance(rawValue: stored) ?? .dark).colorScheme)
+    }
+}
+
+/// The draft stays local until Continuer; opening or dismissing it never saves a choice.
+struct LAMAppearanceChoice: View {
+    @AppStorage(LAMAppearance.storageKey) private var stored = ""
+    @Environment(\.sizeCategory) private var sizeCategory
+    @State private var draft = LAMAppearance.dark
+    let title: LocalizedStringKey
+    let explanation: LocalizedStringKey?
+    let previewsTheme: Bool
+    let onConfirm: () -> Void
+
+    init(title: LocalizedStringKey, explanation: LocalizedStringKey? = nil,
+         previewsTheme: Bool = false, onConfirm: @escaping () -> Void = {}) {
+        self.title = title
+        self.explanation = explanation
+        self.previewsTheme = previewsTheme
+        self.onConfirm = onConfirm
+    }
+
+    private var previewInk: Color {
+        draft == .dark ? Color(red: 0.96, green: 0.93, blue: 0.99) : Color(red: 0.14, green: 0.10, blue: 0.18)
+    }
+    private var previewCard: Color {
+        draft == .dark ? Color(red: 0.14, green: 0.11, blue: 0.18) : Color(red: 0.95, green: 0.93, blue: 0.97)
+    }
+    private var previewSelection: Color {
+        draft == .dark ? Color(red: 0.33, green: 0.25, blue: 0.43) : Color(red: 0.88, green: 0.79, blue: 0.97)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title)
+                .font(.headline.weight(.bold))
+                .accessibilityAddTraits(.isHeader)
+            if sizeCategory.isAccessibilityCategory {
+                VStack(spacing: 8) { options }
+            } else {
+                HStack(spacing: 8) { options }
+            }
+            if let explanation {
+                Text(explanation)
+                    .font(.footnote)
+                    .foregroundColor(previewsTheme ? previewInk.opacity(0.75) : LAMInterfaceColors.muted)
+            }
+            Button {
+                stored = draft.rawValue
+                onConfirm()
+            } label: {
+                Text("Continuer")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundColor(Color(red: 0.13, green: 0.08, blue: 0.19))
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(Color(red: 0.87, green: 0.74, blue: 1), in: RoundedRectangle(cornerRadius: 13))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("lam.appearance.continue")
+        }
+        .foregroundColor(previewsTheme ? previewInk : LAMInterfaceColors.ink)
+        .padding(previewsTheme ? 20 : 0)
+        .background(previewsTheme ? previewCard : .clear, in: RoundedRectangle(cornerRadius: 24))
+        .onAppear { draft = LAMAppearance(rawValue: stored) ?? .dark }
+    }
+
+    private func optionFill(for appearance: LAMAppearance) -> Color {
+        if previewsTheme {
+            return draft == appearance ? previewSelection : previewInk.opacity(0.055)
+        }
+        return draft == appearance ? LAMInterfaceColors.rose : LAMInterfaceColors.surface
+    }
+
+    private var options: some View {
+        ForEach(LAMAppearance.allCases, id: \.self) { appearance in
+            Button {
+                draft = appearance
+            } label: {
+                Label(appearance.title, systemImage: appearance.symbol)
+                    .font(.subheadline.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 7)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .foregroundColor(previewsTheme ? previewInk : LAMInterfaceColors.ink)
+                    .background(optionFill(for: appearance), in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12)
+                        .strokeBorder(LAMInterfaceColors.accent.opacity(draft == appearance ? 0.85 : 0.16)))
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(draft == appearance ? .isSelected : [])
+            .accessibilityIdentifier("lam.appearance.\(appearance.rawValue)")
+        }
+    }
+}
+
+struct LAMAppearanceSettingsView: View {
+    var body: some View {
+        ScrollView {
+            LAMAppearanceChoice(title: "Choisir un thème", explanation: "Tu pourras le changer plus tard.")
+                .padding(16)
+                .background(LAMInterfaceColors.card, in: RoundedRectangle(cornerRadius: 18))
+                .frame(maxWidth: 480)
+                .padding()
+                .frame(maxWidth: .infinity)
+        }
+        .background(LAMInterfaceColors.background.ignoresSafeArea())
+        .navigationTitle("Apparence")
+    }
+}
+
+private struct LAMAppearancePromptModifier: ViewModifier {
+    @Binding var isPresented: Bool
+    @Environment(\.sizeCategory) private var sizeCategory
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityHidden(isPresented)
+            .allowsHitTesting(!isPresented)
+            .overlay(alignment: .bottom) {
+                if isPresented {
+                    GeometryReader { geometry in
+                        let height = min(geometry.size.height, sizeCategory.isAccessibilityCategory ? 430 : 240)
+                        ZStack(alignment: .bottom) {
+                            Color.black.opacity(0.42)
+                                .ignoresSafeArea()
+                                .accessibilityHidden(true)
+                            ScrollView {
+                                LAMAppearanceChoice(title: "Choisir un thème",
+                                                    explanation: "Tu pourras le changer plus tard.",
+                                                    previewsTheme: true) {
+                                    isPresented = false
+                                }
+                                .frame(maxWidth: 460)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .frame(maxWidth: .infinity)
+                                .frame(minHeight: height, alignment: .bottom)
+                            }
+                            .frame(height: height)
+                            .accessibilityIdentifier("lam.appearance.prompt")
+                            .accessibilityAddTraits(.isModal)
+                        }
+                    }
+                }
+            }
+    }
+}
+
+extension View {
+    func lamAppearancePrompt(isPresented: Binding<Bool>) -> some View {
+        modifier(LAMAppearancePromptModifier(isPresented: isPresented))
+    }
+}
+
 /// Shared by the main interface and the iOS 15 Studio screen.
 struct SarahEngineInstallerView: View {
     @Environment(\.locale) private var packLocale
@@ -1640,6 +1847,13 @@ struct SarahEngineInstallerView: View {
                 .padding(15)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(LAMInterfaceColors.card, in: RoundedRectangle(cornerRadius: 16))
+
+                LAMAppearanceChoice(title: "Apparence") {
+                    if engine.isInstalled || engine.isInstalling { dismiss() }
+                }
+                    .padding(15)
+                    .background(LAMInterfaceColors.card, in: RoundedRectangle(cornerRadius: 16))
+                    .accessibilityIdentifier("lam.engine.appearance")
 
                 if engine.isInstalling {
                     Button { dismiss() } label: { action(packText("Continuer en arrière-plan"), icon: "arrow.down.circle") }

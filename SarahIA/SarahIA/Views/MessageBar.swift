@@ -10,6 +10,8 @@ import UIKit
 @available(iOS 15.0, *)
 public struct MessageBar: View {
     @Environment(\.locale) private var appLocale
+    @Environment(\.colorScheme) private var colorScheme
+    private var usesLightComposer: Bool { colorScheme == .light && !usesVisionPalette }
     @Binding var text: String
     @Binding var activeAgent: AgentType
     var isRecording: Bool
@@ -129,6 +131,7 @@ public struct MessageBar: View {
                     text: $text,
                     placeholder: String(format: LAMAppLanguage.text("Demander à %@...", locale: appLocale), activeAgent.displayName),
                     tintColor: UIColor(activeAgent.themeColor),
+                    usesLightTextField: usesLightComposer,
                     accessibilityIdentifier: "sarah.composer.field",
                     isEnabled: true,
                     onReturn: {
@@ -172,11 +175,17 @@ public struct MessageBar: View {
                 .padding(.trailing, 6)
             }
             .frame(minHeight: 52)
-            .sarahLiquidGlass(
-                cornerRadius: 26,
-                tint: activeAgent.themeColor,
-                intensity: activeAgent == .esther ? 0.12 : 0.08
-            )
+            .background {
+                if usesLightComposer {
+                    RoundedRectangle(cornerRadius: 26).fill(LAMInterfaceColors.surface)
+                } else {
+                    Color.clear.sarahLiquidGlass(
+                        cornerRadius: 26,
+                        tint: activeAgent.themeColor,
+                        intensity: activeAgent == .esther ? 0.12 : 0.08
+                    )
+                }
+            }
             .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
 
             composerActionButton
@@ -416,6 +425,7 @@ private struct ReliableComposerTextField: UIViewRepresentable {
     @Binding var text: String
     let placeholder: String
     let tintColor: UIColor
+    let usesLightTextField: Bool
     let accessibilityIdentifier: String
     let isEnabled: Bool
     let onReturn: () -> Void
@@ -429,7 +439,7 @@ private struct ReliableComposerTextField: UIViewRepresentable {
         field.delegate = context.coordinator
         field.backgroundColor = .clear
         field.borderStyle = .none
-        field.textColor = .white
+        field.textColor = usesLightTextField ? UIColor(red: 0.16, green: 0.14, blue: 0.18, alpha: 1) : .white
         field.tintColor = tintColor
         field.font = UIFont.systemFont(ofSize: 15, weight: .regular)
         field.autocapitalizationType = .sentences
@@ -452,6 +462,8 @@ private struct ReliableComposerTextField: UIViewRepresentable {
             uiView.text = text
         }
         uiView.tintColor = tintColor
+        uiView.textColor = usesLightTextField ? UIColor(red: 0.16, green: 0.14, blue: 0.18, alpha: 1) : .white
+        uiView.keyboardAppearance = usesLightTextField ? .light : .dark
         let isRTL = layoutDirection == .rightToLeft
         uiView.semanticContentAttribute = isRTL ? .forceRightToLeft : .forceLeftToRight
         uiView.textAlignment = .natural
@@ -461,7 +473,9 @@ private struct ReliableComposerTextField: UIViewRepresentable {
         uiView.attributedPlaceholder = NSAttributedString(
             string: placeholder,
             attributes: [
-                .foregroundColor: UIColor.white.withAlphaComponent(0.38),
+                .foregroundColor: usesLightTextField
+                    ? UIColor(red: 0.42, green: 0.39, blue: 0.44, alpha: 1)
+                    : UIColor.white.withAlphaComponent(0.38),
                 .font: UIFont.systemFont(ofSize: 15, weight: .regular)
             ]
         )

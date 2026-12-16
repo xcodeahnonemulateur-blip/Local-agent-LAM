@@ -208,12 +208,19 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
         let window = LAMFeedbackWindow(windowScene: windowScene)
         let hostingController: UIViewController
+        let isNormalLaunch = connectionOptions.urlContexts.isEmpty &&
+            connectionOptions.notificationResponse == nil &&
+            connectionOptions.userActivities.isEmpty &&
+            connectionOptions.shortcutItem == nil
+        let existingInstallation = SessionTimeoutManager.shared.hadLaunchedBeforeCurrentProcess
         if #available(iOS 16.2, *) {
-            hostingController = UIHostingController(rootView: LAMAppLanguageRoot(LAMStudioIncomingHost(content: ContentView())))
+            let home = ContentView(showsAppearanceOnLaunch: isNormalLaunch, existingInstallation: existingInstallation)
+            hostingController = UIHostingController(rootView: LAMAppearanceRoot(content: LAMAppLanguageRoot(LAMStudioIncomingHost(content: home))))
         } else {
-            hostingController = UIHostingController(rootView: LAMAppLanguageRoot(LAMStudioIncomingHost(content: LAMLegacyHomeView())))
+            let home = LAMLegacyHomeView(showsAppearanceOnLaunch: isNormalLaunch, existingInstallation: existingInstallation)
+            hostingController = UIHostingController(rootView: LAMAppearanceRoot(content: LAMAppLanguageRoot(LAMStudioIncomingHost(content: home))))
         }
-        hostingController.view.backgroundColor = .black
+        hostingController.view.backgroundColor = .systemBackground
 
         window.rootViewController = hostingController
         self.window = window

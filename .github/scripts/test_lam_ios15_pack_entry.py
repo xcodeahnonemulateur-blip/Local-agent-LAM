@@ -12,12 +12,14 @@ message_bar = (APP / "Views" / "MessageBar.swift").read_text(encoding="utf-8")
 class LegacyPackEntry(unittest.TestCase):
     def test_ios15_root_presents_same_engine_installer(self):
         self.assertIn("@available(iOS 15.0, *)\nstruct LAMLegacyHomeView", legacy)
-        self.assertIn("UIHostingController(rootView: LAMAppLanguageRoot(LAMStudioIncomingHost(content: LAMLegacyHomeView())))", app)
+        self.assertIn("let home = LAMLegacyHomeView(showsAppearanceOnLaunch: isNormalLaunch, existingInstallation: existingInstallation)", app)
+        self.assertIn("UIHostingController(rootView: LAMAppearanceRoot(content: LAMAppLanguageRoot(LAMStudioIncomingHost(content: home))))", app)
         settings = legacy.split("        case .settings:", 1)[1].split("        case .engine:", 1)[0]
         self.assertIn('Label("Sarah Engine", systemImage: "cpu")', settings)
         self.assertNotIn('drawerRow("Sarah Engine"', legacy)
         self.assertIn('.accessibilityIdentifier("legacy.sarah-engine.open")', legacy)
-        self.assertIn(".fullScreenCover(item: $presentedSheet, content: menuSheet)", legacy)
+        self.assertIn(".fullScreenCover(item: $presentedSheet)", legacy)
+        self.assertIn("menuSheet(item).preferredColorScheme(colorScheme)", legacy)
         self.assertNotIn(".sheet(item: $presentedSheet", legacy)
         self.assertIn("case .engine:\n            SarahEngineInstallerView(engine: SarahEnginePackInstaller.shared)", legacy)
         self.assertIn("SarahEngineInstallerView(engine: engine)", content)
@@ -66,10 +68,10 @@ class LegacyPackEntry(unittest.TestCase):
     def test_legacy_shell_uses_top_modes_and_real_translate_entry(self):
         shell = legacy.split("private enum LegacyAppearance", 1)[0]
         self.assertIn('@State private var tab: Tab = .chat', shell)
-        self.assertIn('LAMHomeChrome.mode("Vision", icon: "eye.fill", selected: tab == .studio, onDarkCanvas: true) { open(.studio) }', shell)
-        self.assertIn('LAMHomeChrome.mode("Chat", icon: "bubble.left.and.bubble.right.fill", selected: tab == .chat, onDarkCanvas: true) { open(.chat) }', shell)
+        self.assertIn('LAMHomeChrome.mode("Vision", icon: "eye.fill", selected: tab == .studio, onDarkCanvas: colorScheme == .dark) { open(.studio) }', shell)
+        self.assertIn('LAMHomeChrome.mode("Chat", icon: "bubble.left.and.bubble.right.fill", selected: tab == .chat, onDarkCanvas: colorScheme == .dark) { open(.chat) }', shell)
         self.assertIn('.overlay(alignment: .top) { topBar }', shell)
-        self.assertIn('LAMHomeChrome.menu(onDarkCanvas: true) { setDrawer(true) }', shell)
+        self.assertIn('LAMHomeChrome.menu(onDarkCanvas: colorScheme == .dark) { setDrawer(true) }', shell)
         self.assertIn('Color.clear.frame(width: 44, height: 44)\n                .allowsHitTesting(false)', shell)
         for label in ("Chat", "Vision", "Vision A", "Traduire"):
             self.assertNotIn(f'drawerRow("{label}"', shell)
@@ -87,7 +89,8 @@ class LegacyPackEntry(unittest.TestCase):
         self.assertIn("var zoomFactor = 1.0 { didSet { updateProjection() } }", legacy)
         self.assertIn("min(1.35, max(0.20, fraction))", legacy)
         self.assertIn("shouldRecognizeSimultaneouslyWith other", legacy)
-        self.assertIn("view.backgroundColor = LegacyAppearance.officeBackground", legacy)
+        self.assertIn("view.backgroundColor = context.environment.colorScheme == .dark", legacy)
+        self.assertIn("? LegacyAppearance.officeBackground : LegacyAppearance.lightOfficeBackground", legacy)
         self.assertIn("view.rendersContinuously = false", legacy)
         self.assertIn("view.preferredFramesPerSecond = 24", legacy)
         self.assertNotIn("NavigationStack", legacy)

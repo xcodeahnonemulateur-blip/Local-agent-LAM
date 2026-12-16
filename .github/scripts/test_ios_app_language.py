@@ -9,7 +9,8 @@ class AppLanguage(TestCase):
     def test_both_runtimes_share_locale_and_layout_ownership(self):
         src = (APP / "SarahIAApp.swift").read_text()
         for root in ("ContentView", "LAMLegacyHomeView"):
-            self.assertIn(f"LAMAppLanguageRoot(LAMStudioIncomingHost(content: {root}()))", src)
+            self.assertIn(f"let home = {root}(showsAppearanceOnLaunch: isNormalLaunch, existingInstallation: existingInstallation)", src)
+        self.assertEqual(src.count("LAMAppearanceRoot(content: LAMAppLanguageRoot(LAMStudioIncomingHost(content: home)))"), 2)
         self.assertIn('static let storageKey = "lam.ui.language"', src)
         self.assertIn(r'.environment(\.locale, language.localization.map', src)
         self.assertIn(r'.environment(\.layoutDirection, language == .system ? systemDirection : language.direction)', src)

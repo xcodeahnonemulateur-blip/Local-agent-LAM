@@ -80,7 +80,7 @@ public struct ChatBubbleView: View {
 
             Text(message.formattedTime)
                 .font(.system(size: 11, weight: .regular, design: .rounded))
-                .foregroundColor(Color.white.opacity(0.4))
+                .foregroundColor(LAMInterfaceColors.muted)
                 .padding(.trailing, 4)
         }
         .contentShape(Rectangle())
@@ -146,19 +146,19 @@ public struct ChatBubbleView: View {
                     if !displayContent.isEmpty {
                         Text(.init(displayContent))
                             .font(.system(size: 16, weight: .regular, design: .rounded))
-                            .foregroundColor(.white)
+                            .foregroundColor(LAMInterfaceColors.ink)
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                             .textSelection(.enabled)
                             .lineSpacing(3)
                             .padding(.horizontal, 16)
                             .padding(.vertical, 12)
-                            .background(Color(red: 0.16, green: 0.16, blue: 0.18))
+                            .background(LAMInterfaceColors.card)
                             .clipShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 19, style: .continuous)
                                     .stroke(
-                                        isSpeaking ? Color.sarahCyan.opacity(0.6) : Color.white.opacity(0.08),
+                                        isSpeaking ? Color.sarahCyan.opacity(0.6) : LAMInterfaceColors.ink.opacity(0.10),
                                         lineWidth: isSpeaking ? 1.5 : 0.5
                                     )
                             )
@@ -226,17 +226,17 @@ public struct ChatBubbleView: View {
                 HStack(spacing: 8) {
                     Text(message.formattedTime)
                         .font(.system(size: 11, weight: .regular, design: .rounded))
-                        .foregroundColor(Color.white.opacity(0.4))
+                        .foregroundColor(LAMInterfaceColors.muted)
                         .padding(.leading, 4)
 
                     Button(action: { onSpeak?() }) {
                         Image(systemName: isSpeaking ? "speaker.wave.3.fill" : "speaker.wave.2")
                             .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(isSpeaking ? .sarahCyan : .white.opacity(0.75))
+                            .foregroundColor(isSpeaking ? .sarahCyan : LAMInterfaceColors.muted)
                             .frame(width: 30, height: 26)
                             .background(
                                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(isSpeaking ? Color.sarahCyan.opacity(0.16) : Color.white.opacity(0.06))
+                                    .fill(isSpeaking ? Color.sarahCyan.opacity(0.16) : LAMInterfaceColors.surface)
                             )
                     }
                     .buttonStyle(BorderlessButtonStyle())

@@ -13,6 +13,19 @@ struct LAMLegacyHomeView: View {
         case apps, connections, skills, settings, engine
         var id: String { rawValue }
     }
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(LAMAppearance.storageKey) private var appearance = ""
+    @State private var showAppearancePrompt = false
+    @State private var didResolveAppearanceLaunch = false
+    @State private var interruptedAppearanceLaunch = false
+    private let showsAppearanceOnLaunch: Bool
+    private let existingInstallation: Bool
+
+    init(showsAppearanceOnLaunch: Bool = false, existingInstallation: Bool = true) {
+        self.showsAppearanceOnLaunch = showsAppearanceOnLaunch
+        self.existingInstallation = existingInstallation
+    }
+
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tab: Tab = .chat
@@ -33,7 +46,7 @@ struct LAMLegacyHomeView: View {
         GeometryReader { geometry in
             let drawerWidth = min(320, geometry.size.width * 0.84)
             ZStack(alignment: .leading) {
-                LegacyAppearance.background.ignoresSafeArea()
+                LegacyAppearance.background(colorScheme).ignoresSafeArea()
 
                 ZStack(alignment: .bottom) {
                     if visionOpened {
@@ -54,14 +67,12 @@ struct LAMLegacyHomeView: View {
                     .allowsHitTesting(tab != .translate && !drawerOpen)
                     .accessibilityHidden(tab == .translate)
                     .padding(.top, tab == .chat ? 56 : 0)
-                    .environment(\.colorScheme, .dark)
                     if translationOpened {
                         LegacyTranslateLiveView()
                             .opacity(tab == .translate ? 1 : 0)
                             .allowsHitTesting(tab == .translate)
                             .accessibilityHidden(tab != .translate)
                             .padding(.top, 56)
-                            .environment(\.colorScheme, .dark)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -80,7 +91,10 @@ struct LAMLegacyHomeView: View {
                 }
             }
         }
-        .fullScreenCover(item: $presentedSheet, content: menuSheet)
+        .lamAppearancePrompt(isPresented: $showAppearancePrompt)
+        .fullScreenCover(item: $presentedSheet) { item in
+            menuSheet(item).preferredColorScheme(colorScheme)
+        }
         .confirmationDialog("Supprimer cette discussion ?", isPresented: $confirmDeletion, titleVisibility: .visible) {
             Button("Supprimer", role: .destructive) {
                 guard let id = pendingDeletion else { return }
@@ -93,9 +107,26 @@ struct LAMLegacyHomeView: View {
         .onAppear {
             presentPendingEngineProgress()
             presentPinnedStudioAttachment()
+            guard !didResolveAppearanceLaunch else { return }
+            didResolveAppearanceLaunch = true
+            DispatchQueue.main.async {
+                guard showsAppearanceOnLaunch && !interruptedAppearanceLaunch &&
+                    presentedSheet == nil && tab == .chat && !LiveTranslationSession.shared.isActive else { return }
+                switch LAMAppearance.startup(existingInstallation: existingInstallation, stored: appearance) {
+                case .installer: presentedSheet = .engine
+                case .prompt: showAppearancePrompt = true
+                case .none: break
+                }
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .lamStudioChatAttachmentQueued)) { _ in
+            interruptedAppearanceLaunch = true
+            showAppearancePrompt = false
             presentPinnedStudioAttachment()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("SarahOpenDeepLink"))) { _ in
+            interruptedAppearanceLaunch = true
+            showAppearancePrompt = false
         }
         .onChange(of: agent) { selected in
             chatAgent = selected == .raphael ? .raphael : (AgentType(rawValue: selected.label) ?? .sarah)
@@ -107,6 +138,9 @@ struct LAMLegacyHomeView: View {
             let current = LiveTranslationSession.shared
             let fromWatchNotice = notice.userInfo?["watchNotificationTap"] as? Bool == true
             guard fromWatchNotice || (current.isActive && current.microphoneSource == .watch) else { return }
+            interruptedAppearanceLaunch = true
+            showAppearancePrompt = false
+            if presentedSheet == .engine { presentedSheet = nil }
             open(.translate)
         }
     }
@@ -143,18 +177,19 @@ struct LAMLegacyHomeView: View {
 
     private func presentPendingEngineProgress() {
         guard AppDelegate.consumeEngineProgressPresentation() else { return }
+        showAppearancePrompt = false
         setDrawer(false)
         presentedSheet = .engine
     }
 
     private var topBar: some View {
         HStack(spacing: 0) {
-            LAMHomeChrome.menu(onDarkCanvas: true) { setDrawer(true) }
+            LAMHomeChrome.menu(onDarkCanvas: colorScheme == .dark) { setDrawer(true) }
                 .accessibilityIdentifier("legacy.menu.button")
             HStack(spacing: 8) {
-                LAMHomeChrome.mode("Vision", icon: "eye.fill", selected: tab == .studio, onDarkCanvas: true) { open(.studio) }
+                LAMHomeChrome.mode("Vision", icon: "eye.fill", selected: tab == .studio, onDarkCanvas: colorScheme == .dark) { open(.studio) }
                     .accessibilityIdentifier("legacy.mode.vision")
-                LAMHomeChrome.mode("Chat", icon: "bubble.left.and.bubble.right.fill", selected: tab == .chat, onDarkCanvas: true) { open(.chat) }
+                LAMHomeChrome.mode("Chat", icon: "bubble.left.and.bubble.right.fill", selected: tab == .chat, onDarkCanvas: colorScheme == .dark) { open(.chat) }
                     .accessibilityIdentifier("legacy.mode.chat")
             }
             .frame(maxWidth: .infinity, alignment: .center)
@@ -346,6 +381,10 @@ struct LAMLegacyHomeView: View {
                             Label("Langue", systemImage: "globe")
                         }
                         .accessibilityIdentifier("lam.settings.language")
+                        NavigationLink(destination: LAMAppearanceSettingsView()) {
+                            Label("Apparence", systemImage: "circle.lefthalf.filled")
+                        }
+                        .accessibilityIdentifier("lam.settings.appearance")
                     }
                     Section("Cet iPhone") {
                         Label(SarahEnginePackInstaller.detectedDeviceName, systemImage: "iphone")
@@ -376,6 +415,7 @@ struct LAMLegacyHomeView: View {
                     }
                 }
                 .navigationTitle("Réglages")
+                .tint(LAMInterfaceColors.accent)
                 .toolbar { closeCatalogToolbar }
             }
             .navigationViewStyle(.stack)
@@ -442,10 +482,14 @@ private enum LegacyAppearance {
     static let deepPlum = Color(red: 0.22, green: 0.12, blue: 0.19)
     static let drawerSelection = LAMInterfaceColors.rose
     static let officeBackground = UIColor(red: 0.09, green: 0.06, blue: 0.11, alpha: 1)
-    static let background = RadialGradient(
-        colors: [Color(red: 0.15, green: 0.09, blue: 0.15), .black],
-        center: .top, startRadius: 8, endRadius: 480
-    )
+    static let lightOfficeBackground = UIColor(red: 0.95, green: 0.92, blue: 0.96, alpha: 1)
+
+    static func background(_ scheme: ColorScheme) -> RadialGradient {
+        RadialGradient(colors: scheme == .dark
+                       ? [Color(red: 0.15, green: 0.09, blue: 0.15), .black]
+                       : [Color(uiColor: lightOfficeBackground), LAMInterfaceColors.background],
+                       center: .top, startRadius: 8, endRadius: 480)
+    }
 }
 
 /// Reuses the real capture and translation session; opening the tab never opens the mic.
@@ -592,7 +636,8 @@ private struct LiteOfficeScene: UIViewRepresentable {
 
     func makeUIView(context: Context) -> SCNView {
         let view = LiteOfficeViewport(frame: .zero)
-        view.backgroundColor = LegacyAppearance.officeBackground
+        view.backgroundColor = context.environment.colorScheme == .dark
+            ? LegacyAppearance.officeBackground : LegacyAppearance.lightOfficeBackground
         view.antialiasingMode = .none
         view.preferredFramesPerSecond = 24
         view.rendersContinuously = false
@@ -604,6 +649,8 @@ private struct LiteOfficeScene: UIViewRepresentable {
     }
 
     func updateUIView(_ view: SCNView, context: Context) {
+        view.backgroundColor = context.environment.colorScheme == .dark
+            ? LegacyAppearance.officeBackground : LegacyAppearance.lightOfficeBackground
         context.coordinator.onSelection = { self.selection = $0 }
         view.isPlaying = active
         view.isUserInteractionEnabled = active
@@ -999,6 +1046,7 @@ private final class LegacyConversationHistory: ObservableObject {
 
 @available(iOS 15.0, *)
 private struct LegacyBundledChatView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var history: LegacyConversationHistory
     let conversationID: UUID
     @Binding var activeAgent: AgentType
@@ -1072,7 +1120,9 @@ private struct LegacyBundledChatView: View {
             voiceStarted = false
             voiceNotice = message
         }
-        .fullScreenCover(isPresented: $showsVoice, onDismiss: stopVoice) { voicePanel }
+        .fullScreenCover(isPresented: $showsVoice, onDismiss: stopVoice) {
+            voicePanel.preferredColorScheme(colorScheme)
+        }
     }
 
     @State private var legacyLiveWebID: UUID?
@@ -1118,7 +1168,7 @@ private struct LegacyBundledChatView: View {
                                         Text(answer).textSelection(.enabled)
                                     }
                                         .padding(11)
-                                        .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 16))
+                                        .background(LAMInterfaceColors.card, in: RoundedRectangle(cornerRadius: 16))
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                             }.frame(maxWidth: .infinity, alignment: .leading)
@@ -1184,8 +1234,7 @@ private struct LegacyBundledChatView: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(LegacyAppearance.background.ignoresSafeArea())
-        .environment(\.colorScheme, .dark)
+        .background(LegacyAppearance.background(colorScheme).ignoresSafeArea())
     }
 
     private var voiceState: String {

@@ -18,6 +18,7 @@ public final class SessionTimeoutManager {
     private let coldLaunchFreshChatKey = "sarah_cold_launch_requires_fresh_chat"
     private let timeoutInterval: TimeInterval = 3600 // 1 heure (3600 secondes)
     private var suppressInitialActivationCheck = false
+    private(set) var hadLaunchedBeforeCurrentProcess = false
     
     private init() {}
 
@@ -27,6 +28,7 @@ public final class SessionTimeoutManager {
     public func prepareForProcessLaunch(didResetUserStateForNewBuild: Bool) {
         let defaults = UserDefaults.standard
         let hasLaunchedBefore = defaults.bool(forKey: hasLaunchedBeforeKey)
+        hadLaunchedBeforeCurrentProcess = hasLaunchedBefore
         defaults.set(true, forKey: hasLaunchedBeforeKey)
         defaults.set(hasLaunchedBefore && !didResetUserStateForNewBuild, forKey: coldLaunchFreshChatKey)
         defaults.removeObject(forKey: lastActiveKey)

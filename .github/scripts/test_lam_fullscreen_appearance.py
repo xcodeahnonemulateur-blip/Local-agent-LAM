@@ -47,8 +47,14 @@ class FullScreenAppearance(unittest.TestCase):
 
     def test_no_forced_light_or_dark_at_screen_level(self):
         for name, text in FILES.items():
-            self.assertNotIn(".preferredColorScheme(", text, name)
+            choices = re.findall(r"\.preferredColorScheme\((.*)\)", text)
+            allowed = {
+                "root": ["(LAMAppearance(rawValue: stored) ?? .dark).colorScheme"],
+                "legacy": ["colorScheme", "colorScheme"],
+            }
+            self.assertEqual(choices, allowed.get(name, []), name)
             self.assertNotIn(r".environment(\.colorScheme, .light)", text, name)
+            self.assertNotIn(r".environment(\.colorScheme, .dark)", text, name)
 
     def test_chrome_paired_colors_meet_normal_text_contrast(self):
         c = dict((name, (int(l, 16), int(d, 16))) for name, l, d in re.findall(
