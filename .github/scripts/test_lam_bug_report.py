@@ -100,7 +100,7 @@ class BugReportContracts(unittest.TestCase):
                        'screenshots: images.isEmpty ? nil : images',
                        'screenshots_approved: images.isEmpty ? nil : true',
                        'LAMReportPNG.criticalChunks(rendered)',
-                       'captureSection.disabled(pilotBusy || store.draft.delivery != nil)',
+                       'fields.disabled(pilotBusy || store.draft.delivery != nil)',
                        'static let maxImageBytes = 192 * 1024',
                        'static let maxBodyBytes = 540 * 1024'):
             self.assertIn(marker, REPORT)
@@ -145,6 +145,10 @@ class BugReportContracts(unittest.TestCase):
         self.assertIn("HStack(alignment: .top", part)
         self.assertIn(".frame(width: 68, height: 82)", part)
         self.assertIn("showCapturePreview = true", part)
+        self.assertIn("ZStack(alignment: .topTrailing)", part)
+        self.assertIn('Image(systemName: "xmark")', part)
+        fields = REPORT.split("private var fields: some View")[1].split("private var editor: some View")[0]
+        self.assertLess(fields.index("captureSection"), fields.index("editor"))
         self.assertNotIn("pngForUpload", part)
         self.assertIn("for (index, capture) in draft.captures.enumerated()", REPORT)
         self.assertIn("guard let png = pngForUpload(capture)", REPORT)
