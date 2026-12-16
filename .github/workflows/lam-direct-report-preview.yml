@@ -1,0 +1,30 @@
+name: LAM - Vérifier le signalement sans code (sans signature)
+on:
+  push:
+    branches: [fix/lam-direct-report-preview]
+    paths: [.github/workflows/lam-direct-report-preview-trigger]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lam-testflight-single-provider
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: macos-26
+    timeout-minutes: 12
+    steps:
+      - name: Récupérer uniquement cette branche
+        uses: actions/checkout@v4
+      - name: Exécuter tous les tests de brouillon Swift
+        run: |
+          set -euo pipefail
+          command -v swift
+          python3 -u .github/scripts/test_lam_bug_report.py -v
+      - name: Vérifier le code iOS avec et sans intégration
+        run: |
+          set -euo pipefail
+          FILE=SarahIA/SarahIA/Views/LAMBugReportView.swift
+          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          xcrun --sdk iphoneos swiftc -swift-version 5 -typecheck -sdk "$SDK" -target arm64-apple-ios15.5 -D LAM_BUG_RELAY_PILOT "$FILE"
+          xcrun --sdk iphoneos swiftc -swift-version 5 -typecheck -sdk "$SDK" -target arm64-apple-ios15.5 "$FILE"
