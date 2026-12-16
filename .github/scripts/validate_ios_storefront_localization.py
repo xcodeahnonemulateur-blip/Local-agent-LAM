@@ -11,7 +11,8 @@ for locale in ("fr", "en", "he", "es", "ur"):
     rows = [re.fullmatch(r'("(?:[^"\\]|\\.)*")\s*=\s*("(?:[^"\\]|\\.)*");', line) for line in raw.splitlines() if line.strip()]
     assert all(rows)
     table = {json.loads(m[1]):json.loads(m[2]) for m in rows}
-    assert len(table) == len(rows) == 200
+    assert len(table) == len(rows) >= 200
+    assert "Décris le problème…" in table
     keys = set(table) if keys is None else keys
     assert keys == set(table)
     assert all(x.strip() for x in table.values())
@@ -26,4 +27,4 @@ for locale in ("fr", "en", "he", "es", "ur"):
     ids.add(match[1])
     assert project.count(match[1]) == 2, locale
 assert len(ids) == 5 and project.count("Localizable.strings in Resources") == 2
-print("Five iPhone locales, 200 keys each, matched placeholders and Xcode resources.")
+print(f"Five iPhone locales, {len(keys)} keys each, matched placeholders and Xcode resources.")

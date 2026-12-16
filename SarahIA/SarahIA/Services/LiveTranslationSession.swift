@@ -109,7 +109,6 @@ public final class LiveTranslationSession: ObservableObject {
         center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self, self.isActive, self.microphoneSource == .iphone else { return }
             self.stopAudioEngine()
-            self.configureAudioSession()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.keepAudioRunning() }
         }
         #endif
@@ -123,12 +122,12 @@ public final class LiveTranslationSession: ObservableObject {
             return
         }
         if !audioEngine.isRunning {
-            configureAudioSession()
+            guard configureAudioSession() else { return }
             if startAudioEngine() {
                 lastError = nil
             }
         } else {
-            try? AVAudioSession.sharedInstance().setActive(true, options: .notifyOthersOnDeactivation)
+            try? AVAudioSession.sharedInstance().setActive(true)
         }
     }
 
@@ -219,12 +218,15 @@ public final class LiveTranslationSession: ObservableObject {
                 self.lastError = "Autorise le micro dans Réglages > Sarah IA pour utiliser la traduction en direct."
                 return
             }
-            self.configureAudioSession()
+            guard self.configureAudioSession() else { return }
             if self.headphonesOnly && !Self.headphonesConnected {
                 self.languagePair.isVoiceEnabled = false
                 self.lastError = "Écouteurs déconnectés : traduction en texte uniquement."
             }
-            guard self.startAudioEngine() else { return }
+            guard self.startAudioEngine() else {
+                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+                return
+            }
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { _, _ in }
             self.pipeline.startPipeline(with: self.languagePair)
             self.isActive = true
@@ -442,7 +444,7 @@ public final class LiveTranslationSession: ObservableObject {
         }
     }
 
-    private func configureAudioSession() {
+    private func configureAudioSession() -> Bool {
         let session = AVAudioSession.sharedInstance()
         do {
             // HFP permet le micro des écouteurs ; A2DP permet la lecture de la
@@ -455,8 +457,8 @@ public final class LiveTranslationSession: ObservableObject {
                 options: headphonesOnly ? [.allowBluetooth, .allowBluetoothA2DP] : [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP]
             )
             // 20 ms : limite les réveils CPU et la chauffe sans dégrader les voix parlées.
-            try session.setPreferredIOBufferDuration(0.02)
-            try session.setActive(true, options: .notifyOthersOnDeactivation)
+            try? session.setPreferredIOBufferDuration(0.02)
+            try session.setActive(true)
             if hasAirPods,
                let phoneMicrophone = session.availableInputs?.first(where: { $0.portType == .builtInMic }) {
                 // Une personne près de l'iPhone doit être entendue, même si
@@ -464,8 +466,11 @@ public final class LiveTranslationSession: ObservableObject {
                 do { try session.setPreferredInput(phoneMicrophone) }
                 catch { print("⚠️ [Traduction] Micro iPhone indisponible : \(error.localizedDescription)") }
             }
+            return true
         } catch {
+            lastError = "Micro indisponible."
             print("⚠️ [Traduction] Session audio : \(error.localizedDescription)")
+            return false
         }
     }
 

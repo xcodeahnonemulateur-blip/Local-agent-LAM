@@ -123,7 +123,7 @@ class BugReportContracts(unittest.TestCase):
                        'sendLabel("Envoyer")', 'host + endpoint.rawValue'):
             self.assertIn(marker, REPORT)
         self.assertLess(REPORT.index("$0.delivery = delivery"), REPORT.index("switch try await LAMRelayPilot.send"))
-        self.assertLess(REPORT.index("case .confirmed:", REPORT.index("switch try await LAMRelayPilot.send")), REPORT.index("$0.delivery?.confirmed = true"))
+        self.assertLess(REPORT.index("case .confirmed:", REPORT.index("switch try await LAMRelayPilot.send")), REPORT.index("$0.confirmDelivery()"))
         body = REPORT.split("private struct ReportBody: Encodable")[1].split("private static var now")[0]
         self.assertNotIn("captures", body)
         self.assertIn("let screenshots: [String]?", body)
@@ -146,7 +146,7 @@ class BugReportContracts(unittest.TestCase):
         self.assertEqual(send.count("dismiss()"), 1)
         confirmed = send.split("case .confirmed:", 1)[1].split("case .unconfirmed:", 1)[0]
         self.assertIn("guard store.draft.delivery?.id == delivery.id else { return }", confirmed)
-        self.assertLess(confirmed.index("$0.delivery?.confirmed = true"), confirmed.index("dismiss()"))
+        self.assertLess(confirmed.index("$0.confirmDelivery()"), confirmed.index("dismiss()"))
         self.assertNotIn("store.clear()", confirmed)
         self.assertNotIn("dismiss()", send.split("case .unconfirmed:", 1)[1])
 
@@ -203,7 +203,7 @@ defaults.removePersistentDomain(forName: suite)
         send = REPORT.split("private func beginPilotSend()", 1)[1]
         success = send.split("case .confirmed:", 1)[1].split("case .unconfirmed:", 1)[0]
         self.assertEqual(send.count("notificationOccurred(.success)"), 1)
-        self.assertLess(success.index("$0.delivery?.confirmed = true"), success.index("notificationOccurred(.success)"))
+        self.assertLess(success.index("$0.confirmDelivery()"), success.index("notificationOccurred(.success)"))
 
     def test_device_attestation_is_silent_and_starts_only_after_send(self):
         for removed in ("Code d’invitation", "LAM-Invite", "showPilotConsent", "SecureField"):
@@ -287,8 +287,10 @@ precondition(LAMReportRelayVerdict.classify(httpStatus: 503, status: "unconfirme
 precondition(LAMReportRelayVerdict.classify(httpStatus: 302, status: "sent") == .unconfirmed)
 precondition(LAMReportRelayVerdict.classify(httpStatus: 429, status: "report_limit") == .quota)
 precondition(LAMReportRelayVerdict.classify(httpStatus: 401, status: "invalid_proof") == .refused)
-let original = LAMReportTextDelivery(id: reportID, deviceID: device, body: Data([1, 2, 3]))
+let payload = Data(#"{"screenshots":["mock"],"description":"Brouillon"}"#.utf8)
+let original = LAMReportTextDelivery(id: reportID, deviceID: device, body: payload)
 var kept = LAMReportDraft()
+kept.name = "Prénom"
 kept.message = "Brouillon"
 kept.captures = [Data([4, 5, 6])]
 kept.delivery = original
@@ -303,8 +305,24 @@ var unconfirmed = retry
 unconfirmed.beginNewReportAfterConfirmation()
 precondition(unconfirmed == retry && !unconfirmed.canStartAnotherReport)
 var sent = retry
-sent.delivery?.confirmed = true
-precondition(sent.canStartAnotherReport)
+sent.confirmDelivery()
+precondition(sent.canStartAnotherReport && sent.isValid)
+precondition(sent.name.isEmpty && sent.message.isEmpty && sent.captures.isEmpty && !sent.isArmed)
+precondition(sent.delivery?.id == reportID && sent.delivery?.attachmentCount == 1)
+precondition(sent.delivery?.body.isEmpty == true && sent.delivery?.deviceID.isEmpty == true)
+let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+let disk = LAMReportDraftDisk(directory: directory)
+defer { try? FileManager.default.removeItem(at: directory) }
+var oldSent = retry
+oldSent.delivery?.confirmed = true
+try disk.write(oldSent)
+let migrated = try disk.read()
+precondition(migrated == sent)
+let onDisk = try PropertyListDecoder().decode(LAMReportDraft.self, from: Data(contentsOf: disk.file))
+precondition(onDisk == migrated)
+try disk.write(retry)
+let restored = try disk.read()
+precondition(restored == retry)
 sent.beginNewReportAfterConfirmation()
 precondition(sent.isEmpty && sent.shouldCaptureOnShake)
 precondition(sent.capture(Data([7, 8, 9]), triggeredByShake: true))

@@ -116,9 +116,11 @@ struct LAMReportTextDelivery: Codable, Equatable {
     var deviceID: String
     var body: Data
     var confirmed = false
+    var receiptAttachmentCount: Int? = nil
 
     static let maxBodyBytes = 540 * 1024
     var attachmentCount: Int {
+        if let receiptAttachmentCount { return receiptAttachmentCount }
         let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
         return (json?["screenshots"] as? [String])?.count ?? 0
     }
@@ -129,9 +131,13 @@ struct LAMReportTextDelivery: Codable, Equatable {
     }
 
     var isValid: Bool {
-        id.range(of: #"\A[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\z"#,
-                 options: .regularExpression) != nil
-            && deviceID.range(of: #"\A[a-f0-9]{32}\z"#, options: .regularExpression) != nil
+        guard id.range(of: #"\A[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\z"#,
+                       options: .regularExpression) != nil else { return false }
+        if let receiptAttachmentCount {
+            return confirmed && deviceID.isEmpty && body.isEmpty && (0...2).contains(receiptAttachmentCount)
+        }
+        // Unconfirmed sends and old receipts used the full wire body and device ID.
+        return deviceID.range(of: #"\A[a-f0-9]{32}\z"#, options: .regularExpression) != nil
             && !body.isEmpty && body.count <= Self.maxBodyBytes
     }
 }
@@ -168,6 +174,21 @@ struct LAMReportDraft: Codable, Equatable {
 
     var shouldCaptureOnShake: Bool { delivery == nil && (isEmpty || isArmed) }
     var canStartAnotherReport: Bool { delivery?.confirmed == true }
+
+    mutating func confirmDelivery() {
+        guard delivery?.confirmed == false else { return }
+        delivery?.confirmed = true
+        minimizeConfirmedDelivery()
+    }
+
+    mutating func minimizeConfirmedDelivery() {
+        guard var receipt = delivery, receipt.confirmed else { return }
+        receipt.receiptAttachmentCount = min(receipt.attachmentCount, 2)
+        receipt.deviceID = ""
+        receipt.body = Data()
+        self = Self()
+        delivery = receipt
+    }
 
     mutating func beginNewReportAfterConfirmation() {
         guard canStartAnotherReport else { return }
@@ -210,8 +231,13 @@ struct LAMReportDraftDisk {
             guard size > 0, size <= LAMReportDraft.maxFileBytes else { throw CocoaError(.fileReadCorruptFile) }
             let data = try Data(contentsOf: file)
             guard data.count <= LAMReportDraft.maxFileBytes else { throw CocoaError(.fileReadCorruptFile) }
-            let value = try PropertyListDecoder().decode(LAMReportDraft.self, from: data)
-            guard value.isValid else { throw CocoaError(.fileReadCorruptFile) }
+            let stored = try PropertyListDecoder().decode(LAMReportDraft.self, from: data)
+            guard stored.isValid else { throw CocoaError(.fileReadCorruptFile) }
+            var value = stored
+            value.minimizeConfirmedDelivery()
+            // Migrate old confirmed drafts in place without touching an uncertain send.
+            // If protection prevents rewriting, still return the minimal receipt to the UI.
+            if value != stored { try? write(value) }
             return value
         } catch let error where Self.isMissingFile(error) {
             return LAMReportDraft()
@@ -1178,8 +1204,8 @@ private struct LAMBugReportView: View {
                 switch try await LAMRelayPilot.send(delivery, with: credential) {
                 case .confirmed:
                     guard store.draft.delivery?.id == delivery.id else { return }
-                    // Keep the receipt and draft until the next deliberate report or manual clear.
-                    _ = store.change { $0.delivery?.confirmed = true }
+                    // Keep only the receipt: successful delivery no longer needs the payload.
+                    _ = store.change { $0.confirmDelivery() }
                     pilotStatus = nil
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                     dismiss()
