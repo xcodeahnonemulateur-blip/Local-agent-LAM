@@ -1,3 +1,4 @@
+import Foundation
 #if canImport(SwiftUI)
 import SwiftUI
 #endif
@@ -240,6 +241,30 @@ public enum AgentType: String, CaseIterable, Identifiable, Codable {
         }
     }
     #endif
+}
+
+/// Shared first-chat help. It is intentionally answered without starting a model.
+enum LAMChatQuickStart {
+    static let question = "Qu’est-ce que tu sais faire ?"
+
+    static func answers(_ text: String) -> Bool {
+        let words = text.folding(options: [.caseInsensitive, .diacriticInsensitive],
+                                 locale: Locale(identifier: "fr_FR"))
+            .split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: " ")
+        switch words {
+        case "qu est ce que tu sais faire", "quest ce que tu sais faire",
+             "sarah qu est ce que tu sais faire", "sarah quest ce que tu sais faire":
+            return true
+        default:
+            return false
+        }
+    }
+
+    static var answer: String {
+        let roles = AgentType.allCases.map { "• \($0.displayName) : \($0.capabilitiesSummary)" }
+        return (["Je suis Sarah. Voici ce que notre équipe peut faire :"] + roles)
+            .joined(separator: "\n\n")
+    }
 }
 
 /// Alias AgentPersona pour compatibilité directe

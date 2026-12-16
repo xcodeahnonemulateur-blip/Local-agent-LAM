@@ -52,8 +52,14 @@ public struct MessageList: View {
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVStack(spacing: 12) {
                     if messages.isEmpty {
-                        Spacer()
-                            .frame(height: 40)
+                        if !isKeyboardVisible, let onSelectSuggestion {
+                            LAMChatWelcomeView(onAskAboutAgents: {
+                                onSelectSuggestion(LAMChatQuickStart.question)
+                            })
+                            .padding(.top, 28)
+                        } else {
+                            Spacer().frame(height: 40)
+                        }
                     } else {
                         ForEach(displayedMessages) { message in
                             ChatBubbleView(
@@ -112,5 +118,42 @@ public struct MessageList: View {
                 proxy.scrollTo(last.id, anchor: .bottom)
             }
         }
+    }
+}
+
+@available(iOS 15.0, *)
+struct LAMChatWelcomeView: View {
+    @AppStorage(LAMShakeReportPreference.key) private var shakeEnabled = true
+    let onAskAboutAgents: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if shakeEnabled {
+                Label {
+                    Text("Vous pouvez secouer votre iPhone pour me signaler un bug et m’expliquer ce qui se passe.")
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "iphone")
+                        .accessibilityHidden(true)
+                }
+                .font(.subheadline)
+                .foregroundColor(LAMInterfaceColors.ink)
+                .accessibilityIdentifier("lam.chat.shake-help")
+            }
+
+            Button(action: onAskAboutAgents) {
+                Text(LAMChatQuickStart.question)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(LAMInterfaceColors.accent)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minHeight: 44, alignment: .leading)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("lam.chat.agent-help")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(LAMInterfaceColors.surface, in: RoundedRectangle(cornerRadius: 16))
     }
 }

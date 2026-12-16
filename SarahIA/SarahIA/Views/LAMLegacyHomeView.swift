@@ -1095,7 +1095,8 @@ private struct LegacyBundledChatView: View {
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.top, 56)
-                            .padding(.bottom, 24)
+                            .padding(.bottom, 8)
+                            LAMChatWelcomeView(onAskAboutAgents: { ask(LAMChatQuickStart.question) })
                         }
 
                         ForEach(turns) { turn in
@@ -1335,6 +1336,15 @@ private struct LegacyBundledChatView: View {
         let clean = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         let replyingAgent = activeAgent
         guard !busy, !clean.isEmpty else { return }
+        if LAMChatQuickStart.answers(clean) {
+            let answer = LAMChatQuickStart.answer
+            history.append(LegacyChatTurn(question: clean, answer: answer, agentName: AgentType.sarah.displayName),
+                           to: conversationID)
+            input = ""
+            status = ""
+            readVoiceReply(answer, as: .sarah, session: spokenSession)
+            return
+        }
         if sendCodingHandoffIfActive(clean) { return }
         guard clean.utf8.count <= 320 else {
             status = "Écris une question plus courte."

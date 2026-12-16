@@ -1331,6 +1331,16 @@ public final class ChatViewModel: ObservableObject {
     private func sendMessage(_ explicitText: String?, isSpokenInput: Bool) {
         let text = (explicitText ?? inputText).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        if LAMChatQuickStart.answers(text) {
+            appendMessage(Message(content: text, isFromUser: true))
+            inputText = ""
+            let answer = LAMChatQuickStart.answer
+            appendMessage(Message(content: answer, isFromUser: false, agentID: AgentType.sarah.rawValue))
+            if isContinuousConversationActive {
+                voiceManager.speak(text: answer, for: .sarah)
+            }
+            return
+        }
         if sendCodingHandoffIfActive(text) { return }
         if let action = Self.assistedAction(text) {
             inputText = ""
