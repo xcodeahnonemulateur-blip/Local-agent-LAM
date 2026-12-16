@@ -186,6 +186,25 @@ defaults.removePersistentDomain(forName: suite)
             case.write_text("import Foundation\n" + source + fixture)
             subprocess.run(["swift", str(case)], check=True, timeout=30)
 
+    def test_a_fresh_report_requires_another_shake_after_confirmed_delivery(self):
+        presenter = REPORT.split("static func presentFromShake", 1)[1]
+        presenter = presenter.split("private static func encodeCapture", 1)[0]
+        self.assertIn("store.draft.shouldCaptureOnShake || store.draft.canStartAnotherReport", presenter)
+        self.assertIn("store.change(requireSave: replacingSentReport)", presenter)
+        self.assertLess(presenter.index("$0.beginNewReportAfterConfirmation()"), presenter.index("$0.capture(data"))
+        self.assertEqual(REPORT.count("$0.beginNewReportAfterConfirmation()"), 1)
+        self.assertIn("var canStartAnotherReport: Bool { delivery?.confirmed == true }", REPORT)
+
+    def test_send_feedback_is_inline_and_success_feedback_is_confirmed_only(self):
+        label = REPORT.split("private func sendLabel", 1)[1].split("#if LAM_BUG_RELAY_PILOT", 1)[0]
+        self.assertIn("if pilotBusy", label)
+        self.assertIn("ProgressView()", label)
+        self.assertIn('pilotBusy ? "Envoi en cours…" : title', label)
+        send = REPORT.split("private func beginPilotSend()", 1)[1]
+        success = send.split("case .confirmed:", 1)[1].split("case .unconfirmed:", 1)[0]
+        self.assertEqual(send.count("notificationOccurred(.success)"), 1)
+        self.assertLess(success.index("$0.delivery?.confirmed = true"), success.index("notificationOccurred(.success)"))
+
     def test_device_attestation_is_silent_and_starts_only_after_send(self):
         for removed in ("Code d’invitation", "LAM-Invite", "showPilotConsent", "SecureField"):
             self.assertNotIn(removed, REPORT)
@@ -261,7 +280,22 @@ kept.delivery = original
 let diskBytes = try PropertyListEncoder().encode(kept)
 let retry = try PropertyListDecoder().decode(LAMReportDraft.self, from: diskBytes)
 precondition(retry.delivery == original && retry.captures == kept.captures)
+var unsent = kept
+unsent.delivery = nil
+unsent.beginNewReportAfterConfirmation()
+precondition(unsent.message == kept.message && unsent.captures == kept.captures)
+var unconfirmed = retry
+unconfirmed.beginNewReportAfterConfirmation()
+precondition(unconfirmed == retry && !unconfirmed.canStartAnotherReport)
+var sent = retry
+sent.delivery?.confirmed = true
+precondition(sent.canStartAnotherReport)
+sent.beginNewReportAfterConfirmation()
+precondition(sent.isEmpty && sent.shouldCaptureOnShake)
+precondition(sent.capture(Data([7, 8, 9]), triggeredByShake: true))
+precondition(sent.captures == [Data([7, 8, 9])])
 """
+
         with tempfile.TemporaryDirectory() as tmp:
             case = Path(tmp) / "main.swift"
             case.write_text("import Foundation\n" + model + fixture)
