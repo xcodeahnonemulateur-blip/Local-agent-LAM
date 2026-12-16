@@ -1725,18 +1725,23 @@ struct LAMAppearanceChoice: View {
     }
 }
 
-struct LAMAppearanceSettingsView: View {
+/// The Settings switch saves immediately; the welcome chooser still confirms its draft.
+struct LAMAppearanceSettingsToggle: View {
+    @AppStorage(LAMAppearance.storageKey) private var stored = ""
+
+    private var darkMode: Binding<Bool> {
+        Binding(
+            get: { (LAMAppearance(rawValue: stored) ?? .dark) == .dark },
+            set: { stored = $0 ? LAMAppearance.dark.rawValue : LAMAppearance.light.rawValue }
+        )
+    }
+
     var body: some View {
-        ScrollView {
-            LAMAppearanceChoice(title: "Choisir un thème", explanation: "Tu pourras le changer plus tard.")
-                .padding(16)
-                .background(LAMInterfaceColors.card, in: RoundedRectangle(cornerRadius: 18))
-                .frame(maxWidth: 480)
-                .padding()
-                .frame(maxWidth: .infinity)
+        Toggle(isOn: darkMode) {
+            Label("lam.settings.dark_mode", systemImage: "moon.fill")
         }
-        .background(LAMInterfaceColors.background.ignoresSafeArea())
-        .navigationTitle("Apparence")
+        .toggleStyle(SwitchToggleStyle(tint: LAMInterfaceColors.accent))
+        .accessibilityIdentifier("lam.settings.appearance")
     }
 }
 

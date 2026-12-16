@@ -26,6 +26,7 @@ public struct MessageBar: View {
     var onOpenVoiceOrb: () -> Void
     var onOpenVAICoding: () -> Void
     var onOpenTools: () -> Void
+    var onOpenPhotoText: (() -> Void)?
     var offersAttachments: Bool
     var offersCodingShortcut: Bool
     var allowsDictation: Bool
@@ -50,6 +51,7 @@ public struct MessageBar: View {
         onOpenVoiceOrb: @escaping () -> Void,
         onOpenVAICoding: @escaping () -> Void,
         onOpenTools: @escaping () -> Void = {},
+        onOpenPhotoText: (() -> Void)? = nil,
         offersAttachments: Bool = true,
         offersCodingShortcut: Bool = true,
         allowsDictation: Bool = true
@@ -68,6 +70,7 @@ public struct MessageBar: View {
         self.onOpenVoiceOrb = onOpenVoiceOrb
         self.onOpenVAICoding = onOpenVAICoding
         self.onOpenTools = onOpenTools
+        self.onOpenPhotoText = onOpenPhotoText
         self.offersAttachments = offersAttachments
         self.offersCodingShortcut = offersCodingShortcut
         self.allowsDictation = allowsDictation
@@ -211,6 +214,17 @@ public struct MessageBar: View {
                 onOpenTools()
             } label: {
                 Label("Outils et fonctionnalités", systemImage: "square.grid.2x2")
+            }
+
+            if let onOpenPhotoText {
+                Button {
+                    HapticService.shared.buttonTap()
+                    dismissKeyboard()
+                    onOpenPhotoText()
+                } label: {
+                    Label("Lire le texte d’une photo", systemImage: "text.viewfinder")
+                }
+                .accessibilityIdentifier("lam.photo-text.open")
             }
 
             if offersAttachments {

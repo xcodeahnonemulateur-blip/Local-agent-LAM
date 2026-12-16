@@ -21,20 +21,31 @@ class QuickStartTests(unittest.TestCase):
         welcome = (APP / "Views/MessageList.swift").read_text().split("struct LAMChatWelcomeView", 1)[1]
         self.assertIn("@AppStorage(LAMShakeReportPreference.key)", welcome)
         self.assertIn("if shakeEnabled {", welcome)
-        self.assertIn("Button(action: onAskAboutAgents)", welcome)
+        self.assertIn("Pour découvrir tout ce que tu peux faire dans LAM, demande-moi :", welcome)
+        self.assertIn("@AppStorage(LAMChatQuickStart.pickerResolvedKey)", welcome)
+        self.assertIn("if !guideResolved {", welcome)
+        self.assertIn('Label("Sarah", systemImage:', welcome)
+        yes, no = welcome.split('.accessibilityIdentifier("lam.chat.agent-help")', 1)
+        self.assertIn("guideResolved = true", yes)
+        self.assertIn("onAskAboutAgents()", yes)
+        self.assertIn("guideResolved = true", no)
+        self.assertIn('.accessibilityIdentifier("lam.chat.agent-help.skip")', no)
+        self.assertNotIn("onAskAboutAgents()", no)
+        self.assertIn("minHeight: 48", no)
 
     def test_both_pipelines_answer_before_other_routing(self):
         cases = [
             ("ViewModels/ChatViewModel.swift", "if LAMChatQuickStart.answers(text) {",
-             "agentID: AgentType.sarah.rawValue"),
+             "agentID: AgentType.sarah.rawValue", "LAMChatQuickStart.answer"),
             ("Views/LAMLegacyHomeView.swift", "if LAMChatQuickStart.answers(clean) {",
-             "agentName: AgentType.sarah.displayName"),
+             "agentName: AgentType.sarah.displayName", "LAMChatQuickStart.guide(lightweight: true)"),
         ]
-        for path, shortcut, attribution in cases:
+        for path, shortcut, attribution, response in cases:
             with self.subTest(path=path):
                 source = (APP / path).read_text()
                 handler = source.split(shortcut, 1)[1].split("if sendCodingHandoffIfActive(", 1)[0]
-                self.assertIn("LAMChatQuickStart.answer", handler)
+                self.assertIn(response, handler)
+                self.assertIn("LAMChatQuickStart.markPickerResolved()", handler)
                 self.assertIn(attribution, handler)
                 self.assertIn("return", handler)
 
@@ -57,8 +68,20 @@ for phrase in ["Qu’est-ce que tu veux faire ?", "Tu sais faire un site ?", "12
 }
 let expectedNames = ["Sarah", "Nathan", "Raphaël", "Tom", "Yohan", "Ethel"]
 precondition(AgentType.allCases.map(\.displayName) == expectedNames)
+let suite = "lam.quickStart.fixture." + UUID().uuidString
+let defaults = UserDefaults(suiteName: suite)!
+precondition(!defaults.bool(forKey: LAMChatQuickStart.pickerResolvedKey))
+LAMChatQuickStart.markPickerResolved(in: defaults)
+precondition(UserDefaults(suiteName: suite)!.bool(forKey: LAMChatQuickStart.pickerResolvedKey))
+defaults.removePersistentDomain(forName: suite)
 let answer = LAMChatQuickStart.answer
 for name in expectedNames { precondition(answer.contains("• \(name) : ")) }
+precondition(answer.contains("Les agents") && answer.contains("Dans l’app"))
+precondition(answer.contains("Translate Live") && answer.contains("clavier Bluetooth MIDI"))
+precondition(answer.contains("Envoyer"))
+precondition(answer.contains("importe ta propre vidéo"))
+precondition(!LAMChatQuickStart.guide(lightweight: true).contains("importe ta propre vidéo"))
+precondition(LAMChatQuickStart.guide(lightweight: true).contains("Translate Live"))
 '''
         with tempfile.TemporaryDirectory() as work:
             folder = pathlib.Path(work)

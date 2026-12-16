@@ -246,6 +246,11 @@ public enum AgentType: String, CaseIterable, Identifiable, Codable {
 /// Shared first-chat help. It is intentionally answered without starting a model.
 enum LAMChatQuickStart {
     static let question = "Qu’est-ce que tu sais faire ?"
+    static let pickerResolvedKey = "lam.chat.quickStart.resolved"
+
+    static func markPickerResolved(in defaults: UserDefaults = .standard) {
+        defaults.set(true, forKey: pickerResolvedKey)
+    }
 
     static func answers(_ text: String) -> Bool {
         let words = text.folding(options: [.caseInsensitive, .diacriticInsensitive],
@@ -260,10 +265,48 @@ enum LAMChatQuickStart {
         }
     }
 
-    static var answer: String {
-        let roles = AgentType.allCases.map { "• \($0.displayName) : \($0.capabilitiesSummary)" }
-        return (["Je suis Sarah. Voici ce que notre équipe peut faire :"] + roles)
-            .joined(separator: "\n\n")
+    static var answer: String { guide(lightweight: false) }
+
+    static func guide(lightweight: Bool) -> String {
+        let roles = AgentType.allCases.map { agent in
+            "• \(agent.displayName) : \(job(for: agent))"
+        }
+        let chat = lightweight
+            ? "• Chat et voix : écris ou dicte ta question. Le mode vocal dépend de la disponibilité du modèle local."
+            : "• Chat et voix : écris ta question ou lance le mode vocal. Le moteur de conversation doit être prêt."
+        var features = [
+            chat,
+            "• Translate Live : ouvre la traduction vocale, par exemple de l’hébreu vers le français. Il faut autoriser le micro et disposer des modèles de langue nécessaires."
+        ]
+        if !lightweight {
+            features.append("• Studios : crée la maquette d’un site ou importe ta propre vidéo pour préparer un doublage ou une voix off.")
+        }
+        features += [
+            "• Apple Watch compatible : retrouve Translate Live sur la montre. Pour Piano Live, jumelle d’abord un clavier Bluetooth MIDI sur l’iPhone.",
+            "• Signalement : si le geste est activé, secoue l’iPhone, décris le bug et vérifie la capture. Le rapport est partagé quand tu appuies sur « Envoyer »."
+        ]
+        return [
+            "Je suis Sarah. Voici à qui t’adresser et les outils à essayer dans LAM.",
+            (["Les agents"] + roles).joined(separator: "\n"),
+            (["Dans l’app"] + features).joined(separator: "\n")
+        ].joined(separator: "\n\n")
+    }
+
+    private static func job(for agent: AgentType) -> String {
+        switch agent {
+        case .sarah:
+            return "je t’aide à comprendre et à t’organiser. Essaie « Explique-moi cette notion avec un exemple »."
+        case .nathan:
+            return "idées de contenus et réseaux sociaux. Essaie « Trouve trois idées de posts pour mon projet »."
+        case .esther:
+            return "code, maquettes et sites. Essaie « Aide-moi à préparer un site pour mon projet »."
+        case .tom:
+            return "recherche et explications. Essaie « Compare ces deux destinations pour un week-end »."
+        case .yohan:
+            return "traduction, notamment français–hébreu. Essaie « Comment dit-on bonjour en hébreu ? »."
+        case .ethel:
+            return "design et idées créatives. Essaie « Propose une palette pour mon affiche »."
+        }
     }
 }
 

@@ -1332,6 +1332,7 @@ public final class ChatViewModel: ObservableObject {
         let text = (explicitText ?? inputText).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         if LAMChatQuickStart.answers(text) {
+            LAMChatQuickStart.markPickerResolved()
             appendMessage(Message(content: text, isFromUser: true))
             inputText = ""
             let answer = LAMChatQuickStart.answer

@@ -46,6 +46,10 @@ public struct SettingsView: View {
 
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 20) {
+                        LAMAppearanceSettingsToggle()
+                            .padding(16)
+                            .background(LAMInterfaceColors.card, in: RoundedRectangle(cornerRadius: 18))
+
                         engineHeader
 
                         Text("RÉGLAGES")
@@ -61,17 +65,6 @@ public struct SettingsView: View {
                                 title: "Langue",
                                 detail: "Langue de l’interface",
                                 accessibilityID: "lam.settings.language"
-                            )
-
-                            settingsDivider
-
-                            settingsLink(
-                                destination: LAMAppearanceSettingsView(),
-                                icon: "circle.lefthalf.filled",
-                                tint: LAMInterfaceColors.accent,
-                                title: "Apparence",
-                                detail: "Thème sombre ou clair",
-                                accessibilityID: "lam.settings.appearance"
                             )
 
                             settingsDivider

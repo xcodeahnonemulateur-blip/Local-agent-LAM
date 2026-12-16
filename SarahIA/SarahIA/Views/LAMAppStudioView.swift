@@ -1183,86 +1183,13 @@ private struct StudioNativeEditor: View {
 
     private var visualPane: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text(phoneShowsPrototype ? phoneScreen.name : "iPhone").lineLimit(1).font(.caption.bold())
-                Spacer()
-                if phoneShowsPrototype {
-                    Text("\(Int(phoneScreen.w)) × \(Int(phoneScreen.h))").font(.caption.monospacedDigit())
-                }
-                Button {
-                    showInlinePrototype(testing: phoneShowsPrototype && !testingPrototype)
-                } label: {
-                    Text(!phoneShowsPrototype ? "Maquette" : testingPrototype ? "Modifier" : "Tester")
-                        .font(.caption.bold())
-                }.buttonStyle(.bordered).tint(StudioTheme.rose)
-                 .accessibilityIdentifier("lam.app-studio.inline-mode")
-                Menu {
-                    Button { showInlinePrototype(testing: true) } label: {
-                        Label("Tester la maquette", systemImage: "play.fill")
-                    }
-                    .accessibilityIdentifier("lam.app-studio.preview")
-                    Button { onSimulator(phoneScreen.id) } label: {
-                        Label("Simulateur iPhone", systemImage: "iphone")
-                    }
-                    .accessibilityIdentifier("lam.app-studio.project-simulator")
-                } label: {
-                    Label("Aperçu", systemImage: "play.fill").font(.caption.bold())
-                }.buttonStyle(.bordered).tint(StudioTheme.rose)
-            }.padding(.horizontal, 12).padding(.vertical, 6)
-             .background(StudioTheme.paper)
+            visualPaneHeader
             phoneWorkspace
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 7) {
-                    Text("Écrans").font(.caption.bold()).foregroundStyle(.secondary)
-                    ForEach(project.screens) { item in
-                        Button(item.name) {
-                            screenID = item.id
-                            layerID = nil
-                            showInlinePrototype(testing: false)
-                        }.font(.caption)
-                            .padding(6).background(item.id == screen.id ? StudioTheme.pink : StudioTheme.grid,
-                                                    in: RoundedRectangle(cornerRadius: 7))
-                    }
-                    Button {
-                        addScreen()
-                        showInlinePrototype(testing: false)
-                    } label: {
-                        Image(systemName: "plus").padding(5)
-                    }.accessibilityLabel("Ajouter un écran")
-                }.padding(.horizontal, 10).padding(.vertical, 7)
-            }
+            visualPaneScreens
             Divider()
-            Button {
-                inspector = layer == nil ? .screen : .layer
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: layer?.imageJPEG == nil ? layer?.kind.image ?? "iphone" : "photo")
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(layer?.imageJPEG != nil ? "Image" : layer?.kind.title ?? "Réglages de l’écran").font(.subheadline.bold())
-                        if let layer, !layer.text.isEmpty { Text(layer.text).font(.caption).lineLimit(1).foregroundStyle(.secondary) }
-                    }
-                    Spacer()
-                    if let layer, layer.kind == .button, let target = project.screens.first(where: { $0.id == layer.to }) {
-                        Text("Ouvre : \(target.name)").font(.caption).lineLimit(1)
-                    }
-                    Image(systemName: "chevron.right").font(.caption)
-                }.padding(.horizontal, 12).padding(.vertical, 9)
-            }.buttonStyle(.plain)
-             .disabled(!canEditPrototype)
-             .background(StudioTheme.paper)
+            visualPaneInspectorButton
             Divider()
-            HStack(spacing: 2) {
-                tool("Texte", "textformat") { add(.text) }
-                tool("Image", "photo") { importerScreen = screen.id; imageOpen = true }
-                tool("Bouton", "button.horizontal") { add(.button) }.accessibilityIdentifier("lam.app-studio.add-button")
-                Menu {
-                    Button("Rectangle") { add(.rect) }
-                    Button("Cercle") { add(.circle) }
-                } label: { toolLabel("Forme", "square.on.circle") }
-                tool("Calques", "square.3.layers.3d") { inspector = .layers }
-                tool("Agent", "sparkles") { onAgent(screen.id) }.accessibilityIdentifier("lam.app-studio.open-agent")
-            }.foregroundStyle(StudioTheme.rose).padding(.horizontal, 6).padding(.vertical, 6)
-             .disabled(!canEditPrototype)
+            visualPaneToolbar
         }
         .background(StudioTheme.base)
         .onAppear { if screenID == nil { screenID = initialScreen } }
@@ -1274,20 +1201,123 @@ private struct StudioNativeEditor: View {
         }
         .fileExporter(isPresented: $exportOpen, document: exportDocument, contentType: exportType, defaultFilename: exportName) { _ in }
         .fileImporter(isPresented: $imageOpen, allowedContentTypes: [.image]) { result in
-            guard case .success(let url) = result, let target = importerScreen else { return }
-            Task {
-                let read = await Task.detached(priority: .userInitiated) { try? StudioImage.read(url: url) }.value
-                guard let read,
-                      let i = project.screens.firstIndex(where: { $0.id == target }),
-                      project.screens[i].elements.count < 160,
-                      project.screens.reduce(0, { $0 + $1.elements.reduce(0, { $0 + ($1.imageJPEG?.count ?? 0) }) }) + read.count <= 4_000_000
-                else { imageError = true; return }
-                add(.rect, image: read, screenIndex: i)
-            }
+            importStudioImage(result)
         }
         .alert("Image non importée", isPresented: $imageError) {
             Button("OK") {}
         } message: { Text("Choisis un fichier image valide de 20 Mo maximum. Les images du projet ne peuvent pas dépasser 4 Mo une fois optimisées.") }
+    }
+
+    private var visualPaneHeader: some View {
+        HStack {
+            Text(phoneShowsPrototype ? phoneScreen.name : "iPhone").lineLimit(1).font(.caption.bold())
+            Spacer()
+            if phoneShowsPrototype {
+                Text("\(Int(phoneScreen.w)) × \(Int(phoneScreen.h))").font(.caption.monospacedDigit())
+            }
+            Button {
+                showInlinePrototype(testing: phoneShowsPrototype && !testingPrototype)
+            } label: {
+                Text(!phoneShowsPrototype ? "Maquette" : testingPrototype ? "Modifier" : "Tester")
+                    .font(.caption.bold())
+            }.buttonStyle(.bordered).tint(StudioTheme.rose)
+             .accessibilityIdentifier("lam.app-studio.inline-mode")
+            Menu {
+                Button { showInlinePrototype(testing: true) } label: {
+                    Label("Tester la maquette", systemImage: "play.fill")
+                }
+                .accessibilityIdentifier("lam.app-studio.preview")
+                Button { onSimulator(phoneScreen.id) } label: {
+                    Label("Simulateur iPhone", systemImage: "iphone")
+                }
+                .accessibilityIdentifier("lam.app-studio.project-simulator")
+            } label: {
+                Label("Aperçu", systemImage: "play.fill").font(.caption.bold())
+            }.buttonStyle(.bordered).tint(StudioTheme.rose)
+        }.padding(.horizontal, 12).padding(.vertical, 6)
+         .background(StudioTheme.paper)
+    }
+
+    private var visualPaneScreens: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 7) {
+                Text("Écrans").font(.caption.bold()).foregroundStyle(.secondary)
+                ForEach(project.screens) { item in
+                    Button(item.name) {
+                        screenID = item.id
+                        layerID = nil
+                        showInlinePrototype(testing: false)
+                    }.font(.caption)
+                        .padding(6).background(item.id == screen.id ? StudioTheme.pink : StudioTheme.grid,
+                                                in: RoundedRectangle(cornerRadius: 7))
+                }
+                Button {
+                    addScreen()
+                    showInlinePrototype(testing: false)
+                } label: {
+                    Image(systemName: "plus").padding(5)
+                }.accessibilityLabel("Ajouter un écran")
+            }.padding(.horizontal, 10).padding(.vertical, 7)
+        }
+    }
+
+    private var visualPaneInspectorButton: some View {
+        Button {
+            inspector = layer == nil ? .screen : .layer
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: layer?.imageJPEG == nil ? layer?.kind.image ?? "iphone" : "photo")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(layer?.imageJPEG != nil ? "Image" : layer?.kind.title ?? "Réglages de l’écran").font(.subheadline.bold())
+                    if let layer, !layer.text.isEmpty { Text(layer.text).font(.caption).lineLimit(1).foregroundStyle(.secondary) }
+                }
+                Spacer()
+                if let layer, layer.kind == .button, let target = project.screens.first(where: { $0.id == layer.to }) {
+                    Text("Ouvre : \(target.name)").font(.caption).lineLimit(1)
+                }
+                Image(systemName: "chevron.right").font(.caption)
+            }.padding(.horizontal, 12).padding(.vertical, 9)
+        }.buttonStyle(.plain)
+         .disabled(!canEditPrototype)
+         .background(StudioTheme.paper)
+    }
+
+    private var visualPaneToolbar: some View {
+        HStack(spacing: 2) {
+            tool("Texte", "textformat") { add(.text) }
+            tool("Image", "photo") { importerScreen = screen.id; imageOpen = true }
+            tool("Bouton", "button.horizontal") { add(.button) }.accessibilityIdentifier("lam.app-studio.add-button")
+            Menu {
+                Button("Rectangle") { add(.rect) }
+                Button("Cercle") { add(.circle) }
+            } label: { toolLabel("Forme", "square.on.circle") }
+            tool("Calques", "square.3.layers.3d") { inspector = .layers }
+            tool("Agent", "sparkles") { onAgent(screen.id) }.accessibilityIdentifier("lam.app-studio.open-agent")
+        }.foregroundStyle(StudioTheme.rose).padding(.horizontal, 6).padding(.vertical, 6)
+         .disabled(!canEditPrototype)
+    }
+
+    private func importStudioImage(_ result: Result<URL, Error>) {
+        guard case .success(let url) = result, let target = importerScreen else { return }
+        Task {
+            let read = await Task.detached(priority: .userInitiated) { try? StudioImage.read(url: url) }.value
+            guard let read,
+                  let i = project.screens.firstIndex(where: { $0.id == target }),
+                  project.screens[i].elements.count < 160,
+                  projectImageBytes + read.count <= 4_000_000
+            else { imageError = true; return }
+            add(.rect, image: read, screenIndex: i)
+        }
+    }
+
+    private var projectImageBytes: Int {
+        var bytes = 0
+        for screen in project.screens {
+            for element in screen.elements {
+                bytes += element.imageJPEG?.count ?? 0
+            }
+        }
+        return bytes
     }
 
     private var canEditPrototype: Bool { phoneShowsPrototype && !testingPrototype }

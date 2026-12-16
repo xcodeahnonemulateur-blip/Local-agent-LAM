@@ -285,52 +285,83 @@ public final class LocalVisionEngine {
     
     // MARK: - Moteur OCR Haute Précision (Apple Vision Framework)
     
-    /// Extrait tout le texte lisible sur une image ou une capture d'écran
+    enum PhotoTextResult {
+        case recognized(String)
+        case noText
+        case busy
+        case unreadable
+    }
+
+    /// Avoid the older phones' peak-memory penalty without requiring a downloaded LLM.
+    static var photoTextPixelLimit: Int {
+        ProcessInfo.processInfo.physicalMemory < 3 * 1_024 * 1_024 * 1_024 ? 1_600 : 2_048
+    }
+
+    /// Existing clients keep the String API and the original smaller image budget.
     public func extractText(from image: UIImage, completion: @escaping (String) -> Void) {
+        recognizePhotoText(from: image, maxDimension: 1_200) { result in
+            if case let .recognized(text) = result { completion(text) }
+            else { completion("") }
+        }
+    }
+
+    /// Dedicated OCR: no object classification, barcode substitution or chat model.
+    func recognizePhotoText(
+        from image: UIImage, maxDimension: Int = LocalVisionEngine.photoTextPixelLimit,
+        completion: @escaping (PhotoTextResult) -> Void
+    ) {
         visionQueue.async {
+            let finish: (PhotoTextResult) -> Void = { result in
+                DispatchQueue.main.async { completion(result) }
+            }
             guard AIResourceManager.shared.acquireHeavyWorkload(.vision) else {
-                DispatchQueue.main.async { completion("") }
+                finish(.busy)
                 return
             }
             defer { AIResourceManager.shared.releaseHeavyWorkload(.vision) }
             autoreleasepool {
-                let readyImage = LocalVisionEngine.prepareImageForAnalysis(image, maxDimension: 1200, quality: 0.85)?.image ?? image
-                guard let cgImage = readyImage.cgImage else {
-                    DispatchQueue.main.async { completion("") }
+                guard let cgImage = Self.photoTextRaster(image, maxDimension: maxDimension),
+                      #available(iOS 13.0, *) else {
+                    finish(.unreadable)
                     return
                 }
-                
-                if #available(iOS 13.0, *) {
-                    let textRequest = VNRecognizeTextRequest()
-                    textRequest.recognitionLevel = .accurate
-                    textRequest.usesLanguageCorrection = true
-                    Self.configureSupportedLanguages(for: textRequest)
-                    if #available(iOS 16.0, *) {
-                        textRequest.automaticallyDetectsLanguage = true
-                    }
-                    
-                    let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
-                    do {
-                        try handler.perform([textRequest])
-                        guard let observations = textRequest.results else {
-                            DispatchQueue.main.async { completion("") }
-                            return
-                        }
-                        
-                        let recognizedStrings = observations.compactMap { $0.topCandidates(1).first?.string }
-                        let fullText = recognizedStrings.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-                        DispatchQueue.main.async { completion(fullText) }
-                    } catch {
-                        DispatchQueue.main.async { completion("") }
-                    }
-                } else {
-                    // Fallback iOS 12
-                    DispatchQueue.main.async { completion("") }
+                let request = VNRecognizeTextRequest()
+                request.recognitionLevel = .accurate
+                request.usesLanguageCorrection = true
+                Self.configureSupportedLanguages(for: request)
+                if #available(iOS 16.0, *) { request.automaticallyDetectsLanguage = true }
+                do {
+                    try VNImageRequestHandler(cgImage: cgImage, options: [:]).perform([request])
+                    let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+                        .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+                    finish(text.isEmpty ? .noText : .recognized(text))
+                } catch {
+                    finish(.unreadable)
                 }
             }
         }
     }
-    
+
+    private static func photoTextRaster(_ image: UIImage, maxDimension: Int) -> CGImage? {
+        let w = image.size.width * image.scale, h = image.size.height * image.scale
+        guard w.isFinite, h.isFinite, w > 0, h > 0, maxDimension > 0 else { return nil }
+        if image.imageOrientation == .up, max(w, h) <= CGFloat(maxDimension), let raster = image.cgImage {
+            return raster
+        }
+        let scale = min(1, CGFloat(maxDimension) / max(w, h))
+        let size = CGSize(width: max(1, floor(w * scale)), height: max(1, floor(h * scale)))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        // UIImage.draw applies camera orientation, including mirrored captures.
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            let rect = CGRect(origin: .zero, size: size)
+            context.cgContext.setFillColor(UIColor.white.cgColor)
+            context.cgContext.fill(rect)
+            image.draw(in: rect)
+        }.cgImage
+    }
+
     /// Version asynchrone moderne pour l'analyse d'image
     @available(iOS 13.0, *)
     public func analyzeImageAsync(_ image: UIImage) async -> VisionAnalysisResult {
@@ -352,17 +383,18 @@ public final class LocalVisionEngine {
     }
 
     /// Vision varie selon la révision d'iOS. Ne demandons une langue que si
-    /// l'iPhone confirme qu'elle est installée, notamment pour l'hébreu.
+    /// l’iPhone indique qu’elle est prise en charge, notamment pour l'hébreu.
     @available(iOS 13.0, *)
     private static func configureSupportedLanguages(for request: VNRecognizeTextRequest) {
         let preferred = ["fr-FR", "en-US", "he-IL"]
         let supported = (try? VNRecognizeTextRequest.supportedRecognitionLanguages(
             for: request.recognitionLevel,
-            revision: VNRecognizeTextRequest.currentRevision
+            revision: request.revision
         )) ?? []
-        let compatible = preferred.filter { candidate in
+        let compatible = preferred.compactMap { candidate -> String? in
+            if supported.contains(candidate) { return candidate }
             let language = Locale(identifier: candidate).languageCode
-            return supported.contains { Locale(identifier: $0).languageCode == language }
+            return supported.first { Locale(identifier: $0).languageCode == language }
         }
         if !compatible.isEmpty {
             request.recognitionLanguages = compatible

@@ -3,6 +3,7 @@ import PhotosUI
 import UniformTypeIdentifiers
 import UIKit
 import AVFoundation
+import ImageIO
 
 /// Écran principal SarahIA.
 ///
@@ -24,6 +25,7 @@ public struct ChatScreenView: View {
     @State private var isShowingPhotoPicker = false
     @State private var selectedPhotoItem: PhotosPickerItem? = nil
     @State private var isShowingCamera = false
+    @State private var isShowingPhotoText = false
     @State private var cameraNotice = ""
     @State private var showsCameraNotice = false
     @State private var isShowingFileImporter = false
@@ -246,6 +248,7 @@ public struct ChatScreenView: View {
         .onChange(of: selectedPhotoItem) { item in
             analyzeSelectedPhoto(item)
         }
+        .sheet(isPresented: $isShowingPhotoText) { LAMPhotoTextTool() }
         .sheet(isPresented: $isShowingCamera) {
             LAMCameraPicker { image in
                 isShowingCamera = false
@@ -339,9 +342,6 @@ public struct ChatScreenView: View {
                     .default(Text("💻 Studio Raphaël")) {
                         viewModel.activeAgent = .esther
                         viewModel.isShowingVAICodingStudio = true
-                    },
-                    .default(Text("👁️ Vision & OCR")) {
-                        viewModel.inputText = "Analyse cette photo : "
                     },
                     .default(Text("🎨 Image")) {
                         viewModel.inputText = "Génère une image de "
@@ -495,7 +495,8 @@ public struct ChatScreenView: View {
             onOpenTools: {
                 keyboard.dismiss()
                 isShowingActionSheet = true
-            }
+            },
+            onOpenPhotoText: { isShowingPhotoText = true }
         )
         .padding(.top, 3)
         .padding(.bottom, 6)
@@ -1962,6 +1963,192 @@ struct LAMCameraPicker: UIViewControllerRepresentable {
     }
 }
 
+
+// MARK: - Local photo OCR shared by current and iOS 15 chat
+
+@available(iOS 15.0, *)
+struct LAMPhotoTextTool: View {
+    private enum Source: String, Identifiable {
+        case camera, photos
+        var id: String { rawValue }
+    }
+    private enum Phase {
+        case idle, loading, read(String), error(String)
+    }
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var source: Source?
+    @State private var phase = Phase.idle
+    @State private var didCopy = false
+
+    var body: some View {
+        NavigationView {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Le texte est lu sur ton iPhone. La photo n’est ajoutée ni au chat ni à un rapport.")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                    VStack(alignment: .leading, spacing: 12) {
+                        Button(action: chooseCamera) {
+                            Label("Prendre une photo", systemImage: "camera")
+                        }
+                        .accessibilityIdentifier("lam.photo-text.camera")
+                        Button { source = .photos } label: {
+                            Label("Choisir dans Photos", systemImage: "photo.on.rectangle")
+                        }
+                        .accessibilityIdentifier("lam.photo-text.photos")
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(isLoading)
+                    result
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+            }
+            .navigationTitle("Texte de la photo")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Fermer") { dismiss() }
+                }
+            }
+        }
+        .navigationViewStyle(.stack)
+        .sheet(item: $source) { selected in
+            switch selected {
+            case .camera:
+                LAMCameraPicker { image in
+                    source = nil
+                    if let image { recognize(image) }
+                }
+            case .photos:
+                LAMPhotoTextLibraryPicker(
+                    onLoading: {
+                        source = nil
+                        didCopy = false
+                        phase = .loading
+                    },
+                    onImage: { image in
+                        source = nil
+                        guard let image else {
+                            if isLoading { phase = .error("Impossible de lire cette image. Essaie une autre photo.") }
+                            return
+                        }
+                        recognize(image)
+                    }
+                )
+            }
+        }
+    }
+
+    private var isLoading: Bool {
+        if case .loading = phase { return true }
+        return false
+    }
+
+    @ViewBuilder private var result: some View {
+        switch phase {
+        case .idle:
+            EmptyView()
+        case .loading:
+            ProgressView("Lecture du texte…")
+                .accessibilityIdentifier("lam.photo-text.loading")
+        case let .read(text):
+            Text(verbatim: text)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("lam.photo-text.result")
+            Button {
+                UIPasteboard.general.setItems(
+                    [[UTType.utf8PlainText.identifier: text]], options: [.localOnly: true]
+                )
+                didCopy = true
+            } label: {
+                Label(didCopy ? "Texte copié" : "Copier le texte", systemImage: "doc.on.doc")
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("lam.photo-text.copy")
+        case let .error(message):
+            Text(verbatim: message)
+                .foregroundColor(.secondary)
+                .accessibilityIdentifier("lam.photo-text.error")
+        }
+    }
+
+    private func chooseCamera() {
+        if let message = LAMCameraAvailability.problem() {
+            didCopy = false
+            phase = .error(message)
+        } else {
+            source = .camera
+        }
+    }
+
+    private func recognize(_ image: UIImage) {
+        didCopy = false
+        phase = .loading
+        LocalVisionEngine.shared.recognizePhotoText(from: image) { outcome in
+            switch outcome {
+            case let .recognized(text): phase = .read(text)
+            case .noText: phase = .error("Aucun texte lisible. Essaie une photo plus nette et bien éclairée.")
+            case .busy: phase = .error("L’iPhone est occupé. Réessaie dans un instant.")
+            case .unreadable: phase = .error("Impossible de lire cette image. Essaie une autre photo.")
+            }
+        }
+    }
+}
+
+@available(iOS 15.0, *)
+private struct LAMPhotoTextLibraryPicker: UIViewControllerRepresentable {
+    let onLoading: () -> Void
+    let onImage: (UIImage?) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onLoading: onLoading, onImage: onImage) }
+
+    func makeUIViewController(context: Context) -> PHPickerViewController {
+        var config = PHPickerConfiguration()
+        config.filter = .images
+        config.selectionLimit = 1
+        config.preferredAssetRepresentationMode = .current
+        let picker = PHPickerViewController(configuration: config)
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ controller: PHPickerViewController, context: Context) {}
+
+    final class Coordinator: NSObject, PHPickerViewControllerDelegate {
+        private let onLoading: () -> Void
+        private let onImage: (UIImage?) -> Void
+
+        init(onLoading: @escaping () -> Void, onImage: @escaping (UIImage?) -> Void) {
+            self.onLoading = onLoading
+            self.onImage = onImage
+        }
+
+        func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+            guard let item = results.first?.itemProvider else { onImage(nil); return }
+            onLoading()
+            item.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { [onImage] url, _ in
+                // The provider file is valid only inside this callback. Downsample there,
+                // before creating a UIImage, so a large original is never fully decoded by LAM.
+                let thumbnail: UIImage? = autoreleasepool {
+                    guard let url,
+                          let image = CGImageSourceCreateWithURL(url as CFURL, [
+                            kCGImageSourceShouldCache as String: false
+                          ] as CFDictionary),
+                          let raster = CGImageSourceCreateThumbnailAtIndex(image, 0, [
+                            kCGImageSourceCreateThumbnailFromImageAlways as String: true,
+                            kCGImageSourceCreateThumbnailWithTransform as String: true,
+                            kCGImageSourceThumbnailMaxPixelSize as String: LocalVisionEngine.photoTextPixelLimit
+                          ] as CFDictionary) else { return nil }
+                    return UIImage(cgImage: raster)
+                }
+                DispatchQueue.main.async { onImage(thumbnail) }
+            }
+        }
+    }
+}
 
 // MARK: - Native desktop Agent Chat
 /// One store lives with the shared ChatViewModel, not with a launcher or a sheet.

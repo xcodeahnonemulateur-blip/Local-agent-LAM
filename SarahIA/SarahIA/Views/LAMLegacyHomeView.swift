@@ -377,14 +377,11 @@ struct LAMLegacyHomeView: View {
             NavigationView {
                 List {
                     Section {
+                        LAMAppearanceSettingsToggle()
                         NavigationLink(destination: LAMLanguageSettingsView()) {
                             Label("Langue", systemImage: "globe")
                         }
                         .accessibilityIdentifier("lam.settings.language")
-                        NavigationLink(destination: LAMAppearanceSettingsView()) {
-                            Label("Apparence", systemImage: "circle.lefthalf.filled")
-                        }
-                        .accessibilityIdentifier("lam.settings.appearance")
                     }
                     Section("Cet iPhone") {
                         Label(SarahEnginePackInstaller.detectedDeviceName, systemImage: "iphone")
@@ -1064,6 +1061,7 @@ private struct LegacyBundledChatView: View {
     @State private var activeTurn: UUID?
     @State private var status = ""
     @State private var showsVoice = false
+    @State private var showsPhotoText = false
     @State private var voiceGeneration = UUID()
     @State private var voiceStarted = false
     @State private var voiceProcessing = false
@@ -1096,6 +1094,7 @@ private struct LegacyBundledChatView: View {
                     onOpenVoiceOrb: beginVoice,
                     onOpenVAICoding: {},
                     onOpenTools: openTools,
+                    onOpenPhotoText: { showsPhotoText = true },
                     offersAttachments: false,
                     offersCodingShortcut: false,
                     allowsDictation: !translator.isActive
@@ -1120,6 +1119,7 @@ private struct LegacyBundledChatView: View {
             voiceStarted = false
             voiceNotice = message
         }
+        .sheet(isPresented: $showsPhotoText) { LAMPhotoTextTool() }
         .fullScreenCover(isPresented: $showsVoice, onDismiss: stopVoice) {
             voicePanel.preferredColorScheme(colorScheme)
         }
@@ -1386,7 +1386,8 @@ private struct LegacyBundledChatView: View {
         let replyingAgent = activeAgent
         guard !busy, !clean.isEmpty else { return }
         if LAMChatQuickStart.answers(clean) {
-            let answer = LAMChatQuickStart.answer
+            LAMChatQuickStart.markPickerResolved()
+            let answer = LAMChatQuickStart.guide(lightweight: true)
             history.append(LegacyChatTurn(question: clean, answer: answer, agentName: AgentType.sarah.displayName),
                            to: conversationID)
             input = ""

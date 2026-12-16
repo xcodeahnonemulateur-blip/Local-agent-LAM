@@ -606,19 +606,41 @@ public final class AIService {
             contextualPrompt += "\n\nCONTEXTE PERTINENT :\n\(semantic)"
         }
 
-        QwenLocalCodeRuntime.shared.generate(
-            modelURL: modelURL,
-            system: system,
-            user: contextualPrompt,
-            maxTokens: SarahEnginePackInstaller.tier == "Performance" ? 384 : 192
-        ) { result in
-            completion(result.flatMap { output in
-                let cleaned = output.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard SarahChatPolicy.isExplicitCodingRequest(clean) || !SarahChatPolicy.looksLikeUnrequestedCode(cleaned) else {
-                    return .failure(NSError(domain: "SarahEngine", code: 422, userInfo: [NSLocalizedDescriptionKey: "Le modèle a produit du code au lieu d'une réponse."]))
+        let maxTokens = SarahEnginePackInstaller.tier == "Performance" ? 384 : 192
+        func generate(using url: URL, allowFallback: Bool) {
+            QwenLocalCodeRuntime.shared.generate(
+                modelURL: url,
+                system: system,
+                user: contextualPrompt,
+                maxTokens: maxTokens
+            ) { result in
+                if allowFallback, case let .failure(error) = result,
+                   Self.canRecoverConversationSetupFailure(error),
+                   let compact = LegacyBundledModel.locate(),
+                   compact.standardizedFileURL != url.standardizedFileURL {
+                    // The runtime has already unwound and freed the failed model/context.
+                    // Retry at most once, using the signed compact model packaged with the app.
+                    generate(using: compact, allowFallback: false)
+                    return
                 }
-                return .success(cleaned)
-            })
+                completion(result.flatMap { output in
+                    let cleaned = output.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard SarahChatPolicy.isExplicitCodingRequest(clean) || !SarahChatPolicy.looksLikeUnrequestedCode(cleaned) else {
+                        return .failure(NSError(domain: "SarahEngine", code: 422, userInfo: [NSLocalizedDescriptionKey: "Le modèle a produit du code au lieu d'une réponse."]))
+                    }
+                    return .success(cleaned)
+                })
+            }
+        }
+        generate(using: modelURL, allowFallback: true)
+    }
+
+    private static func canRecoverConversationSetupFailure(_ error: Error) -> Bool {
+        let runtimeError = error as NSError
+        guard runtimeError.domain == "SarahQwenRuntime" else { return false }
+        switch runtimeError.code {
+        case 1002, 1003, 1005: return true // Model, vocabulary, or context couldn't initialize.
+        default: return false
         }
     }
 

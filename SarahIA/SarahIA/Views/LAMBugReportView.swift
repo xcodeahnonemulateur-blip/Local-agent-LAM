@@ -779,9 +779,13 @@ private enum LAMBugReporter {
         // The feedback always belongs to this presenter; repeat shakes must not stack sheets.
         sheet.modalPresentationStyle = .pageSheet
         if let presentation = sheet.sheetPresentationController {
-            // Open halfway up. Keep the form scrollable without forcing it to expand.
+            // Use the system’s keyboard-aware sheet. Give larger text and short
+            // windows more room, without changing the report or the chat below.
+            let traits = window.traitCollection
+            let startsLarge = traits.preferredContentSizeCategory.isAccessibilityCategory
+                || traits.verticalSizeClass == .compact || window.bounds.height < 630
             presentation.detents = [.medium(), .large()]
-            presentation.selectedDetentIdentifier = .medium
+            presentation.selectedDetentIdentifier = startsLarge ? .large : .medium
             presentation.prefersGrabberVisible = true
             presentation.prefersScrollingExpandsWhenScrolledToEdge = false
         }
@@ -824,6 +828,7 @@ private final class LAMBugReportHost: UIHostingController<LAMBugReportView> {}
 private struct LAMBugReportView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @ScaledMetric(relativeTo: .body) private var reportEditorHeight: CGFloat = 62
     @AppStorage(LAMShakeReportPreference.key) private var shakeEnabled = true
     @ObservedObject var store: LAMReportDraftStore
     let captureUnavailable: Bool
@@ -860,7 +865,7 @@ private struct LAMBugReportView: View {
     var body: some View {
         NavigationView {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 12) {
                     if store.storageUnavailable {
                         Label("Sauvegarde locale indisponible sur cet appareil pour le moment.", systemImage: "exclamationmark.triangle")
                             .font(.footnote).foregroundColor(accentColor)
@@ -882,7 +887,8 @@ private struct LAMBugReportView: View {
                         .accessibilityIdentifier("lam.report.clearDraft")
                     }
                 }
-                .padding(18)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
                 .frame(maxWidth: 560)
                 .frame(maxWidth: .infinity)
             }
@@ -944,6 +950,8 @@ private struct LAMBugReportView: View {
         }
     }
 
+    private let captureTileSide: CGFloat = 68
+
     private var captureSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
@@ -955,7 +963,7 @@ private struct LAMBugReportView: View {
                                 showCapturePreview = true
                             } label: {
                                 Image(uiImage: image).resizable().scaledToFit()
-                                    .frame(width: 68, height: 82)
+                                    .frame(width: captureTileSide, height: captureTileSide)
                                     .accessibilityHidden(true)
                             }
                             .buttonStyle(.plain)
@@ -978,9 +986,32 @@ private struct LAMBugReportView: View {
                         .accessibilityLabel("Retirer la capture \(index + 1)")
                         .accessibilityIdentifier("lam.report.removeCapture.\(index + 1)")
                     }
-                    .frame(width: 68, height: 82)
+                    .frame(width: captureTileSide, height: captureTileSide)
                     .background(sheetColor, in: RoundedRectangle(cornerRadius: 9))
                     .clipShape(RoundedRectangle(cornerRadius: 9))
+                }
+
+                if shakeEnabled, !store.draft.isArmed, store.draft.captures.count < 2 {
+                    Button {
+                        if store.change(requireSave: true, { _ = $0.armCapture() }) {
+                            onDraftChange()
+                            dismiss()
+                        }
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 24, weight: .semibold))
+                            .foregroundColor(accentColor)
+                            .frame(width: captureTileSide, height: captureTileSide)
+                            .background(sheetColor, in: RoundedRectangle(cornerRadius: 9))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 9)
+                                    .strokeBorder(accentColor.opacity(0.35), lineWidth: 1)
+                            }
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(store.draft.captures.isEmpty ? "Ajouter une capture" : "Ajouter une 2ᵉ capture")
+                    .accessibilityIdentifier("lam.report.armCapture")
                 }
             }
             if captureUnavailable {
@@ -995,18 +1026,6 @@ private struct LAMBugReportView: View {
                     onDraftChange()
                 }
                 .accessibilityIdentifier("lam.report.cancelCapture")
-            } else if shakeEnabled, store.draft.captures.count < 2 {
-                Button {
-                    if store.change(requireSave: true, { _ = $0.armCapture() }) {
-                        onDraftChange()
-                        dismiss()
-                    }
-                } label: {
-                    Label(store.draft.captures.isEmpty ? "Ajouter une capture" : "Ajouter une 2ᵉ capture",
-                          systemImage: "plus.circle")
-                        .font(.subheadline.weight(.semibold))
-                }
-                .accessibilityIdentifier("lam.report.armCapture")
             }
         }
     }
@@ -1027,7 +1046,7 @@ private struct LAMBugReportView: View {
             VStack(alignment: .leading, spacing: 6) {
                 captureSection
                 editor
-                    .frame(height: 62)
+                    .frame(height: reportEditorHeight)
                     .accessibilityLabel("C’est quoi le problème ?")
                     .accessibilityIdentifier("lam.report.description")
             }

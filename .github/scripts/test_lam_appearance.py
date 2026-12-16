@@ -18,7 +18,7 @@ class AppearanceTests(unittest.TestCase):
         self.legacy = read("Views/LAMLegacyHomeView.swift")
         self.scene = read("SarahIAApp.swift")
         self.controls = self.shared.split("struct LAMAppearanceChoice:", 1)[1].split(
-            "struct LAMAppearanceSettingsView", 1
+            "struct LAMAppearanceSettingsToggle", 1
         )[0]
 
     def test_exactly_one_preference_and_explicit_confirmation(self):
@@ -52,12 +52,21 @@ class AppearanceTests(unittest.TestCase):
         self.assertIn("isPresented = false", prompt)
         self.assertNotIn("install()", prompt)
 
-    def test_chooser_follows_progress_and_can_be_reopened(self):
+    def test_chooser_follows_progress_and_settings_saves_immediately(self):
         engine = self.shared.split("struct SarahEngineInstallerView:", 1)[1]
         self.assertLess(engine.index("ProgressView(value:"), engine.index('LAMAppearanceChoice(title: "Apparence")'))
         self.assertIn("else { engine.install() }", engine)
         for source in (self.legacy, read("Views/SettingsView.swift")):
-            self.assertIn("destination: LAMAppearanceSettingsView()", source)
+            self.assertEqual(source.count("LAMAppearanceSettingsToggle()"), 1)
+            position = source.index("LAMAppearanceSettingsToggle()")
+            self.assertLess(position, source.index("destination: LAMLanguageSettingsView()", position))
+        toggle = self.shared.split("struct LAMAppearanceSettingsToggle", 1)[1].split(
+            "private struct LAMAppearancePromptModifier", 1
+        )[0]
+        self.assertIn("@AppStorage(LAMAppearance.storageKey)", toggle)
+        self.assertIn("Toggle(isOn: darkMode)", toggle)
+        self.assertIn("stored = $0 ? LAMAppearance.dark.rawValue : LAMAppearance.light.rawValue", toggle)
+        self.assertNotIn("Continuer", toggle)
         self.assertIn(".preferredColorScheme(colorScheme)", self.legacy)
         self.assertNotIn(r".environment(\.colorScheme, .dark)", self.legacy)
         self.assertIn("usesLightTextField: usesLightComposer", read("Views/MessageBar.swift"))

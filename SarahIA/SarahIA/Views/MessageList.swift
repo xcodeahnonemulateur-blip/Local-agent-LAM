@@ -124,36 +124,82 @@ public struct MessageList: View {
 @available(iOS 15.0, *)
 struct LAMChatWelcomeView: View {
     @AppStorage(LAMShakeReportPreference.key) private var shakeEnabled = true
+    @AppStorage(LAMChatQuickStart.pickerResolvedKey) private var guideResolved = false
     let onAskAboutAgents: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if shakeEnabled {
-                Label {
-                    Text("Vous pouvez secouer votre iPhone pour me signaler un bug et m’expliquer ce qui se passe.")
-                        .fixedSize(horizontal: false, vertical: true)
-                } icon: {
-                    Image(systemName: "iphone")
-                        .accessibilityHidden(true)
+        if shakeEnabled || !guideResolved {
+            VStack(alignment: .leading, spacing: 10) {
+                welcomeBubble
+
+                if !guideResolved {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Button {
+                            guideResolved = true
+                            onAskAboutAgents()
+                        } label: {
+                            choice(shakeEnabled ? "Oui, je veux découvrir Sarah" : "Oui, montre-moi ce que je peux faire",
+                                   accent: true)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("lam.chat.agent-help")
+
+                        Button {
+                            guideResolved = true
+                        } label: {
+                            choice(shakeEnabled ? "Non merci, je connais déjà" : "Pas maintenant",
+                                   accent: false)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("lam.chat.agent-help.skip")
+                    }
                 }
-                .font(.subheadline)
-                .foregroundColor(LAMInterfaceColors.ink)
-                .accessibilityIdentifier("lam.chat.shake-help")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var welcomeBubble: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Label("Sarah", systemImage: "sparkle")
+                .font(.subheadline.weight(.semibold))
+                .foregroundColor(LAMInterfaceColors.accent)
+
+            if shakeEnabled {
+                Text("Vous pouvez secouer votre iPhone pour me signaler un bug et m’expliquer ce qui se passe.")
+                    .accessibilityIdentifier("lam.chat.shake-help")
             }
 
-            Button(action: onAskAboutAgents) {
-                Text(LAMChatQuickStart.question)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundColor(LAMInterfaceColors.accent)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(minHeight: 44, alignment: .leading)
+            if !guideResolved {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Pour découvrir tout ce que tu peux faire dans LAM, demande-moi :")
+                    Text("« \(LAMChatQuickStart.question) »")
+                        .fontWeight(.semibold)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("lam.chat.agent-help-intro")
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("lam.chat.agent-help")
         }
+        .font(.subheadline)
+        .foregroundColor(LAMInterfaceColors.ink)
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.vertical, 12)
+        .background(LAMInterfaceColors.card, in: RoundedRectangle(cornerRadius: 19))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(LAMInterfaceColors.surface, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func choice(_ title: LocalizedStringKey, accent: Bool) -> some View {
+        Text(title)
+            .font(.body.weight(.semibold))
+            .foregroundColor(accent ? LAMInterfaceColors.accent : LAMInterfaceColors.ink)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .background(accent ? LAMInterfaceColors.rose : LAMInterfaceColors.surface,
+                        in: RoundedRectangle(cornerRadius: 16))
+            .contentShape(RoundedRectangle(cornerRadius: 16))
     }
 }

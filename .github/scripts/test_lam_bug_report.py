@@ -76,7 +76,7 @@ class BugReportContracts(unittest.TestCase):
         self.assertIn('TextField("Ton nom (facultatif)", text: name)', REPORT)
         self.assertIn('Text("Comment tu t’appelles ?")', REPORT)
         self.assertIn('Text("C’est quoi le problème ?")', REPORT)
-        self.assertIn('.frame(height: 62)', REPORT)
+        self.assertIn('.frame(height: reportEditorHeight)', REPORT)
         for channel in ("LAMBugReportShare", "UIActivityViewController", "ShareLink", "setToRecipients",
                         "openURL", "UIPasteboard", "identifierForVendor", "PHPhotoLibrary"):
             self.assertNotIn(channel, REPORT)
@@ -136,7 +136,7 @@ class BugReportContracts(unittest.TestCase):
         presentation = presentation.split("presenter.present(sheet", 1)[0]
         self.assertIn("sheet.modalPresentationStyle = .pageSheet", presentation)
         self.assertIn("presentation.detents = [.medium(), .large()]", presentation)
-        self.assertIn("presentation.selectedDetentIdentifier = .medium", presentation)
+        self.assertIn("presentation.selectedDetentIdentifier = startsLarge ? .large : .medium", presentation)
         self.assertIn("presentation.prefersGrabberVisible = true", presentation)
         self.assertIn("presentation.prefersScrollingExpandsWhenScrolledToEdge = false", presentation)
         self.assertIn("ScrollView {", REPORT.split("var body: some View", 1)[1])
@@ -163,7 +163,7 @@ class BugReportContracts(unittest.TestCase):
         present = REPORT.split("static func presentFromShake", 1)[1].split("private static func encodeCapture", 1)[0]
         self.assertLess(present.index("LAMShakeReportPreference.enabled()"), present.index("snapshot(window)"))
         self.assertIn("LAMShakeReportToggle(showsExplanation: true)", REPORT)
-        self.assertIn("else if shakeEnabled, store.draft.captures.count < 2", REPORT)
+        self.assertIn("if shakeEnabled, !store.draft.isArmed, store.draft.captures.count < 2", REPORT)
         for file in ("SettingsView.swift", "LAMLegacyHomeView.swift"):
             self.assertIn("LAMShakeReportToggle()", (APP / "Views" / file).read_text())
 
@@ -217,7 +217,11 @@ defaults.removePersistentDomain(forName: suite)
     def test_compact_capture_previews_do_not_rescale_attachment(self):
         part = REPORT.split("private var captureSection: some View")[1].split("private var fields: some View")[0]
         self.assertIn("HStack(alignment: .top", part)
-        self.assertIn(".frame(width: 68, height: 82)", part)
+        self.assertEqual(part.count(".frame(width: captureTileSide, height: captureTileSide)"), 3)
+        self.assertIn('Image(systemName: "plus")', part)
+        self.assertIn('accessibilityLabel(store.draft.captures.isEmpty', part)
+        self.assertIn('private let captureTileSide: CGFloat = 68', REPORT)
+        self.assertIn('preferredContentSizeCategory.isAccessibilityCategory', REPORT)
         self.assertIn("showCapturePreview = true", part)
         self.assertIn("ZStack(alignment: .topTrailing)", part)
         self.assertIn('Image(systemName: "xmark")', part)
