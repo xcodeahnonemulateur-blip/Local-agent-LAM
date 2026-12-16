@@ -95,7 +95,7 @@ class BugReportContracts(unittest.TestCase):
         self.assertIn('notice?.isHidden = true', REPORT)
 
     def test_pilot_sends_only_previewed_images_after_consent(self):
-        for marker in ('Button("Confirmer l’envoi") { beginPilotSend() }',
+        for marker in ('Button { beginPilotSend() } label: { sendLabel("Envoyer") }',
                        'for (index, capture) in draft.captures.enumerated()',
                        'screenshots: images.isEmpty ? nil : images',
                        'screenshots_approved: images.isEmpty ? nil : true',
@@ -112,12 +112,12 @@ class BugReportContracts(unittest.TestCase):
     def test_pilot_fails_closed_and_keeps_stable_bytes_until_receipt(self):
         disabled = without_pilot_flags(REPORT)
         for marker in ("https://lam-bug-relay.yoelcohen069.workers.dev", "LAMRelayPilot.enroll",
-                       "LAMRelayPilot.send", "SecureField", "X-LAM-Device"):
+                       "LAMRelayPilot.send", "DCAppAttestService", "X-LAM-Device"):
             self.assertNotIn(marker, disabled)
             self.assertIn(marker, REPORT)
         for marker in ("completionHandler(nil)", "URLSessionConfiguration.ephemeral",
                        "kSecAttrAccessibleWhenUnlockedThisDeviceOnly", "SecureEnclave.isAvailable",
-                       'case enroll = "/v1/enroll", reports = "/v1/reports"',
+                       'case challenge = "/v1/attest/challenge", enroll = "/v1/attest/enroll", reports = "/v1/reports"',
                        "uuidString.lowercased()", "$0.delivery = delivery",
                        "delivery.deviceID == credential.deviceID", "body: delivery.body",
                        'sendLabel("Envoyer")', 'host + endpoint.rawValue'):
@@ -130,6 +130,24 @@ class BugReportContracts(unittest.TestCase):
         self.assertIn("let screenshots_approved: Bool?", body)
         self.assertIn("sent_by_user = true", body)
         self.assertNotIn("SLACK_BOT_TOKEN", REPORT)
+
+    def test_device_attestation_is_silent_and_starts_only_after_send(self):
+        for removed in ("Code d’invitation", "LAM-Invite", "showPilotConsent", "SecureField"):
+            self.assertNotIn(removed, REPORT)
+        self.assertIn("guard service.isSupported", REPORT)
+        self.assertIn('Data(["LAM-ATTEST/1", challenge, key].joined(separator:', REPORT)
+        self.assertIn("service.attestKey(keyID, clientDataHash: Data(SHA256.hash(data: clientData)))", REPORT)
+        self.assertEqual(REPORT.count("try await LAMRelayPilot.enroll()"), 1)
+        self.assertIn("En appuyant sur Envoyer", REPORT)
+
+    def test_compact_capture_previews_do_not_rescale_attachment(self):
+        part = REPORT.split("private var captureSection: some View")[1].split("private var fields: some View")[0]
+        self.assertIn("HStack(alignment: .top", part)
+        self.assertIn(".frame(width: 68, height: 82)", part)
+        self.assertIn("showCapturePreview = true", part)
+        self.assertNotIn("pngForUpload", part)
+        self.assertIn("for (index, capture) in draft.captures.enumerated()", REPORT)
+        self.assertIn("guard let png = pngForUpload(capture)", REPORT)
 
     @unittest.skipUnless(shutil.which("swift"), "Swift indisponible")
     def test_outgoing_png_removes_metadata_and_refuses_unsafe_layout(self):
