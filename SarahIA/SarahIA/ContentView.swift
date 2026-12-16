@@ -21,6 +21,7 @@ public struct ContentView: View {
     @StateObject private var viewModel = ChatViewModel()
     @State private var isShowingSettings = false
     @State private var didRequestVoiceTestFromSettings = false
+    @State private var didRequestTranslationFromSettings = false
     @State private var drawerDragProgress: CGFloat?
     @State private var drawerDragOrigin: CGFloat = 0
     @State private var drawerLastTranslation: CGFloat = 0
@@ -113,12 +114,20 @@ public struct ContentView: View {
             voiceSheetContent
         }
         .fullScreenCover(isPresented: $isShowingSettings, onDismiss: {
-            guard didRequestVoiceTestFromSettings else { return }
-            didRequestVoiceTestFromSettings = false
-            viewModel.requestVoiceModeFromButton()
+            if didRequestTranslationFromSettings {
+                didRequestTranslationFromSettings = false
+                NotificationCenter.default.post(name: .sarahPresentLiveTranslation, object: nil)
+            } else if didRequestVoiceTestFromSettings {
+                didRequestVoiceTestFromSettings = false
+                viewModel.requestVoiceModeFromButton()
+            }
         }) {
             SettingsView(viewModel: viewModel, onTestVoice: {
                 didRequestVoiceTestFromSettings = true
+                isShowingSettings = false
+            }, onOpenTranslateLive: {
+                // Wait for this entire cover to dismiss, not just its nested Skills page.
+                didRequestTranslationFromSettings = true
                 isShowingSettings = false
             })
         }
@@ -186,6 +195,7 @@ public struct ContentView: View {
         // reste au premier plan. En arrière-plan on rend le micro à iOS.
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
             didRequestVoiceTestFromSettings = false
+            didRequestTranslationFromSettings = false
             viewModel.isShowingVoiceOrbModal = false
             if viewModel.isContinuousConversationActive {
                 viewModel.stopVoiceConversation()

@@ -37,13 +37,21 @@ public struct ChatScreenView: View {
     }
 
     /// Le mode vocal et la traduction ne doivent jamais ouvrir deux micros simultanément.
-    private func presentContinuousTranslation() {
+    private func presentContinuousTranslation(afterSystemDismissal: Bool = false) {
+        guard !isShowingLiveTranslation else { return }
         let session = LiveTranslationSession.shared
         let startedOnWatch = session.isActive && session.microphoneSource == .watch
+        let needsDismissal = afterSystemDismissal || isShowingSettings ||
+            viewModel.isShowingVoiceOrbModal || isShowingAgentChat
         viewModel.stopVoiceConversation()
         viewModel.isShowingVoiceOrbModal = false
         isShowingAgentChat = false
-        // Laisser à SwiftUI le temps de fermer les feuilles avant le plein écran.
+        // Normal entry: open immediately without touching the microphone.
+        guard needsDismissal else {
+            isShowingLiveTranslation = true
+            return
+        }
+        // UIKit system sheets/alerts can still be animating while their callbacks run.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
             if startedOnWatch && (!session.isActive || session.microphoneSource != .watch) { return }
             isShowingLiveTranslation = true
@@ -73,7 +81,7 @@ public struct ChatScreenView: View {
         LiveTranslationSession.shared.setLanguages(
             LiveLanguagePair(sourceLanguage: language, targetLanguage: "fr", isVoiceEnabled: true)
         )
-        presentContinuousTranslation()
+        presentContinuousTranslation(afterSystemDismissal: true)
     }
 
     private func analyzeSelectedPhoto(_ item: PhotosPickerItem?) {
@@ -282,11 +290,10 @@ public struct ChatScreenView: View {
         }
         .onAppear(perform: presentPinnedStudioAttachment)
         .onChange(of: viewModel.isTyping) { if !$0 { presentPinnedStudioAttachment() } }
-        .onReceive(NotificationCenter.default.publisher(for: .sarahPresentLiveTranslation)) { _ in
-            // Si la Watch a démarré, la session existe déjà : afficher simplement.
-            if !isShowingLiveTranslation {
-                presentContinuousTranslation()
-            }
+        .onReceive(NotificationCenter.default.publisher(for: .sarahPresentLiveTranslation)) { notice in
+            // A Watch notification tap can also dismiss the root Settings or installer cover.
+            let closesRootCover = notice.userInfo?["watchNotificationTap"] as? Bool == true
+            presentContinuousTranslation(afterSystemDismissal: closesRootCover)
         }
         .onChange(of: viewModel.bureauWebsiteRequest?.messageID) { id in
             if id != nil { keyboard.dismiss() }
@@ -326,7 +333,7 @@ public struct ChatScreenView: View {
                 message: Text("Outils et agents"),
                 buttons: [
                     .default(Text("🌐 Traduction en direct")) {
-                        presentContinuousTranslation()
+                        presentContinuousTranslation(afterSystemDismissal: true)
                     },
                     .default(Text("💻 Studio Raphaël")) {
                         viewModel.activeAgent = .esther
