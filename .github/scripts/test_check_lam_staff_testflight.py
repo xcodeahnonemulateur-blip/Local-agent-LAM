@@ -1,10 +1,10 @@
 import unittest
 from check_lam_staff_testflight import APP, only_owner
-OWNER="owner@example.test"
+OWNER="owner"
 GROUPS=f"/apps/{APP}/betaGroups?limit=200"
 def group(i,auto=False,internal=True):
     return {"id":i,"attributes":{"isInternalGroup":internal,"hasAccessToAllBuilds":auto}}
-def person(i,email=OWNER):
+def person(i,email="owner@example.test"):
     return {"id":i,"attributes":{"email":email}}
 def data(groups,assigned=(),direct=(),members=None):
     rows={GROUPS:{"data":groups},"/builds/build/betaGroups?limit=200":{"data":list(assigned)},
@@ -16,7 +16,7 @@ def data(groups,assigned=(),direct=(),members=None):
 class AudienceTests(unittest.TestCase):
     def test_owner_only_in_group_and_direct(self):
         g=group("mine")
-        rows=data([g],[g],[person("owner")],{"mine":[person("owner",OWNER.upper())]})
+        rows=data([g],[g],[person("owner")],{"mine":[person("owner","OWNER@example.test")]})
         self.assertTrue(only_owner(rows.__getitem__,OWNER,"build"))
     def test_automatic_group_can_leak_before_assignment(self):
         rows=data([group("auto",auto=True)],members={"auto":[person("other","stranger@example.test")]})
@@ -31,6 +31,9 @@ class AudienceTests(unittest.TestCase):
     def test_no_assignment_not_installable(self):
         rows=data([group("future")])
         self.assertFalse(only_owner(rows.__getitem__,OWNER,"build"))
+    def test_external_group_has_no_automatic_field(self):
+        rows=data([{"id":"external","attributes":{"isInternalGroup":False}}])
+        self.assertFalse(only_owner(rows.__getitem__,OWNER))
     def test_partial_pagination_fails_closed(self):
         rows={GROUPS:{"data":[],"links":{"next":"next-page"}}}
         with self.assertRaisesRegex(ValueError,"paginated"): only_owner(rows.__getitem__,OWNER)
@@ -39,5 +42,5 @@ class AudienceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"incomplete"): only_owner(rows.__getitem__,OWNER)
     def test_duplicate_email_does_not_count_as_single_tester(self):
         rows=data([],direct=[person("one"),person("two")])
-        with self.assertRaisesRegex(ValueError,"multiple"): only_owner(rows.__getitem__,OWNER,"build")
+        with self.assertRaisesRegex(ValueError,"not limited"): only_owner(rows.__getitem__,OWNER,"build")
 if __name__=="__main__": unittest.main()

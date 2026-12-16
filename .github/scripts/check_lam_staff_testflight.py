@@ -9,7 +9,7 @@ BASE = "https://api.appstoreconnect.apple.com/v1"
 
 APP = "6836798813"
 IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{1,100}\Z")
-MAIL = re.compile(r"[^\s@]+@[^\s@]+\Z")
+OWNER_TESTER_ID = "e19699f0-fa82-4f08-b98c-373a8e7b5a37"
 
 
 def get_id(record):
@@ -30,9 +30,8 @@ def items(read, path):
 
 
 def only_owner(read, owner, build=None):
-    if not MAIL.fullmatch(owner) or len(owner)>254:
+    if not IDENTIFIER.fullmatch(owner):
         raise ValueError("missing owner allowlist")
-    owner = owner.casefold()
     groups = items(read, f"/apps/{APP}/betaGroups?limit=200")
     assigned = set()
     if build is not None:
@@ -42,16 +41,16 @@ def only_owner(read, owner, build=None):
     reachable = set()
     def check_testers(rows):
         for tester in rows:
-            address = tester["attributes"].get("email")
-            if not isinstance(address,str) or address.casefold() != owner:
+            tester_id=get_id(tester)
+            if tester_id != owner:
                 raise ValueError("test audience is not limited to owner")
-            reachable.add(get_id(tester))
+            reachable.add(tester_id)
     for group in groups:
         gid=get_id(group)
         attrs=group["attributes"]
         internal=attrs.get("isInternalGroup")
         auto=attrs.get("hasAccessToAllBuilds")
-        if type(internal) is not bool or type(auto) is not bool:
+        if type(internal) is not bool or (internal and type(auto) is not bool):
             raise ValueError("incomplete distribution settings")
         if gid in assigned and not internal:
             raise ValueError("external group assigned to Staff")
@@ -91,7 +90,7 @@ if __name__=="__main__":
         build=sys.argv[1] if len(sys.argv)>1 else None
         if build is not None and not IDENTIFIER.fullmatch(build):
             raise ValueError("invalid build ID")
-        assigned=only_owner(live_read,os.environ["LAM_STAFF_OWNER_TESTFLIGHT_EMAIL"],build)
+        assigned=only_owner(live_read,OWNER_TESTER_ID,build)
         if build is not None and not assigned:
             raise ValueError("owner has not been assigned")
         print("Audience TestFlight vérifiée : aucun autre compte.")
