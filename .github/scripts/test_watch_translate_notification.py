@@ -42,7 +42,17 @@ class WatchNotificationContract(unittest.TestCase):
         for marker in (".startFromWatch(", ".startFromPhone(", ".sendMessage(", ".setActive("):
             self.assertNotIn(marker, tap)
         self.assertIn('notice.userInfo?["watchNotificationTap"]', MODERN)
-        self.assertIn("!openedWatchNotification && !engine.isInstalled", MODERN)
+        # A Watch notification takes precedence over startup installer/appearance UI.
+        handler = MODERN.split("publisher(for: .sarahPresentLiveTranslation)", 1)[1].split(".onReceive(", 1)[0]
+        self.assertIn("openedWatchNotification = true", handler)
+        for dismiss in ("showAppearancePrompt = false", "showEngineInstaller = false"):
+            self.assertIn(dismiss, handler)
+        startup = MODERN.split("DispatchQueue.main.asyncAfter(deadline: .now() + 1.35)", 1)[1].split(
+            "startupEngineDecisionResolved = true", 1
+        )[0]
+        self.assertIn("!openedWatchNotification", startup)
+        self.assertIn("!LiveTranslationSession.shared.isActive", startup)
+        self.assertLess(startup.index("!openedWatchNotification"), startup.index("showEngineInstaller = true"))
         self.assertIn("guard fromWatchNotice ||", LEGACY)
 
 
