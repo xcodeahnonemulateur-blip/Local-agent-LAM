@@ -1043,19 +1043,36 @@ private struct LAMBugReportView: View {
                 .accessibilityIdentifier("lam.report.name")
             Text("C’est quoi le problème ?")
                 .font(.caption).foregroundColor(accentColor)
-            VStack(alignment: .leading, spacing: 6) {
-                captureSection
-                editor
-                    .frame(height: reportEditorHeight)
-                    .accessibilityLabel("C’est quoi le problème ?")
-                    .accessibilityIdentifier("lam.report.description")
-            }
-            .padding(8)
-            .background(fieldColor, in: RoundedRectangle(cornerRadius: 12))
+            editor
+                .frame(height: reportEditorHeight)
+                .padding(6)
+                .background(fieldColor, in: RoundedRectangle(cornerRadius: 12))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12)
+                        .strokeBorder(accentColor.opacity(0.35), lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+                .accessibilityLabel("C’est quoi le problème ?")
+                .accessibilityIdentifier("lam.report.description")
+            captureSection
         }
     }
 
-    @ViewBuilder private var editor: some View {
+    private var editor: some View {
+        editableMessage
+            .overlay(alignment: .topLeading) {
+                if store.draft.message.isEmpty {
+                    Text("Décris le problème…")
+                        .foregroundColor(accentColor)
+                        .padding(.leading, 5)
+                        .padding(.top, 8)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+    }
+
+    @ViewBuilder private var editableMessage: some View {
         if #available(iOS 16.0, *) {
             TextEditor(text: message).scrollContentBackground(.hidden)
         } else {

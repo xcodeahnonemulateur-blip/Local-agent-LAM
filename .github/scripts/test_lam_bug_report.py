@@ -226,10 +226,21 @@ defaults.removePersistentDomain(forName: suite)
         self.assertIn("ZStack(alignment: .topTrailing)", part)
         self.assertIn('Image(systemName: "xmark")', part)
         fields = REPORT.split("private var fields: some View")[1].split("private var editor: some View")[0]
-        self.assertLess(fields.index("captureSection"), fields.index("editor"))
+        self.assertLess(fields.index("editor"), fields.index("captureSection"))
         self.assertNotIn("pngForUpload", part)
         self.assertIn("for (index, capture) in draft.captures.enumerated()", REPORT)
         self.assertIn("guard let png = pngForUpload(capture)", REPORT)
+
+    def test_description_editor_is_prominent_and_placeholder_does_not_intercept_input(self):
+        fields = REPORT.split("private var fields: some View")[1].split("private var editor: some View")[0]
+        self.assertLess(fields.index("lam.report.name"), fields.index("lam.report.description"))
+        self.assertLess(fields.index("lam.report.description"), fields.index("captureSection"))
+        self.assertIn(".strokeBorder(accentColor.opacity(0.35)", fields)
+        editor = REPORT.split("private var editor: some View")[1].split("private var sendSection: some View")[0]
+        for marker in ('if store.draft.message.isEmpty', 'Text("Décris le problème…")',
+                       '.allowsHitTesting(false)', '.accessibilityHidden(true)', 'TextEditor(text: message)'):
+            self.assertIn(marker, editor)
+        self.assertIn("if #available(iOS 16.0, *)", editor)
 
     @unittest.skipUnless(shutil.which("swift"), "Swift indisponible")
     def test_outgoing_png_removes_metadata_and_refuses_unsafe_layout(self):
