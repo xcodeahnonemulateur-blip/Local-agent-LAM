@@ -49,7 +49,7 @@ class BugReportContracts(unittest.TestCase):
         self.assertEqual(REPORT.count("LAMBugReporter.presentFromShake(in: self)"), 1)
         self.assertRegex(REPORT, r"if shake\.observe\([^\n]*\) \{\n\s*LAMBugReporter\.presentFromShake\(in: self\)")
         self.assertNotIn("static func present()", REPORT)
-        for removed in ("lam.report.shakeEnabled", "motionEnded", "applicationSupportsShakeToEdit"):
+        for removed in ("motionEnded", "applicationSupportsShakeToEdit"):
             self.assertNotIn(removed, REPORT)
 
     def test_single_detector_with_local_optional_snapshot(self):
@@ -78,7 +78,7 @@ class BugReportContracts(unittest.TestCase):
         self.assertIn('Text("C’est quoi le problème ?")', REPORT)
         self.assertIn('.frame(height: 62)', REPORT)
         for channel in ("LAMBugReportShare", "UIActivityViewController", "ShareLink", "setToRecipients",
-                        "openURL", "UIPasteboard", "UserDefaults", "identifierForVendor", "PHPhotoLibrary"):
+                        "openURL", "UIPasteboard", "identifierForVendor", "PHPhotoLibrary"):
             self.assertNotIn(channel, REPORT)
         self.assertNotIn("URLSession", without_pilot_flags(REPORT))
 
@@ -149,6 +149,42 @@ class BugReportContracts(unittest.TestCase):
         self.assertLess(confirmed.index("$0.delivery?.confirmed = true"), confirmed.index("dismiss()"))
         self.assertNotIn("store.clear()", confirmed)
         self.assertNotIn("dismiss()", send.split("case .unconfirmed:", 1)[1])
+
+    def test_shake_toggle_blocks_capture_and_can_be_reenabled_in_both_settings(self):
+        prefs = REPORT.split("// MARK: - Report gesture preference", 1)[1]
+        self.assertIn('defaults.object(forKey: key) as? Bool ?? true', prefs)
+        self.assertIn('@AppStorage(LAMShakeReportPreference.key) private var enabled = true', prefs)
+        self.assertIn('NotificationCenter.default.post(name: LAMShakeReportPreference.didChange', prefs)
+        start = REPORT.split("func startReportMotion()", 1)[1].split("func stopReportMotion()", 1)[0]
+        self.assertLess(start.index("LAMShakeReportPreference.enabled()"), start.index("motion.startDeviceMotionUpdates()"))
+        change = REPORT.split("private func reportShakePreferenceDidChange", 1)[1].split("func syncArmedNotice", 1)[0]
+        for marker in ("startReportMotion()", "stopReportMotion()", "$0.isArmed = false"):
+            self.assertIn(marker, change)
+        present = REPORT.split("static func presentFromShake", 1)[1].split("private static func encodeCapture", 1)[0]
+        self.assertLess(present.index("LAMShakeReportPreference.enabled()"), present.index("snapshot(window)"))
+        self.assertIn("LAMShakeReportToggle(showsExplanation: true)", REPORT)
+        self.assertIn("else if shakeEnabled, store.draft.captures.count < 2", REPORT)
+        for file in ("SettingsView.swift", "LAMLegacyHomeView.swift"):
+            self.assertIn("LAMShakeReportToggle()", (APP / "Views" / file).read_text())
+
+    @unittest.skipUnless(shutil.which("swift"), "Swift indisponible")
+    def test_shake_preference_defaults_on_and_persists_off_until_reenabled(self):
+        source = REPORT.split("// MARK: - Report gesture preference (Foundation-only fixture)")[1]
+        source = source.split("// MARK: - Report gesture control")[0]
+        fixture = r"""
+let suite = "lam.report.test." + UUID().uuidString
+let defaults = UserDefaults(suiteName: suite)!
+precondition(LAMShakeReportPreference.enabled(in: defaults))
+defaults.set(false, forKey: LAMShakeReportPreference.key)
+precondition(!LAMShakeReportPreference.enabled(in: UserDefaults(suiteName: suite)!))
+defaults.set(true, forKey: LAMShakeReportPreference.key)
+precondition(LAMShakeReportPreference.enabled(in: UserDefaults(suiteName: suite)!))
+defaults.removePersistentDomain(forName: suite)
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            case = Path(tmp) / "main.swift"
+            case.write_text("import Foundation\n" + source + fixture)
+            subprocess.run(["swift", str(case)], check=True, timeout=30)
 
     def test_device_attestation_is_silent_and_starts_only_after_send(self):
         for removed in ("Code d’invitation", "LAM-Invite", "showPilotConsent", "SecureField"):
