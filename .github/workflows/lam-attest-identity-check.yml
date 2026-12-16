@@ -1,0 +1,41 @@
+name: Vérifier l’identité App Attest de LAM en lecture seule
+on:
+  push:
+    branches: [ci/lam-attest-identity-check]
+    paths: [.github/workflows/lam-attest-identity-check-trigger]
+permissions: {}
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Lire l’identifiant public de l’app sans changer le compte
+        env:
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/lam-identity"
+          "$RUNNER_TEMP/lam-identity/bin/python" -m pip --quiet install 'PyJWT[crypto]==2.10.1' 'requests==2.32.3'
+          "$RUNNER_TEMP/lam-identity/bin/python" - <<'PY'
+          import base64, os, re, time
+          import jwt, requests
+          key = os.environ["APP_STORE_CONNECT_PRIVATE_KEY"]
+          if "BEGIN PRIVATE KEY" not in key:
+              key = base64.b64decode(key).decode()
+          now = int(time.time())
+          auth = jwt.encode({"iss": os.environ["APP_STORE_CONNECT_ISSUER_ID"], "iat": now,
+                             "exp": now + 600, "aud": "appstoreconnect-v1"},
+                            key, algorithm="ES256", headers={"kid": os.environ["APP_STORE_CONNECT_KEY_ID"], "typ": "JWT"})
+          result = requests.get("https://api.appstoreconnect.apple.com/v1/bundleIds",
+                                params={"filter[identifier]": "com.localagentllm.apple", "limit": 4},
+                                headers={"Authorization": "Bearer " + auth}, timeout=30, allow_redirects=False)
+          if result.status_code != 200: raise SystemExit(f"État Apple non vérifié (HTTP {result.status_code}).")
+          matches=[b for b in result.json().get("data",[]) if b.get("attributes",{}).get("identifier")=="com.localagentllm.apple"]
+          if len(matches)!=1: raise SystemExit("Identifiant LAM non confirmé.")
+          seed=matches[0]["attributes"].get("seedId")
+          if not isinstance(seed,str) or not re.fullmatch(r"[A-Z0-9]{10}",seed):
+              raise SystemExit("Préfixe public de l’identifiant signé non confirmé.")
+          print("Préfixe public App Attest vérifié :",seed)
+          PY
