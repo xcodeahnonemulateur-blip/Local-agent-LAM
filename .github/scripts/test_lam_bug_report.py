@@ -131,6 +131,15 @@ class BugReportContracts(unittest.TestCase):
         self.assertIn("sent_by_user = true", body)
         self.assertNotIn("SLACK_BOT_TOKEN", REPORT)
 
+    def test_sheet_closes_only_after_the_matching_report_is_confirmed(self):
+        send = REPORT.split("private func beginPilotSend()", 1)[1]
+        self.assertEqual(send.count("dismiss()"), 1)
+        confirmed = send.split("case .confirmed:", 1)[1].split("case .unconfirmed:", 1)[0]
+        self.assertIn("guard store.draft.delivery?.id == delivery.id else { return }", confirmed)
+        self.assertLess(confirmed.index("$0.delivery?.confirmed = true"), confirmed.index("dismiss()"))
+        self.assertNotIn("store.clear()", confirmed)
+        self.assertNotIn("dismiss()", send.split("case .unconfirmed:", 1)[1])
+
     def test_device_attestation_is_silent_and_starts_only_after_send(self):
         for removed in ("Code d’invitation", "LAM-Invite", "showPilotConsent", "SecureField"):
             self.assertNotIn(removed, REPORT)
