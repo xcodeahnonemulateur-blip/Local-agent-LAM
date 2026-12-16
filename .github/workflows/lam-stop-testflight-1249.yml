@@ -1,0 +1,26 @@
+name: Arrêter uniquement la compilation LAM 1249
+on:
+  push:
+    branches: [ci/lam-github-testflight-1249]
+    paths: [.github/workflows/lam-stop-testflight-1249.yml]
+permissions:
+  actions: write
+jobs:
+  cancel:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Annuler uniquement le run 1249 autorisé
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/actions/runs/49764749981"
+          run="$(gh api "$api")"
+          jq -e '.head_branch == "ci/lam-github-testflight-1249" and .head_sha == "c67186312ddfcbc9d1c7d9bdfc79a512a3feef8e"' <<< "$run" >/dev/null
+          if [[ "$(jq -r '.status' <<< "$run")" == completed ]]; then
+            jq -r '.conclusion' <<< "$run"
+            exit 0
+          fi
+          gh api --method POST "$api/cancel" --silent
