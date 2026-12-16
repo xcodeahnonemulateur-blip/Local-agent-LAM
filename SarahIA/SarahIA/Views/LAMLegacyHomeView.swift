@@ -382,6 +382,10 @@ struct LAMLegacyHomeView: View {
                             Label("Langue", systemImage: "globe")
                         }
                         .accessibilityIdentifier("lam.settings.language")
+                        NavigationLink(destination: LAMNicknameSettingsView()) {
+                            Label("Prénom ou pseudo", systemImage: "person.crop.circle")
+                        }
+                        .accessibilityIdentifier("lam.settings.nickname")
                     }
                     Section("Cet iPhone") {
                         Label(SarahEnginePackInstaller.detectedDeviceName, systemImage: "iphone")
@@ -389,6 +393,14 @@ struct LAMLegacyHomeView: View {
                         LAMShakeReportToggle()
                     }
                     Section("Local Agent") {
+                        #if LAM_STAFF_PILOT
+                        if LAMStaffPilot.endpoint != nil {
+                            NavigationLink(destination: LAMStaffView()) {
+                                Label("Staff", systemImage: "lock.shield.fill")
+                            }
+                            .accessibilityIdentifier("lam.settings.staff")
+                        }
+                        #endif
                         NavigationLink(destination: SarahEngineInstallerView(engine: SarahEnginePackInstaller.shared)) {
                             Label("Sarah Engine", systemImage: "cpu")
                         }

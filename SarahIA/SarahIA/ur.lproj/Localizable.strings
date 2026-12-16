@@ -199,3 +199,23 @@
 "pack.Optimisé" = "آپٹمائزڈ";
 "lam.settings.dark_mode" = "گہری تھیم";
 "Décris le problème…" = "مسئلے کی وضاحت کریں…";
+
+"Tu veux que je t’appelle par un prénom ou un pseudo ?" = "کیا میں آپ کو آپ کے نام یا عرف سے پکاروں؟";
+"Oui" = "ہاں";
+"Non, merci" = "نہیں، شکریہ";
+"Bonjour, %@ !" = "سلام، %@!";
+"Prénom ou pseudo" = "نام یا عرف";
+"Enregistré sur cet iPhone. Si tu envoies un signalement, ce nom peut être joint au rapport." = "یہ اس iPhone پر محفوظ ہے۔ اگر آپ خرابی کی رپورٹ بھیجیں تو نام اس میں شامل ہو سکتا ہے۔";
+"Impossible d’enregistrer ce nom sur cet iPhone. Réessaie." = "اس iPhone پر نام محفوظ نہیں ہو سکا۔ دوبارہ کوشش کریں۔";
+"Enregistrer" = "محفوظ کریں";
+"Supprimer le prénom ou pseudo" = "نام یا عرف حذف کریں";
+"Impossible de supprimer ce nom. Réessaie." = "نام حذف نہیں ہو سکا۔ دوبارہ کوشش کریں۔";
+"Supprimer le prénom ou pseudo ?" = "کیا نام یا عرف حذف کریں؟";
+"Personnaliser l’accueil de Sarah" = "سارہ کے استقبالیہ کو ذاتی بنائیں";
+"Nom" = "نام";
+"Sans nom" = "بغیر نام کے";
+"Nom joint au signalement" = "رپورٹ کے ساتھ شامل نام";
+"Le nom peut être modifié dans Réglages." = "آپ ترتیبات میں اپنا نام بدل سکتے ہیں۔";
+"Limite atteinte. Tu peux réessayer après :" = "حد پوری ہو گئی۔ دوبارہ کوشش کرنے کا وقت:";
+"Ton brouillon est conservé." = "آپ کا مسودہ محفوظ ہے۔";
+"Le serveur a bloqué les signalements de cette installation. Ton brouillon est conservé." = "سرور نے اس انسٹالیشن سے رپورٹ بھیجنے پر پابندی لگا دی ہے۔ آپ کا مسودہ محفوظ ہے۔";

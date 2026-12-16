@@ -199,3 +199,23 @@
 "pack.Optimisé" = "Optimisé";
 "lam.settings.dark_mode" = "Thème sombre";
 "Décris le problème…" = "Décris le problème…";
+
+"Tu veux que je t’appelle par un prénom ou un pseudo ?" = "Tu veux que je t’appelle par un prénom ou un pseudo ?";
+"Oui" = "Oui";
+"Non, merci" = "Non, merci";
+"Bonjour, %@ !" = "Bonjour, %@ !";
+"Prénom ou pseudo" = "Prénom ou pseudo";
+"Enregistré sur cet iPhone. Si tu envoies un signalement, ce nom peut être joint au rapport." = "Enregistré sur cet iPhone. Si tu envoies un signalement, ce nom peut être joint au rapport.";
+"Impossible d’enregistrer ce nom sur cet iPhone. Réessaie." = "Impossible d’enregistrer ce nom sur cet iPhone. Réessaie.";
+"Enregistrer" = "Enregistrer";
+"Supprimer le prénom ou pseudo" = "Supprimer le prénom ou pseudo";
+"Impossible de supprimer ce nom. Réessaie." = "Impossible de supprimer ce nom. Réessaie.";
+"Supprimer le prénom ou pseudo ?" = "Supprimer le prénom ou pseudo ?";
+"Personnaliser l’accueil de Sarah" = "Personnaliser l’accueil de Sarah";
+"Nom" = "Nom";
+"Sans nom" = "Sans nom";
+"Nom joint au signalement" = "Nom joint au signalement";
+"Le nom peut être modifié dans Réglages." = "Le nom peut être modifié dans Réglages.";
+"Limite atteinte. Tu peux réessayer après :" = "Limite atteinte. Tu peux réessayer après :";
+"Ton brouillon est conservé." = "Ton brouillon est conservé.";
+"Le serveur a bloqué les signalements de cette installation. Ton brouillon est conservé." = "Le serveur a bloqué les signalements de cette installation. Ton brouillon est conservé.";

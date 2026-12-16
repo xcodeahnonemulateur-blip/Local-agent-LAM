@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		AD1252000000000000000002 /* LAMStaffView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD1252000000000000000001 /* LAMStaffView.swift */; };
         F0B111000000000000000002 /* StudioPhone in Resources */ = {isa = PBXBuildFile; fileRef = F0B111000000000000000001 /* StudioPhone */; };
 		10CA1100B1A2026121020000 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 10CA1100B1A2026121010000 /* Localizable.strings */; };
 		B173D663293D10285765CC91 /* LAMAppStudioView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2D163DF49CA519CBA5AD920 /* LAMAppStudioView.swift */; };
@@ -131,6 +132,7 @@ D1000000000000000000000D /* PBXContainerItemProxy */ = {isa = PBXContainerItemPr
 		E60000000000000000000010 /* PBXContainerItemProxy */ = {isa = PBXContainerItemProxy; containerPortal = A1B2C3D40006000100000001; proxyType = 1; remoteGlobalIDString = E6000000000000000000000E; remoteInfo = SarahPackActivity; };
 /* End PBXContainerItemProxy section */
 /* Begin PBXFileReference section */
+		AD1252000000000000000001 /* LAMStaffView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LAMStaffView.swift; sourceTree = "<group>"; };
         F0B111000000000000000001 /* StudioPhone */ = {isa = PBXFileReference; lastKnownFileType = folder; path = SarahIA/Resources/StudioPhone; sourceTree = SOURCE_ROOT; };
 		10CA1100B1A20261210E0000 /* ur */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ur; path = ur.lproj/Localizable.strings; sourceTree = "<group>"; };
 		10CA1100B1A20261210A0000 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/Localizable.strings; sourceTree = "<group>"; };
@@ -388,6 +390,7 @@ D10000000000000000000006 /* SarahWatchBridge.swift */,
 				A1B2C3D40002000100000018 /* MemoryVaultView.swift */,
 				A1B2C3D40002000100000019 /* SettingsView.swift */,
 				A4F15C780E694B0AAB160001 /* LAMBugReportView.swift */,
+				AD1252000000000000000001 /* LAMStaffView.swift */,
 				A1B2C3D40002000100000030 /* SidebarView.swift */,
 				E2D163DF49CA519CBA5AD920 /* LAMAppStudioView.swift */,
 				A17A011600191A17A0116002 /* LAMNativePhoneSimulator.swift */,
@@ -561,6 +564,7 @@ D1000000000000000000000A /* Sources Watch */ = {isa = PBXSourcesBuildPhase; buil
 				A1B2C3D40001000100000018 /* MemoryVaultView.swift in Sources */,
 				A1B2C3D40001000100000019 /* SettingsView.swift in Sources */,
 				A4F15C780E694B0AAB160002 /* LAMBugReportView.swift in Sources */,
+				AD1252000000000000000002 /* LAMStaffView.swift in Sources */,
 				A1B2C3D4000100010000001E /* LocalNeuralIntelligenceEngine.swift in Sources */,
 				A1B2C3D4000100010000008A /* AdvancedVisionEngine.swift in Sources */,
 				A1B2C3D4000100010000008B /* OpenSourceMusicEngine.swift in Sources */,

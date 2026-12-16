@@ -300,7 +300,17 @@ private final class LAMRelayNoRedirect: NSObject, URLSessionTaskDelegate {
 }
 
 private enum LAMRelayPilot {
-    private static let host = "https://lam-bug-relay.yoelcohen069.workers.dev"
+    private static var host: String? {
+        #if LAM_STAFF_PILOT
+        // Internal Staff beta must never send captures into the public relay.
+        let expected = "https://lam-1252-test.yoelcohen069.workers.dev"
+        guard let configured = Bundle.main.object(forInfoDictionaryKey: "LAMStaffPilotEndpoint") as? String,
+              configured == expected else { return nil }
+        return expected
+        #else
+        return "https://lam-bug-relay.yoelcohen069.workers.dev"
+        #endif
+    }
     private enum Endpoint: String {
         case challenge = "/v1/attest/challenge", enroll = "/v1/attest/enroll", reports = "/v1/reports"
     }
@@ -527,7 +537,7 @@ private enum LAMRelayPilot {
 
     private static func request(_ endpoint: Endpoint, body: Data,
                                 headers: [String: String]) async throws -> (Int, RelayResponse?, String?) {
-        guard let url = URL(string: host + endpoint.rawValue) else { throw LAMRelayPilotError.invalidResponse }
+        guard let host, let url = URL(string: host + endpoint.rawValue) else { throw LAMRelayPilotError.invalidResponse }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
         request.httpMethod = "POST"
         request.httpBody = body
@@ -812,6 +822,7 @@ private enum LAMBugReporter {
         window.syncArmedNotice()
         let sheet = LAMBugReportHost(rootView: LAMBugReportView(
             store: store, captureUnavailable: captureUnavailable,
+            localNickname: LAMLocalNickname.current,
             onDraftChange: { [weak window] in window?.syncArmedNotice() }
         ))
         // The feedback always belongs to this presenter; repeat shakes must not stack sheets.
@@ -870,6 +881,7 @@ private struct LAMBugReportView: View {
     @AppStorage(LAMShakeReportPreference.key) private var shakeEnabled = true
     @ObservedObject var store: LAMReportDraftStore
     let captureUnavailable: Bool
+    let localNickname: String?
     let onDraftChange: () -> Void
     @State private var showLocalOnlyNotice = false
     @State private var showClearConfirm = false
@@ -897,10 +909,9 @@ private struct LAMBugReportView: View {
     private let accentColor = Color(red: 223.0 / 255, green: 188.0 / 255, blue: 1)
     private var hasMessage: Bool { !store.draft.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
-    private var name: Binding<String> {
-        Binding(get: { store.draft.name }, set: { value in
-            _ = store.change { $0.name = LAMReportDraft.bounded(value, characters: 80, bytes: 512) }
-        })
+    private var reportName: String {
+        if store.draft.delivery != nil { return store.draft.name }
+        return localNickname ?? ""
     }
 
     private var message: Binding<String> {
@@ -1090,15 +1101,19 @@ private struct LAMBugReportView: View {
 
     private var fields: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Comment tu t’appelles ?")
+            Text("Nom")
                 .font(.caption).foregroundColor(accentColor)
-            TextField("Ton nom (facultatif)", text: name)
-                .textFieldStyle(.plain)
-                .padding(10)
-                .background(fieldColor, in: RoundedRectangle(cornerRadius: 10))
-                .accessibilityLabel("Comment tu t’appelles ?")
-                .accessibilityHint("Facultatif")
-                .accessibilityIdentifier("lam.report.name")
+            Group {
+                if reportName.isEmpty { Text("Sans nom").foregroundColor(.secondary) }
+                else { Text(verbatim: reportName) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(10)
+            .background(fieldColor, in: RoundedRectangle(cornerRadius: 10))
+            .accessibilityLabel("Nom joint au signalement")
+            .accessibilityValue(Text(verbatim: reportName))
+            .accessibilityHint("Le nom peut être modifié dans Réglages.")
+            .accessibilityIdentifier("lam.report.name")
             Text("C’est quoi le problème ?")
                 .font(.caption).foregroundColor(accentColor)
             editor
@@ -1204,8 +1219,10 @@ private struct LAMBugReportView: View {
     private func beginPilotSend() {
         guard !pilotSendDisabled, store.didLoad,
               UIApplication.shared.applicationState == .active else { return }
-        let draft = store.draft
-        guard draft.delivery?.confirmed != true else { return }
+        let savedDraft = store.draft
+        guard savedDraft.delivery?.confirmed != true else { return }
+        var draft = savedDraft
+        if draft.delivery == nil { draft.name = localNickname ?? "" }
         pilotStatus = "Préparation de l’envoi…"
         pilotTask = Task { @MainActor in
             defer { pilotTask = nil }
@@ -1233,12 +1250,14 @@ private struct LAMBugReportView: View {
                     guard saved.deviceID == credential.deviceID else { throw LAMRelayPilotError.wrongDevice }
                     delivery = saved
                 } else {
-                    guard let newBody, store.draft == draft else { throw LAMRelayPilotError.localStorage }
+                    guard let newBody, store.draft == savedDraft else { throw LAMRelayPilotError.localStorage }
                     delivery = LAMReportTextDelivery(id: UUID().uuidString.lowercased(),
                                                      deviceID: credential.deviceID, body: newBody)
                     // The ID, exact body and enrollment are persisted before the report can leave the phone.
-                    guard store.change(requireSave: true, { $0.delivery = delivery })
-                    else { throw LAMRelayPilotError.localStorage }
+                    guard store.change(requireSave: true, {
+                        $0.name = draft.name
+                        $0.delivery = delivery
+                    }) else { throw LAMRelayPilotError.localStorage }
                 }
 
                 attemptedReport = true

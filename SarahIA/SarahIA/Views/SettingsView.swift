@@ -50,6 +50,14 @@ public struct SettingsView: View {
                             .padding(16)
                             .background(LAMInterfaceColors.card, in: RoundedRectangle(cornerRadius: 18))
 
+                        #if LAM_STAFF_PILOT
+                        if LAMStaffPilot.endpoint != nil {
+                            settingsLink(destination: LAMStaffView(), icon: "lock.shield.fill",
+                                         tint: .sarahIndigo, title: "Staff", detail: "Accès réservé",
+                                         accessibilityID: "lam.settings.staff")
+                        }
+                        #endif
+
                         engineHeader
 
                         Text("RÉGLAGES")
@@ -65,6 +73,17 @@ public struct SettingsView: View {
                                 title: "Langue",
                                 detail: "Langue de l’interface",
                                 accessibilityID: "lam.settings.language"
+                            )
+
+                            settingsDivider
+
+                            settingsLink(
+                                destination: LAMNicknameSettingsView(),
+                                icon: "person.crop.circle",
+                                tint: .sarahIndigo,
+                                title: "Prénom ou pseudo",
+                                detail: "Personnaliser l’accueil de Sarah",
+                                accessibilityID: "lam.settings.nickname"
                             )
 
                             settingsDivider

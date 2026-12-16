@@ -199,3 +199,23 @@
 "pack.Optimisé" = "ממוטב";
 "lam.settings.dark_mode" = "ערכת נושא כהה";
 "Décris le problème…" = "תארו את הבעיה…";
+
+"Tu veux que je t’appelle par un prénom ou un pseudo ?" = "רוצה שאקרא לך בשם פרטי או בכינוי?";
+"Oui" = "כן";
+"Non, merci" = "לא, תודה";
+"Bonjour, %@ !" = "שלום, %@!";
+"Prénom ou pseudo" = "שם פרטי או כינוי";
+"Enregistré sur cet iPhone. Si tu envoies un signalement, ce nom peut être joint au rapport." = "נשמר ב‑iPhone הזה. אם יישלח דיווח על תקלה, השם עשוי להיכלל בדיווח.";
+"Impossible d’enregistrer ce nom sur cet iPhone. Réessaie." = "לא ניתן לשמור את השם ב‑iPhone הזה. כדאי לנסות שוב.";
+"Enregistrer" = "שמירה";
+"Supprimer le prénom ou pseudo" = "מחיקת השם הפרטי או הכינוי";
+"Impossible de supprimer ce nom. Réessaie." = "לא ניתן למחוק את השם. כדאי לנסות שוב.";
+"Supprimer le prénom ou pseudo ?" = "למחוק את השם הפרטי או הכינוי?";
+"Personnaliser l’accueil de Sarah" = "התאמה אישית של קבלת הפנים של שרה";
+"Nom" = "שם";
+"Sans nom" = "ללא שם";
+"Nom joint au signalement" = "השם המצורף לדיווח";
+"Le nom peut être modifié dans Réglages." = "אפשר לשנות את השם בהגדרות.";
+"Limite atteinte. Tu peux réessayer après :" = "הגעת למגבלה. אפשר לנסות שוב בעוד:";
+"Ton brouillon est conservé." = "הטיוטה נשמרה.";
+"Le serveur a bloqué les signalements de cette installation. Ton brouillon est conservé." = "השרת חסם דיווחים מהתקנה זו. הטיוטה נשמרה.";
