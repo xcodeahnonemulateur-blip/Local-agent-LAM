@@ -167,6 +167,12 @@ struct LAMReportDraft: Codable, Equatable {
     }
 
     var shouldCaptureOnShake: Bool { delivery == nil && (isEmpty || isArmed) }
+    var canStartAnotherReport: Bool { delivery?.confirmed == true }
+
+    mutating func beginNewReportAfterConfirmation() {
+        guard canStartAnotherReport else { return }
+        self = Self()
+    }
 
     mutating func armCapture() -> Bool {
         guard delivery == nil, captures.count < 2, !isArmed else { return false }
@@ -753,12 +759,17 @@ private enum LAMBugReporter {
 
         let store = LAMReportDraftStore.shared
         var captureUnavailable = false
-        if store.loadIfNeeded(), store.draft.shouldCaptureOnShake {
+        if store.loadIfNeeded(), store.draft.shouldCaptureOnShake || store.draft.canStartAnotherReport {
+            let replacingSentReport = store.draft.canStartAnotherReport
             // Screenshot of this app window only, without the armed notice or secure input.
             let screenshot = containsSecureEntry(window) ? nil : window.withoutReportNotice { snapshot(window) }
             let data = screenshot.flatMap(encodeCapture)
             captureUnavailable = data == nil
-            _ = store.change { _ = $0.capture(data, triggeredByShake: true) }
+            _ = store.change(requireSave: replacingSentReport) {
+                // Leaving or reopening the app never discards an unsent or unconfirmed report.
+                $0.beginNewReportAfterConfirmation()
+                _ = $0.capture(data, triggeredByShake: true)
+            }
         }
         window.syncArmedNotice()
         let sheet = LAMBugReportHost(rootView: LAMBugReportView(
@@ -1054,10 +1065,18 @@ private struct LAMBugReportView: View {
     }
 
     private func sendLabel(_ title: String) -> some View {
-        Text(title).font(.subheadline.weight(.semibold))
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .foregroundColor(fieldColor)
-            .background(accentColor.opacity(hasMessage ? 1 : 0.55), in: RoundedRectangle(cornerRadius: 10))
+        HStack(spacing: 8) {
+            if pilotBusy {
+                ProgressView()
+                    .progressViewStyle(CircularProgressViewStyle(tint: fieldColor))
+                    .accessibilityHidden(true)
+            }
+            Text(pilotBusy ? "Envoi en cours…" : title)
+                .font(.subheadline.weight(.semibold))
+        }
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .foregroundColor(fieldColor)
+        .background(accentColor.opacity(hasMessage ? 1 : 0.55), in: RoundedRectangle(cornerRadius: 10))
     }
 
     #if LAM_BUG_RELAY_PILOT
@@ -1123,9 +1142,10 @@ private struct LAMBugReportView: View {
                 switch try await LAMRelayPilot.send(delivery, with: credential) {
                 case .confirmed:
                     guard store.draft.delivery?.id == delivery.id else { return }
-                    // Keep the text and all local captures. Only an explicit Clear removes them.
+                    // Keep the receipt and draft until the next deliberate report or manual clear.
                     _ = store.change { $0.delivery?.confirmed = true }
                     pilotStatus = nil
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
                     dismiss()
                 case .unconfirmed:
                     pilotStatus = "Envoi non confirmé. Le rapport est conservé sur cet iPhone."
