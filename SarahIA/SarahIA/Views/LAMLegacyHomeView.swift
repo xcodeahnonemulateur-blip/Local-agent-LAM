@@ -382,6 +382,10 @@ struct LAMLegacyHomeView: View {
                             Label("Langue", systemImage: "globe")
                         }
                         .accessibilityIdentifier("lam.settings.language")
+                        NavigationLink(destination: LAMNicknameSettingsView()) {
+                            Label("Prénom ou pseudo", systemImage: "person.crop.circle")
+                        }
+                        .accessibilityIdentifier("lam.settings.nickname")
                     }
                     Section("Cet iPhone") {
                         Label(SarahEnginePackInstaller.detectedDeviceName, systemImage: "iphone")

@@ -199,3 +199,17 @@
 "pack.Optimisé" = "Optimizado";
 "lam.settings.dark_mode" = "Tema oscuro";
 "Décris le problème…" = "Describe el problema…";
+
+/* Prénom ou pseudo local */
+"Tu veux que je t’appelle par un prénom ou un pseudo ?" = "¿Quieres que te llame por tu nombre o por un apodo?";
+"Oui" = "Sí";
+"Non, merci" = "No, gracias";
+"Bonjour, %@ !" = "¡Hola, %@!";
+"Prénom ou pseudo" = "Nombre o apodo";
+"Enregistré sur cet iPhone. Si tu envoies un signalement, ce nom peut être joint au rapport." = "Se guarda en este iPhone. Si envías un informe de error, puede incluirse este nombre.";
+"Impossible d’enregistrer ce nom sur cet iPhone. Réessaie." = "No se pudo guardar este nombre en este iPhone. Inténtalo de nuevo.";
+"Enregistrer" = "Guardar";
+"Supprimer le prénom ou pseudo" = "Eliminar el nombre o apodo";
+"Impossible de supprimer ce nom. Réessaie." = "No se pudo eliminar este nombre. Inténtalo de nuevo.";
+"Supprimer le prénom ou pseudo ?" = "¿Eliminar el nombre o apodo?";
+"Personnaliser l’accueil de Sarah" = "Personalizar el saludo de Sarah";

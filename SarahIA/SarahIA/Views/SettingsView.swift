@@ -70,6 +70,17 @@ public struct SettingsView: View {
                             settingsDivider
 
                             settingsLink(
+                                destination: LAMNicknameSettingsView(),
+                                icon: "person.crop.circle",
+                                tint: .sarahIndigo,
+                                title: "Prénom ou pseudo",
+                                detail: "Personnaliser l’accueil de Sarah",
+                                accessibilityID: "lam.settings.nickname"
+                            )
+
+                            settingsDivider
+
+                            settingsLink(
                                 destination: AgentsSettingsView(viewModel: viewModel),
                                 icon: "person.2.fill",
                                 tint: .sarahIndigo,

@@ -199,3 +199,17 @@
 "pack.Optimisé" = "آپٹمائزڈ";
 "lam.settings.dark_mode" = "گہری تھیم";
 "Décris le problème…" = "مسئلے کی وضاحت کریں…";
+
+/* Prénom ou pseudo local */
+"Tu veux que je t’appelle par un prénom ou un pseudo ?" = "کیا میں آپ کو آپ کے نام یا عرف سے پکاروں؟";
+"Oui" = "ہاں";
+"Non, merci" = "نہیں، شکریہ";
+"Bonjour, %@ !" = "سلام، %@!";
+"Prénom ou pseudo" = "نام یا عرف";
+"Enregistré sur cet iPhone. Si tu envoies un signalement, ce nom peut être joint au rapport." = "یہ اس iPhone پر محفوظ ہے۔ اگر آپ خرابی کی رپورٹ بھیجیں تو نام اس میں شامل ہو سکتا ہے۔";
+"Impossible d’enregistrer ce nom sur cet iPhone. Réessaie." = "اس iPhone پر نام محفوظ نہیں ہو سکا۔ دوبارہ کوشش کریں۔";
+"Enregistrer" = "محفوظ کریں";
+"Supprimer le prénom ou pseudo" = "نام یا عرف حذف کریں";
+"Impossible de supprimer ce nom. Réessaie." = "نام حذف نہیں ہو سکا۔ دوبارہ کوشش کریں۔";
+"Supprimer le prénom ou pseudo ?" = "کیا نام یا عرف حذف کریں؟";
+"Personnaliser l’accueil de Sarah" = "سارہ کے استقبالیہ کو ذاتی بنائیں";
