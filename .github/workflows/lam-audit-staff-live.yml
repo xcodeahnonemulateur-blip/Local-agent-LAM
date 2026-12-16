@@ -1,0 +1,16 @@
+name: LAM - vérification du relais Staff en service
+on:
+  push:
+    branches: [audit/lam-staff-live-1252]
+    paths: [.github/workflows/lam-audit-staff-live.yml]
+permissions:
+  contents: read
+jobs:
+  readiness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/verify_lam_staff_relay.py
