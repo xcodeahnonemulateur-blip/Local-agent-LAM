@@ -191,6 +191,12 @@ public struct SettingsView: View {
 
                             settingsDivider
 
+                            LAMShakeReportToggle()
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 12)
+
+                            settingsDivider
+
                             settingsLink(
                                 destination: AboutSettingsView(),
                                 icon: "info.circle.fill",
