@@ -575,6 +575,42 @@ private final class LAMReportDraftStore: ObservableObject {
     }
 }
 
+// MARK: - Report gesture preference (Foundation-only fixture)
+enum LAMShakeReportPreference {
+    static let key = "lam.report.shakeEnabled"
+    static let didChange = Notification.Name("lam.report.shakePreferenceChanged")
+
+    static func enabled(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: key) as? Bool ?? true
+    }
+}
+
+// MARK: - Report gesture control
+struct LAMShakeReportToggle: View {
+    let showsExplanation: Bool
+    @AppStorage(LAMShakeReportPreference.key) private var enabled = true
+
+    init(showsExplanation: Bool = false) {
+        self.showsExplanation = showsExplanation
+    }
+
+    var body: some View {
+        Toggle(isOn: Binding(get: { enabled }, set: { value in
+            enabled = value
+            NotificationCenter.default.post(name: LAMShakeReportPreference.didChange, object: nil)
+        })) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Secouer l’iPhone pour signaler un bug")
+                if showsExplanation {
+                    Text("Une secousse ouvre la fiche. Tu peux réactiver le geste dans Réglages.")
+                        .font(.footnote).foregroundColor(.secondary)
+                }
+            }
+        }
+        .accessibilityIdentifier("lam.report.shakeToggle")
+    }
+}
+
 // MARK: - Foreground-only Core Motion listener
 
 final class LAMFeedbackWindow: UIWindow {
@@ -585,10 +621,14 @@ final class LAMFeedbackWindow: UIWindow {
 
     override func becomeKey() {
         super.becomeKey()
+        NotificationCenter.default.removeObserver(self, name: LAMShakeReportPreference.didChange, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(reportShakePreferenceDidChange(_:)),
+                                               name: LAMShakeReportPreference.didChange, object: nil)
         startReportMotion()
     }
 
     override func resignKey() {
+        NotificationCenter.default.removeObserver(self, name: LAMShakeReportPreference.didChange, object: nil)
         stopReportMotion()
         super.resignKey()
     }
@@ -596,6 +636,10 @@ final class LAMFeedbackWindow: UIWindow {
     func startReportMotion() {
         guard isKeyWindow, windowScene?.activationState == .foregroundActive else { return }
         syncArmedNotice()
+        guard LAMShakeReportPreference.enabled() else {
+            stopReportMotion()
+            return
+        }
         guard poll == nil, motion.isDeviceMotionAvailable else { return }
         motion.deviceMotionUpdateInterval = 1.0 / 30.0
         motion.startDeviceMotionUpdates()
@@ -625,9 +669,22 @@ final class LAMFeedbackWindow: UIWindow {
         }
     }
 
+    @objc private func reportShakePreferenceDidChange(_ notification: Notification) {
+        if LAMShakeReportPreference.enabled() {
+            startReportMotion()
+        } else {
+            stopReportMotion()
+            let store = LAMReportDraftStore.shared
+            if store.loadIfNeeded(), store.draft.isArmed {
+                _ = store.change { $0.isArmed = false }
+            }
+            syncArmedNotice()
+        }
+    }
+
     func syncArmedNotice() {
         let store = LAMReportDraftStore.shared
-        guard store.loadIfNeeded(), store.draft.isArmed else {
+        guard LAMShakeReportPreference.enabled(), store.loadIfNeeded(), store.draft.isArmed else {
             armedNotice?.removeFromSuperview()
             armedNotice = nil
             return
@@ -684,7 +741,8 @@ final class LAMFeedbackWindow: UIWindow {
 @MainActor
 private enum LAMBugReporter {
     static func presentFromShake(in window: LAMFeedbackWindow) {
-        guard window.isKeyWindow, window.windowScene?.activationState == .foregroundActive,
+        guard LAMShakeReportPreference.enabled(), window.isKeyWindow,
+              window.windowScene?.activationState == .foregroundActive,
               !window.isHidden, let root = window.rootViewController else { return }
         var presenter = root
         while let next = presenter.presentedViewController { presenter = next }
@@ -755,6 +813,7 @@ private final class LAMBugReportHost: UIHostingController<LAMBugReportView> {}
 private struct LAMBugReportView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(LAMShakeReportPreference.key) private var shakeEnabled = true
     @ObservedObject var store: LAMReportDraftStore
     let captureUnavailable: Bool
     let onDraftChange: () -> Void
@@ -797,6 +856,10 @@ private struct LAMBugReportView: View {
                     }
                     if store.didLoad {
                         fields.disabled(pilotBusy || store.draft.delivery != nil)
+                        LAMShakeReportToggle(showsExplanation: true)
+                            .padding(10)
+                            .background(fieldColor, in: RoundedRectangle(cornerRadius: 12))
+                            .disabled(pilotBusy)
                         sendSection
                     }
                     if !store.draft.isEmpty || !store.didLoad {
@@ -921,7 +984,7 @@ private struct LAMBugReportView: View {
                     onDraftChange()
                 }
                 .accessibilityIdentifier("lam.report.cancelCapture")
-            } else if store.draft.captures.count < 2 {
+            } else if shakeEnabled, store.draft.captures.count < 2 {
                 Button {
                     if store.change(requireSave: true, { _ = $0.armCapture() }) {
                         onDraftChange()
