@@ -4,7 +4,7 @@ import Foundation
 import SwiftUI
 
 @MainActor enum LAMStaffPilot {
-    private static let expectedEndpoint = "https://lam-1252-test.yoelcohen069.workers.dev"
+    private static let expectedEndpoint = "https://lam-bug-relay.yoelcohen069.workers.dev"
     private static var visibleScreens = 0
     private static var lastDismissal: TimeInterval?
     static var captureBlocked: Bool {

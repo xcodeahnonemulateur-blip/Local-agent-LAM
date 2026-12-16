@@ -1,0 +1,8 @@
+# Staff LAM : relais Cloudflare existant
+Ce module n'est pas un deuxième Worker. La seule intégration prévue importe l'entrée exacte du Worker déjà en ligne et exporte `withStaffOnExistingRelay(existingRelay)`. Aucun autre nom de Worker ni token Slack n'est requis. La branche ne doit pas être déployée telle quelle sans cette intégration.
+- Comparer la version actuellement active à une copie de retour arrière. Préserver la configuration et le comportement de la réception des signalements.
+- Appliquer le SQL additif une seule fois après contrôle des noms de tables ; garder Staff désactivé tant que la configuration et les essais ne sont pas confirmés.
+- Autorisation propriétaire : adresse vérifiée par Apple au premier appairage, confirmation de la référence exacte depuis le compte opérateur, puis un seul identifiant Apple conservé dans la ligne unique. Pas de promotion d'un autre compte depuis l'app.
+- Pas de synchronisation des pièces jointes ni des textes Slack, pas de réutilisation ni de rotation du secret Slack. Staff ne reçoit que les métadonnées ; le blocage est désactivé tant qu'il n'est pas relié au chemin exact du relais.
+- Tester localement avec `node --test same-worker.test.mjs staff.test.mjs`. Vérifier ensuite sur le relais exact que l'intégration ne change pas les anciens envois. Contrôler le compte propriétaire et un autre compte avant ouverture.
+- Vérifier les groupes automatiques et les testeurs ajoutés individuellement dans TestFlight. Préparer une diffusion interne privée pour le propriétaire seul, sans lien public. Le workflow refuse de téléverser si d'autres auraient accès automatiquement ; ne rien annoncer avant confirmation du compte et de l'installabilité.

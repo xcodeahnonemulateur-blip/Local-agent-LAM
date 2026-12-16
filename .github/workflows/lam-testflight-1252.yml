@@ -15,6 +15,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Vérifier les prérequis du pilote Staff
         env:
           LAM_STAFF_PILOT_READY: ${{ vars.LAM_STAFF_1252_READY }}
@@ -22,7 +25,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$LAM_STAFF_PILOT_READY" = verified
-          test "$LAM_STAFF_PILOT_URL" = 'https://lam-1252-test.yoelcohen069.workers.dev'
+          test "$LAM_STAFF_PILOT_URL" = 'https://lam-bug-relay.yoelcohen069.workers.dev'
       - name: Vérifier qu’aucune autre compilation GitHub n’est active
         env:
           GH_TOKEN: ${{ github.token }}
@@ -33,6 +36,17 @@ jobs:
               jq -e --arg own "$GITHUB_RUN_ID" 'all(.workflow_runs[]; (.id | tostring) == $own)' >/dev/null ||
               { echo "::error::Autre exécution active ou état GitHub non vérifié. Aucun Mac lancé."; exit 1; }
           done
+      - name: Refuser l’envoi si un autre compte aurait accès automatiquement
+        env:
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          LAM_STAFF_OWNER_TESTFLIGHT_EMAIL: ${{ secrets.LAM_STAFF_OWNER_TESTFLIGHT_EMAIL }}
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/lam-owner-check"
+          "$RUNNER_TEMP/lam-owner-check/bin/python" -m pip --quiet install 'PyJWT[crypto]==2.10.1'
+          "$RUNNER_TEMP/lam-owner-check/bin/python" .github/scripts/check_lam_staff_testflight.py
       - name: Vérifier en lecture seule que la build 1252 ne figure pas chez Apple
         env:
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
@@ -334,7 +348,7 @@ jobs:
           plutil -replace CFBundleVersion -string "$LAM_BUILD_NUMBER" "$PLIST"
           echo "LAM_BUILD_NUMBER=$LAM_BUILD_NUMBER" >> "$CM_ENV"
           plutil -replace CFBundleShortVersionString -string "$LAM_APP_VERSION" "$PLIST"
-          plutil -insert LAMStaffPilotEndpoint -string 'https://lam-1252-test.yoelcohen069.workers.dev' "$PLIST"
+          plutil -insert LAMStaffPilotEndpoint -string 'https://lam-bug-relay.yoelcohen069.workers.dev' "$PLIST"
           echo "LAM_APP_VERSION=$LAM_APP_VERSION" >> "$CM_ENV"
           echo "Build $LAM_BUILD_NUMBER"
       - name: "Archiver l’app iPhone, Watch et widget avec le pilote"
@@ -390,9 +404,9 @@ jobs:
           grep -q '\*\* ARCHIVE SUCCEEDED \*\*' "$CM_BUILD_DIR/xcodebuild.log"
           test -f "$ARCHIVE/Info.plist"
           test -s "$ARCHIVE/Products/Applications/SarahIA.app/SarahIA"
-          test "$(plutil -extract LAMStaffPilotEndpoint raw "$ARCHIVE/Products/Applications/SarahIA.app/Info.plist")" = 'https://lam-1252-test.yoelcohen069.workers.dev'
-          if strings "$ARCHIVE/Products/Applications/SarahIA.app/SarahIA" | grep -Fx 'https://lam-bug-relay.yoelcohen069.workers.dev' > /dev/null; then
-            echo "Le relais public apparaît dans la bêta Staff; archivage refusé."
+          test "$(plutil -extract LAMStaffPilotEndpoint raw "$ARCHIVE/Products/Applications/SarahIA.app/Info.plist")" = 'https://lam-bug-relay.yoelcohen069.workers.dev'
+          if strings "$ARCHIVE/Products/Applications/SarahIA.app/SarahIA" | grep -Fx 'https://lam-1252-test.yoelcohen069.workers.dev' > /dev/null; then
+            echo "Une ancienne adresse de test apparaît dans la bêta Staff; archivage refusé."
             exit 1
           fi
       - name: "Whisper multilingue vérifié, licences et catalogue"
@@ -511,6 +525,7 @@ jobs:
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          LAM_STAFF_OWNER_TESTFLIGHT_EMAIL: ${{ secrets.LAM_STAFF_OWNER_TESTFLIGHT_EMAIL }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           export CM_ENV="$GITHUB_ENV"
@@ -566,6 +581,7 @@ jobs:
               "signingCertificate":identity, "provisioningProfiles":by_bundle,
           }))
           PY
+          "$RUNNER_TEMP/lam-apple-api/bin/python" .github/scripts/check_lam_staff_testflight.py
           test "$(plutil -extract testFlightInternalTestingOnly raw "$SIGN/ExportAppStoreCandidate.plist")" = true
           KEY_FILE="$SIGN/auth.p8"
           trap 'rm -f "$KEY_FILE"' EXIT
@@ -598,11 +614,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Confirmer en lecture seule le pilote TestFlight interne 1252
         env:
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          LAM_STAFF_OWNER_TESTFLIGHT_EMAIL: ${{ secrets.LAM_STAFF_OWNER_TESTFLIGHT_EMAIL }}
         shell: bash
         run: |
           set -euo pipefail
@@ -612,6 +632,10 @@ jobs:
           from __future__ import annotations
           import base64, os, re, time
           import jwt, requests
+          sys_path = os.path.abspath('.github/scripts')
+          import sys
+          sys.path.insert(0,sys_path)
+          from check_lam_staff_testflight import only_owner, live_read
           APP="6836798813"
           EXPECTED_PRE="3.1.3"
           EXPECTED_BUILD="1252"
@@ -649,15 +673,11 @@ jobs:
                       print("Pilote réservé à TestFlight interne. Aucune soumission en revue.",flush=True)
                       d=read(f"/builds/{bid}/buildBetaDetail")
                       beta=state(d["data"]["attributes"].get("internalBuildState")) if d else "UNKNOWN"
-                      ga=read("/betaGroups",{"filter[app]":APP,"fields[betaGroups]":"hasAccessToAllBuilds,isInternalGroup","limit":200})
-                      gb=read(f"/builds/{bid}/betaGroups",{"fields[betaGroups]":"isInternalGroup","limit":200})
-                      assigned=bool(gb and any(x["attributes"].get("isInternalGroup") is True for x in gb["data"]))
-                      all_builds=bool(ga and any(x["attributes"].get("isInternalGroup") is True and x["attributes"].get("hasAccessToAllBuilds") is True for x in ga["data"]))
+                      assigned=only_owner(live_read,os.environ["LAM_STAFF_OWNER_TESTFLIGHT_EMAIL"],bid)
                       print("État TestFlight interne :", beta, flush=True)
-                      if beta in {"READY_FOR_BETA_TESTING","IN_BETA_TESTING"} and (assigned or all_builds):
-                          print("Disponibilité TestFlight interne confirmée par Apple.",flush=True)
-                      else:
-                          print("TestFlight interne pas encore confirmé.",flush=True)
+                      if not assigned or beta not in {"READY_FOR_BETA_TESTING","IN_BETA_TESTING"}:
+                          raise SystemExit("Installabilité non confirmée pour le compte propriétaire ; ne pas annoncer la bêta.")
+                      print("Disponibilité TestFlight confirmée pour le seul compte propriétaire.",flush=True)
                       break
               if retry < 23: time.sleep(45)
           else:

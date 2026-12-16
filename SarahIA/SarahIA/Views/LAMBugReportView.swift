@@ -302,8 +302,8 @@ private final class LAMRelayNoRedirect: NSObject, URLSessionTaskDelegate {
 private enum LAMRelayPilot {
     private static var host: String? {
         #if LAM_STAFF_PILOT
-        // Internal Staff beta must never send captures into the public relay.
-        let expected = "https://lam-1252-test.yoelcohen069.workers.dev"
+        // The internal Staff beta uses the existing LAM relay; pin the configured host.
+        let expected = "https://lam-bug-relay.yoelcohen069.workers.dev"
         guard let configured = Bundle.main.object(forInfoDictionaryKey: "LAMStaffPilotEndpoint") as? String,
               configured == expected else { return nil }
         return expected
