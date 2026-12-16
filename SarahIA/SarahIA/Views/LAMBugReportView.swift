@@ -143,10 +143,18 @@ struct LAMReportTextDelivery: Codable, Equatable {
 }
 
 enum LAMReportRelayVerdict: Equatable {
-    case confirmed, unconfirmed, quota, refused
+    case confirmed, unconfirmed, quota, refused, blocked
+    case cooldown(seconds: Int)
 
-    static func classify(httpStatus: Int, status: String?) -> Self {
+    static func classify(httpStatus: Int, status: String?, retryAfter: String? = nil) -> Self {
         if httpStatus == 200 && status == "sent" { return .confirmed }
+        if httpStatus == 429 && status == "report_limit",
+           let header = retryAfter, !header.isEmpty, header.utf8.count <= 5,
+           header.utf8.allSatisfy({ (48...57).contains($0) }),
+           let delay = Int(header), (1...86_400).contains(delay) {
+            return .cooldown(seconds: delay)
+        }
+        if httpStatus == 403 && status == "reporting_blocked" { return .blocked }
         if httpStatus == 429 { return .quota }
         if (400...499).contains(httpStatus) { return .refused }
         // Every other response, including 202/503 or malformed 200, is unconfirmed.
@@ -394,7 +402,7 @@ private enum LAMRelayPilot {
         guard publicKey.count == 65, publicKey.first == 0x04 else { throw LAMRelayPilotError.invalidResponse }
         let key = publicKey.base64EncodedString()
         let challengeBody = try JSONEncoder().encode(ChallengeRequest(key: key))
-        let (challengeCode, challengeResponse) = try await request(.challenge, body: challengeBody, headers: [:])
+        let (challengeCode, challengeResponse, _) = try await request(.challenge, body: challengeBody, headers: [:])
         guard challengeCode == 201, challengeResponse?.status == "challenge",
               let challenge = challengeResponse?.challenge, let nonce = Data(base64Encoded: challenge),
               nonce.count == 32, nonce.base64EncodedString() == challenge
@@ -408,7 +416,7 @@ private enum LAMRelayPilot {
         guard !attestation.isEmpty, attestation.count <= 24 * 1024 else { throw LAMRelayPilotError.invalidResponse }
         let body = try JSONEncoder().encode(Enrollment(key: key, challenge: challenge, key_id: keyID,
                                                        attestation: attestation.base64EncodedString()))
-        let (http, response) = try await request(.enroll, body: body, headers: [:])
+        let (http, response, _) = try await request(.enroll, body: body, headers: [:])
         guard http == 201, response?.status == "enrolled", let id = response?.device_id,
               let expires = response?.expires_at, expires <= now + 7 * 86400 + 120
         else { throw LAMRelayPilotError.enrollmentRequired }
@@ -507,18 +515,18 @@ private enum LAMRelayPilot {
                                                         id: delivery.id, digest: digest)
         let signature = try credential.signature(for: canonical)
         guard signature.count == 64 else { throw LAMRelayPilotError.invalidReport }
-        let (code, response) = try await request(.reports, body: delivery.body, headers: [
+        let (code, response, retryAfter) = try await request(.reports, body: delivery.body, headers: [
             "X-LAM-Device": credential.deviceID,
             "X-LAM-Time": timestamp,
             "Idempotency-Key": delivery.id,
             "X-LAM-SHA256": digest,
             "X-LAM-Signature": signature.base64EncodedString()
         ])
-        return LAMReportRelayVerdict.classify(httpStatus: code, status: response?.status)
+        return LAMReportRelayVerdict.classify(httpStatus: code, status: response?.status, retryAfter: retryAfter)
     }
 
     private static func request(_ endpoint: Endpoint, body: Data,
-                                headers: [String: String]) async throws -> (Int, RelayResponse?) {
+                                headers: [String: String]) async throws -> (Int, RelayResponse?, String?) {
         guard let url = URL(string: host + endpoint.rawValue) else { throw LAMRelayPilotError.invalidResponse }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
         request.httpMethod = "POST"
@@ -540,7 +548,8 @@ private enum LAMRelayPilot {
             guard bytes.count < 4096 else { throw LAMRelayPilotError.invalidResponse }
             bytes.append(byte)
         }
-        return (http.statusCode, try? JSONDecoder().decode(RelayResponse.self, from: bytes))
+        return (http.statusCode, try? JSONDecoder().decode(RelayResponse.self, from: bytes),
+                http.value(forHTTPHeaderField: "Retry-After"))
     }
 }
 #endif
@@ -773,6 +782,9 @@ final class LAMFeedbackWindow: UIWindow {
 @MainActor
 private enum LAMBugReporter {
     static func presentFromShake(in window: LAMFeedbackWindow) {
+        #if LAM_STAFF_PILOT
+        guard !LAMStaffPilot.captureBlocked else { return }
+        #endif
         guard LAMShakeReportPreference.enabled(), window.isKeyWindow,
               window.windowScene?.activationState == .foregroundActive,
               !window.isHidden, let root = window.rootViewController else { return }
@@ -866,7 +878,16 @@ private struct LAMBugReportView: View {
     #if LAM_BUG_RELAY_PILOT
     @State private var pilotStatus: String?
     @State private var pilotTask: Task<Void, Never>?
+    @AppStorage("lam.report.retry-until.v1") private var pilotRetryUntil: Double = 0
+    @State private var pilotServerBlocked = false
     private var pilotBusy: Bool { pilotTask != nil }
+    private var pilotCoolingDown: Bool {
+        pilotRetryUntil > Date().timeIntervalSince1970
+    }
+    private var pilotSendDisabled: Bool {
+        pilotBusy || !hasMessage || store.draft.isArmed || store.storageUnavailable
+            || pilotCoolingDown || pilotServerBlocked
+    }
     #else
     private var pilotBusy: Bool { false }
     #endif
@@ -936,6 +957,17 @@ private struct LAMBugReportView: View {
         #if LAM_BUG_RELAY_PILOT
         .onChange(of: scenePhase) { phase in
             if phase == .background { pilotTask?.cancel() }
+        }
+        .task(id: pilotRetryUntil) {
+            let deadline = pilotRetryUntil
+            guard deadline > 0 else { return }
+            let remaining = min(86_400, deadline - Date().timeIntervalSince1970)
+            if remaining > 0 {
+                do { try await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000)) }
+                catch { return }
+            }
+            guard !Task.isCancelled, pilotRetryUntil == deadline else { return }
+            pilotRetryUntil = 0
         }
         #endif
         .tint(accentColor)
@@ -1152,15 +1184,25 @@ private struct LAMBugReportView: View {
                 .font(.footnote).foregroundColor(.secondary)
             Button { beginPilotSend() } label: { sendLabel("Envoyer") }
                 .buttonStyle(.plain)
-                .disabled(pilotBusy || !hasMessage || store.draft.isArmed || store.storageUnavailable)
+                .opacity(pilotCoolingDown || pilotServerBlocked ? 0.45 : 1)
+                .disabled(pilotSendDisabled)
                 .accessibilityIdentifier("lam.report.pilot.send")
+            if pilotCoolingDown {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Limite atteinte. Tu peux réessayer après :")
+                    Text(Date(timeIntervalSince1970: pilotRetryUntil), style: .timer)
+                        .monospacedDigit()
+                    Text("Ton brouillon est conservé.")
+                }
+                .font(.footnote).foregroundColor(accentColor)
+            }
             if let pilotStatus { Text(pilotStatus).font(.footnote).foregroundColor(accentColor) }
         }
     }
 
     @MainActor
     private func beginPilotSend() {
-        guard pilotTask == nil, !store.storageUnavailable, store.didLoad, hasMessage, !store.draft.isArmed,
+        guard !pilotSendDisabled, store.didLoad,
               UIApplication.shared.applicationState == .active else { return }
         let draft = store.draft
         guard draft.delivery?.confirmed != true else { return }
@@ -1213,6 +1255,12 @@ private struct LAMBugReportView: View {
                     pilotStatus = "Envoi non confirmé. Le rapport est conservé sur cet iPhone."
                 case .quota:
                     pilotStatus = "Limite du pilote atteinte. Le rapport reste sur cet iPhone."
+                case .cooldown(let seconds):
+                    pilotRetryUntil = Date().timeIntervalSince1970 + Double(seconds)
+                    pilotStatus = nil
+                case .blocked:
+                    pilotServerBlocked = true
+                    pilotStatus = "Le serveur a bloqué les signalements de cette installation. Ton brouillon est conservé."
                 case .refused:
                     pilotStatus = "Le relais a refusé le rapport. Rien n’est marqué comme envoyé."
                 }

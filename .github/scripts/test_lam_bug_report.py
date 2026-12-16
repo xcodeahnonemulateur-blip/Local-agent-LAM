@@ -231,6 +231,21 @@ defaults.removePersistentDomain(forName: suite)
         self.assertIn("for (index, capture) in draft.captures.enumerated()", REPORT)
         self.assertIn("guard let png = pngForUpload(capture)", REPORT)
 
+    def test_quota_disables_send_without_discarding_the_draft(self):
+        relay = REPORT.split("enum LAMReportRelayVerdict: Equatable")[1].split("struct LAMReportDraft")[0]
+        self.assertIn('status == "report_limit"', relay)
+        self.assertIn('(1...86_400).contains(delay)', relay)
+        self.assertIn('status == "reporting_blocked"', relay)
+        ui = REPORT.split("private var pilotSendControls: some View")[1]
+        self.assertIn('.disabled(pilotSendDisabled)', ui)
+        self.assertIn('guard !pilotSendDisabled', ui)
+        scope = ui.split('case .cooldown(let seconds):')[1].split('case .refused:')[0]
+        self.assertIn('pilotRetryUntil = Date().timeIntervalSince1970 + Double(seconds)', scope)
+        self.assertIn('pilotServerBlocked = true', scope)
+        self.assertNotIn('store.change', scope)
+        capture = REPORT.split('static func presentFromShake(in window: LAMFeedbackWindow)')[1]
+        self.assertLess(capture.index('guard !LAMStaffPilot.captureBlocked'), capture.index('snapshot(window)'))
+
     def test_description_editor_is_prominent_and_placeholder_does_not_intercept_input(self):
         fields = REPORT.split("private var fields: some View")[1].split("private var editor: some View")[0]
         self.assertLess(fields.index("lam.report.name"), fields.index("lam.report.description"))
@@ -286,6 +301,11 @@ precondition(LAMReportRelayVerdict.classify(httpStatus: 202, status: "sent") == 
 precondition(LAMReportRelayVerdict.classify(httpStatus: 503, status: "unconfirmed") == .unconfirmed)
 precondition(LAMReportRelayVerdict.classify(httpStatus: 302, status: "sent") == .unconfirmed)
 precondition(LAMReportRelayVerdict.classify(httpStatus: 429, status: "report_limit") == .quota)
+precondition(LAMReportRelayVerdict.classify(httpStatus: 429, status: "report_limit", retryAfter: "86400") == .cooldown(seconds: 86400))
+precondition(LAMReportRelayVerdict.classify(httpStatus: 429, status: "rate_limited", retryAfter: "86400") == .quota)
+precondition(LAMReportRelayVerdict.classify(httpStatus: 429, status: "report_limit", retryAfter: "86401") == .quota)
+precondition(LAMReportRelayVerdict.classify(httpStatus: 403, status: "reporting_blocked") == .blocked)
+precondition(LAMReportRelayVerdict.classify(httpStatus: 401, status: "reporting_blocked") == .refused)
 precondition(LAMReportRelayVerdict.classify(httpStatus: 401, status: "invalid_proof") == .refused)
 let payload = Data(#"{"screenshots":["mock"],"description":"Brouillon"}"#.utf8)
 let original = LAMReportTextDelivery(id: reportID, deviceID: device, body: payload)
