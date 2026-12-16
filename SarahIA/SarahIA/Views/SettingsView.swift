@@ -15,6 +15,7 @@ public struct SettingsView: View {
     @Environment(\.presentationMode) var presentationMode
     @ObservedObject var viewModel: ChatViewModel
     let onTestVoice: () -> Void
+    let onOpenTranslateLive: () -> Void
     
     @State private var speechRate: Double = 0.52
     @State private var speechPitch: Double = 1.05
@@ -29,9 +30,11 @@ public struct SettingsView: View {
     @State private var isGitHubConnected: Bool = false
     @State private var isGoogleConnected: Bool = false
     
-    public init(viewModel: ChatViewModel, onTestVoice: @escaping () -> Void) {
+    public init(viewModel: ChatViewModel, onTestVoice: @escaping () -> Void,
+                onOpenTranslateLive: @escaping () -> Void) {
         self.viewModel = viewModel
         self.onTestVoice = onTestVoice
+        self.onOpenTranslateLive = onOpenTranslateLive
     }
 
     /// Accueil des réglages : sombre, compact et cohérent avec le menu latéral.
@@ -347,8 +350,7 @@ public struct SettingsView: View {
 
     private func openTranslateLive() {
         HapticService.shared.buttonTap()
-        presentationMode.wrappedValue.dismiss()
-        NotificationCenter.default.post(name: .sarahPresentLiveTranslation, object: nil)
+        onOpenTranslateLive()
     }
 
     private func openWebsiteStudio() {
