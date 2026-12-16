@@ -3,6 +3,7 @@ import UIKit
 import SwiftUI
 #if LAM_BUG_RELAY_PILOT
 import CryptoKit
+import DeviceCheck
 import Darwin
 import Security
 #endif
@@ -247,7 +248,7 @@ struct LAMReportDraftDisk {
 #if LAM_BUG_RELAY_PILOT
 // Only an explicitly configured private pilot build enables the relay.
 private enum LAMRelayPilotError: Error {
-    case invalidInvite, invalidReport, invalidResponse, enrollmentRequired, wrongDevice, localStorage, invalidCapture(Int)
+    case attestationUnavailable, invalidReport, invalidResponse, enrollmentRequired, wrongDevice, localStorage, invalidCapture(Int)
 }
 
 private final class LAMRelayNoRedirect: NSObject, URLSessionTaskDelegate {
@@ -260,8 +261,10 @@ private final class LAMRelayNoRedirect: NSObject, URLSessionTaskDelegate {
 
 private enum LAMRelayPilot {
     private static let host = "https://lam-bug-relay.yoelcohen069.workers.dev"
-    private enum Endpoint: String { case enroll = "/v1/enroll", reports = "/v1/reports" }
-    private static let service = "com.localagentllm.lam-report-pilot"
+    private enum Endpoint: String {
+        case challenge = "/v1/attest/challenge", enroll = "/v1/attest/enroll", reports = "/v1/reports"
+    }
+    private static let service = "com.localagentllm.lam-report-attested"
     private static let account = "installation-signing-v1"
 
     struct Credential: Codable {
@@ -285,9 +288,16 @@ private enum LAMRelayPilot {
         }
     }
 
-    private struct Enrollment: Encodable { let key: String }
+    private struct ChallengeRequest: Encodable { let key: String }
+    private struct Enrollment: Encodable {
+        let key: String
+        let challenge: String
+        let key_id: String
+        let attestation: String
+    }
     private struct RelayResponse: Decodable {
         let status: String
+        let challenge: String?
         let device_id: String?
         let expires_at: Int?
     }
@@ -333,12 +343,10 @@ private enum LAMRelayPilot {
         else { throw LAMRelayPilotError.localStorage }
     }
 
-    static func validInvite(_ candidate: String) -> Bool {
-        candidate.range(of: #"\A[a-f0-9]{64}\z"#, options: .regularExpression) != nil
-    }
-
-    static func enroll(_ invite: String) async throws -> Credential {
-        guard validInvite(invite) else { throw LAMRelayPilotError.invalidInvite }
+    static func enroll() async throws -> Credential {
+        let service = DCAppAttestService.shared
+        guard service.isSupported else { throw LAMRelayPilotError.attestationUnavailable }
+        try Task.checkCancellation()
         let publicKey: Data
         let privateKey: Data
         let isEnclave = SecureEnclave.isAvailable
@@ -352,9 +360,23 @@ private enum LAMRelayPilot {
             privateKey = key.rawRepresentation
         }
         guard publicKey.count == 65, publicKey.first == 0x04 else { throw LAMRelayPilotError.invalidResponse }
-        let body = try JSONEncoder().encode(Enrollment(key: publicKey.base64EncodedString()))
-        let (http, response) = try await request(.enroll, body: body,
-                                                headers: ["Authorization": "LAM-Invite " + invite])
+        let key = publicKey.base64EncodedString()
+        let challengeBody = try JSONEncoder().encode(ChallengeRequest(key: key))
+        let (challengeCode, challengeResponse) = try await request(.challenge, body: challengeBody, headers: [:])
+        guard challengeCode == 201, challengeResponse?.status == "challenge",
+              let challenge = challengeResponse?.challenge, let nonce = Data(base64Encoded: challenge),
+              nonce.count == 32, nonce.base64EncodedString() == challenge
+        else { throw LAMRelayPilotError.enrollmentRequired }
+        try Task.checkCancellation()
+        let keyID = try await service.generateKey()
+        try Task.checkCancellation()
+        let clientData = Data(["LAM-ATTEST/1", challenge, key].joined(separator: "\n").utf8)
+        let attestation = try await service.attestKey(keyID, clientDataHash: Data(SHA256.hash(data: clientData)))
+        try Task.checkCancellation()
+        guard !attestation.isEmpty, attestation.count <= 24 * 1024 else { throw LAMRelayPilotError.invalidResponse }
+        let body = try JSONEncoder().encode(Enrollment(key: key, challenge: challenge, key_id: keyID,
+                                                       attestation: attestation.base64EncodedString()))
+        let (http, response) = try await request(.enroll, body: body, headers: [:])
         guard http == 201, response?.status == "enrolled", let id = response?.device_id,
               let expires = response?.expires_at, expires <= now + 7 * 86400 + 120
         else { throw LAMRelayPilotError.enrollmentRequired }
@@ -731,10 +753,9 @@ private struct LAMBugReportView: View {
     let onDraftChange: () -> Void
     @State private var showLocalOnlyNotice = false
     @State private var showClearConfirm = false
+    @State private var enlargedCapture: Int?
+    @State private var showCapturePreview = false
     #if LAM_BUG_RELAY_PILOT
-    @State private var showPilotConsent = false
-    @State private var pilotNeedsInvite = false
-    @State private var pilotInvite = ""
     @State private var pilotStatus: String?
     @State private var pilotTask: Task<Void, Never>?
     private var pilotBusy: Bool { pilotTask != nil }
@@ -796,19 +817,32 @@ private struct LAMBugReportView: View {
         .interactiveDismissDisabled(pilotBusy)
         .preferredColorScheme(.dark)
         #if LAM_BUG_RELAY_PILOT
-        .onAppear { pilotNeedsInvite = (try? LAMRelayPilot.credential()) == nil }
         .onChange(of: scenePhase) { phase in
-            if phase == .background { pilotInvite = ""; pilotTask?.cancel() }
-        }
-        .confirmationDialog("Envoyer le rapport à l’équipe LAM ?", isPresented: $showPilotConsent,
-                            titleVisibility: .visible) {
-            Button("Confirmer l’envoi") { beginPilotSend() }
-            Button("Annuler", role: .cancel) {}
-        } message: {
-            Text("Le canal privé Slack recevra ton message, le nom facultatif, la version et le modèle de l’iPhone. Captures jointes : \(store.draft.delivery?.attachmentCount ?? store.draft.captures.count). Retire celles que tu ne veux pas partager avant de confirmer.")
+            if phase == .background { pilotTask?.cancel() }
         }
         #endif
         .tint(accentColor)
+        .sheet(isPresented: $showCapturePreview) {
+            NavigationView {
+                ZStack {
+                    sheetColor.ignoresSafeArea()
+                    if let index = enlargedCapture, store.draft.captures.indices.contains(index),
+                       let image = UIImage(data: store.draft.captures[index]) {
+                        Image(uiImage: image)
+                            .resizable().scaledToFit().padding(12)
+                            .accessibilityLabel("Capture agrandie")
+                    }
+                }
+                .navigationTitle("Capture")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) {
+                    Button("Fermer") { showCapturePreview = false }
+                } }
+            }
+            .navigationViewStyle(.stack)
+            .preferredColorScheme(.dark)
+            .tint(accentColor)
+        }
         .alert("Rapport non envoyé", isPresented: $showLocalOnlyNotice) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -832,26 +866,35 @@ private struct LAMBugReportView: View {
             if store.draft.captures.isEmpty {
                 Text("Aucune capture jointe").font(.footnote).foregroundColor(.secondary)
             }
-            ForEach(store.draft.captures.indices, id: \.self) { index in
-                VStack(alignment: .leading, spacing: 5) {
-                    if let image = UIImage(data: store.draft.captures[index]) {
-                        Image(uiImage: image)
-                            .resizable().scaledToFit().frame(maxHeight: 180)
-                            .frame(maxWidth: .infinity).clipped()
-                            .accessibilityLabel("Aperçu de la capture \(index + 1)")
-                    }
-                    Button(role: .destructive) {
-                        _ = store.change {
-                            if $0.captures.indices.contains(index) { $0.captures.remove(at: index) }
+            HStack(alignment: .top, spacing: 10) {
+                ForEach(store.draft.captures.indices, id: \.self) { index in
+                    VStack(spacing: 0) {
+                        if let image = UIImage(data: store.draft.captures[index]) {
+                            Button {
+                                enlargedCapture = index
+                                showCapturePreview = true
+                            } label: {
+                                Image(uiImage: image).resizable().scaledToFit()
+                                    .frame(width: 68, height: 82)
+                                    .accessibilityHidden(true)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Agrandir la capture \(index + 1)")
                         }
-                    } label: {
-                        Label("Retirer la capture \(index + 1)", systemImage: "xmark.circle")
-                            .font(.footnote)
+                        Button(role: .destructive) {
+                            _ = store.change {
+                                if $0.captures.indices.contains(index) { $0.captures.remove(at: index) }
+                            }
+                        } label: {
+                            Image(systemName: "xmark.circle")
+                                .frame(minWidth: 44, minHeight: 44)
+                        }
+                        .accessibilityLabel("Retirer la capture \(index + 1)")
+                        .accessibilityIdentifier("lam.report.removeCapture.\(index + 1)")
                     }
-                    .accessibilityIdentifier("lam.report.removeCapture.\(index + 1)")
+                    .padding(4)
+                    .background(fieldColor, in: RoundedRectangle(cornerRadius: 10))
                 }
-                .padding(8)
-                .background(fieldColor, in: RoundedRectangle(cornerRadius: 10))
             }
             if captureUnavailable {
                 Text("Capture indisponible ou écran protégé. Tu peux conserver le texte seul.")
@@ -941,28 +984,16 @@ private struct LAMBugReportView: View {
     #if LAM_BUG_RELAY_PILOT
     private var pilotSendControls: some View {
         VStack(alignment: .leading, spacing: 7) {
-            if pilotNeedsInvite && store.draft.delivery == nil {
-                SecureField("Code d’invitation (premier envoi)", text: $pilotInvite)
-                    .textContentType(.oneTimeCode)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled(true)
-                    .padding(10)
-                    .background(fieldColor, in: RoundedRectangle(cornerRadius: 10))
-                    .accessibilityIdentifier("lam.report.pilot.invite")
-                    .disabled(pilotBusy)
-            }
             if store.draft.delivery != nil {
                 Text("Envoi non confirmé. Tu peux re-tenter exactement le même rapport, sans le modifier.")
                     .font(.footnote).foregroundColor(.secondary)
             }
-            Button { showPilotConsent = true } label: { sendLabel("Envoyer") }
-                .buttonStyle(.plain)
-                .disabled(pilotBusy || !hasMessage || store.draft.isArmed || store.storageUnavailable ||
-                          (pilotNeedsInvite && (store.draft.delivery != nil ||
-                                                !LAMRelayPilot.validInvite(pilotInvite.trimmingCharacters(in: .whitespacesAndNewlines)))))
-                .accessibilityIdentifier("lam.report.pilot.send")
-            Text("Vérifie les captures avant de les partager dans le canal privé Slack.")
+            Text("En appuyant sur Envoyer, tu partages le message, le nom facultatif, la version, le modèle et les captures visibles avec l’équipe LAM sur son Slack privé.")
                 .font(.footnote).foregroundColor(.secondary)
+            Button { beginPilotSend() } label: { sendLabel("Envoyer") }
+                .buttonStyle(.plain)
+                .disabled(pilotBusy || !hasMessage || store.draft.isArmed || store.storageUnavailable)
+                .accessibilityIdentifier("lam.report.pilot.send")
             if let pilotStatus { Text(pilotStatus).font(.footnote).foregroundColor(accentColor) }
         }
     }
@@ -973,14 +1004,12 @@ private struct LAMBugReportView: View {
               UIApplication.shared.applicationState == .active else { return }
         let draft = store.draft
         guard draft.delivery?.confirmed != true else { return }
-        let enteredInvite = pilotInvite.trimmingCharacters(in: .whitespacesAndNewlines)
-        pilotInvite = ""
-        pilotStatus = "Vérification du pilote…"
+        pilotStatus = "Préparation de l’envoi…"
         pilotTask = Task { @MainActor in
             defer { pilotTask = nil }
             var attemptedReport = false
             do {
-                // Validate new text before an invitation is consumed. For retries, do not re-encode.
+                // Validate before attesting. For retries, do not re-encode.
                 let newBody: Data?
                 if draft.delivery == nil {
                     newBody = try LAMRelayPilot.validateAndEncode(draft)
@@ -992,13 +1021,7 @@ private struct LAMBugReportView: View {
                     credential = existing
                 } else {
                     guard draft.delivery == nil else { throw LAMRelayPilotError.wrongDevice }
-                    do {
-                        credential = try await LAMRelayPilot.enroll(enteredInvite)
-                    } catch {
-                        // A lost response may have consumed the one-time invitation.
-                        throw LAMRelayPilotError.enrollmentRequired
-                    }
-                    pilotNeedsInvite = false
+                    credential = try await LAMRelayPilot.enroll()
                 }
                 try Task.checkCancellation()
                 guard UIApplication.shared.applicationState == .active else { throw CancellationError() }
@@ -1037,9 +1060,10 @@ private struct LAMBugReportView: View {
                 pilotStatus = "Vérifie le nom et le message : 80 caractères UTF‑16 pour le nom, 1 500 pour le message."
             } catch LAMRelayPilotError.wrongDevice {
                 pilotStatus = "Impossible de reprendre cet envoi avec une autre installation. Vérifie son état avec le responsable du pilote."
+            } catch LAMRelayPilotError.attestationUnavailable {
+                pilotStatus = "La vérification Apple n’est pas disponible sur cet appareil. Ton brouillon reste sur cet iPhone."
             } catch LAMRelayPilotError.enrollmentRequired {
-                pilotStatus = "Inscription non confirmée. Pour ce pilote, demande une nouvelle invitation privée."
-                pilotNeedsInvite = true
+                pilotStatus = "L’iPhone n’a pas pu être vérifié. Ton brouillon reste sur cet iPhone."
             } catch {
                 pilotStatus = attemptedReport ? "Envoi non confirmé. Le rapport reste sur cet iPhone."
                                               : "L’envoi n’a pas démarré. Le brouillon reste sur cet iPhone."
