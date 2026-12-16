@@ -350,6 +350,7 @@ struct LAMLegacyHomeView: View {
                     Section("Cet iPhone") {
                         Label(SarahEnginePackInstaller.detectedDeviceName, systemImage: "iphone")
                         Label("Moteur léger intégré", systemImage: "cpu")
+                        LAMShakeReportToggle()
                     }
                     Section("Local Agent") {
                         NavigationLink(destination: SarahEngineInstallerView(engine: SarahEnginePackInstaller.shared)) {
