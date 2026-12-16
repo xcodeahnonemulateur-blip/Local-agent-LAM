@@ -131,6 +131,16 @@ class BugReportContracts(unittest.TestCase):
         self.assertIn("sent_by_user = true", body)
         self.assertNotIn("SLACK_BOT_TOKEN", REPORT)
 
+    def test_report_opens_as_a_compact_expandable_bottom_sheet(self):
+        presentation = REPORT.split("let sheet = LAMBugReportHost(", 1)[1]
+        presentation = presentation.split("presenter.present(sheet", 1)[0]
+        self.assertIn("sheet.modalPresentationStyle = .pageSheet", presentation)
+        self.assertIn("presentation.detents = [.medium(), .large()]", presentation)
+        self.assertIn("presentation.selectedDetentIdentifier = .medium", presentation)
+        self.assertIn("presentation.prefersGrabberVisible = true", presentation)
+        self.assertIn("presentation.prefersScrollingExpandsWhenScrolledToEdge = false", presentation)
+        self.assertIn("ScrollView {", REPORT.split("var body: some View", 1)[1])
+
     def test_sheet_closes_only_after_the_matching_report_is_confirmed(self):
         send = REPORT.split("private func beginPilotSend()", 1)[1]
         self.assertEqual(send.count("dismiss()"), 1)
