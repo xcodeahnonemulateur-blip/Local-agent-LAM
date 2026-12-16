@@ -93,7 +93,7 @@ struct LAMLegacyHomeView: View {
         }
         .lamAppearancePrompt(isPresented: $showAppearancePrompt)
         .fullScreenCover(item: $presentedSheet) { item in
-            menuSheet(item).preferredColorScheme(colorScheme)
+            LAMAppearancePresentation { menuSheet(item) }
         }
         .confirmationDialog("Supprimer cette discussion ?", isPresented: $confirmDeletion, titleVisibility: .visible) {
             Button("Supprimer", role: .destructive) {

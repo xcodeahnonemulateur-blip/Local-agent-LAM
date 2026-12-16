@@ -134,14 +134,16 @@ public struct ContentView: View {
                 viewModel.requestVoiceModeFromButton()
             }
         }) {
-            SettingsView(viewModel: viewModel, onTestVoice: {
-                didRequestVoiceTestFromSettings = true
-                isShowingSettings = false
-            }, onOpenTranslateLive: {
-                // Wait for this entire cover to dismiss, not just its nested Skills page.
-                didRequestTranslationFromSettings = true
-                isShowingSettings = false
-            })
+            LAMAppearancePresentation {
+                SettingsView(viewModel: viewModel, onTestVoice: {
+                    didRequestVoiceTestFromSettings = true
+                    isShowingSettings = false
+                }, onOpenTranslateLive: {
+                    // Wait for this entire cover to dismiss, not just its nested Skills page.
+                    didRequestTranslationFromSettings = true
+                    isShowingSettings = false
+                })
+            }
         }
         .fullScreenCover(isPresented: $showEngineInstaller) {
             SarahEngineInstallerView(engine: engine)
@@ -1629,6 +1631,24 @@ struct LAMAppearanceRoot<Content: View>: View {
 
     var body: some View {
         content.preferredColorScheme((LAMAppearance(rawValue: stored) ?? .dark).colorScheme)
+    }
+}
+
+/// A cover owns its own presentation. Observe the preference inside the cover
+/// so the visible settings update immediately, without rebuilding navigation.
+struct LAMAppearancePresentation<Content: View>: View {
+    @AppStorage(LAMAppearance.storageKey) private var stored = ""
+    let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        let scheme = (LAMAppearance(rawValue: stored) ?? .dark).colorScheme
+        content
+            .environment(\.colorScheme, scheme)
+            .preferredColorScheme(scheme)
     }
 }
 

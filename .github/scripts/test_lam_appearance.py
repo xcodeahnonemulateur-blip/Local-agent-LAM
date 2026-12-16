@@ -72,6 +72,22 @@ class AppearanceTests(unittest.TestCase):
         self.assertIn("usesLightTextField: usesLightComposer", read("Views/MessageBar.swift"))
         self.assertIn("Color.black : LAMInterfaceColors.background", read("Views/ChatScreenView.swift"))
 
+    def test_presented_settings_observe_theme_without_reopening(self):
+        presentation = self.shared.split("struct LAMAppearancePresentation", 1)[1].split(
+            "/// The draft stays local", 1
+        )[0]
+        self.assertIn("@AppStorage(LAMAppearance.storageKey)", presentation)
+        self.assertIn("(LAMAppearance(rawValue: stored) ?? .dark).colorScheme", presentation)
+        self.assertIn(r".environment(\.colorScheme, scheme)", presentation)
+        self.assertIn(".preferredColorScheme(scheme)", presentation)
+        self.assertNotIn(".id(", presentation)
+        modern = self.shared.split(".fullScreenCover(isPresented: $isShowingSettings", 1)[1].split(
+            ".fullScreenCover(isPresented: $showEngineInstaller", 1
+        )[0]
+        self.assertRegex(modern, r"LAMAppearancePresentation \{\s+SettingsView\(")
+        self.assertIn("LAMAppearancePresentation { menuSheet(item) }", self.legacy)
+        self.assertNotIn("menuSheet(item).preferredColorScheme(colorScheme)", self.legacy)
+
     @unittest.skipUnless(shutil.which("swiftc"), "Swift compiler unavailable")
     def test_actual_startup_policy_with_swift(self):
         # Compile the actual pure policy from the SwiftUI file with only view fields removed.

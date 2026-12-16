@@ -49,8 +49,8 @@ class FullScreenAppearance(unittest.TestCase):
         for name, text in FILES.items():
             choices = re.findall(r"\.preferredColorScheme\((.*)\)", text)
             allowed = {
-                "root": ["(LAMAppearance(rawValue: stored) ?? .dark).colorScheme"],
-                "legacy": ["colorScheme", "colorScheme"],
+                "root": ["(LAMAppearance(rawValue: stored) ?? .dark).colorScheme", "scheme"],
+                "legacy": ["colorScheme"],
             }
             self.assertEqual(choices, allowed.get(name, []), name)
             self.assertNotIn(r".environment(\.colorScheme, .light)", text, name)
