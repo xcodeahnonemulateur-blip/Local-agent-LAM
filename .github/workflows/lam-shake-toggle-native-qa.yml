@@ -1,0 +1,29 @@
+name: Vérification native de la fiche LAM
+on:
+  push:
+    branches: [qa/lam-shake-toggle]
+    paths: [.github/workflows/lam-shake-toggle-native-qa.yml]
+permissions:
+  contents: read
+concurrency:
+  group: lam-testflight-single-provider
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Tester la secousse, le réglage et le brouillon
+        run: python3 -u .github/scripts/test_lam_bug_report.py -v
+      - name: Vérifier les types iOS avec et sans l’envoi à Slack
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          FILE="SarahIA/SarahIA/Views/LAMBugReportView.swift"
+          xcrun --sdk iphoneos swiftc -swift-version 5 -typecheck -sdk "$SDK" -target arm64-apple-ios15.5 -D LAM_BUG_RELAY_PILOT "$FILE"
+          xcrun --sdk iphoneos swiftc -swift-version 5 -typecheck -sdk "$SDK" -target arm64-apple-ios15.5 "$FILE"
+          xcrun swiftc -frontend -parse SarahIA/SarahIA/Views/SettingsView.swift SarahIA/SarahIA/Views/LAMLegacyHomeView.swift
