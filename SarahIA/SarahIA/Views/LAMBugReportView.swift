@@ -1056,6 +1056,7 @@ private struct LAMBugReportView: View {
                     // Keep the text and all local captures. Only an explicit Clear removes them.
                     _ = store.change { $0.delivery?.confirmed = true }
                     pilotStatus = nil
+                    dismiss()
                 case .unconfirmed:
                     pilotStatus = "Envoi non confirmé. Le rapport est conservé sur cet iPhone."
                 case .quota:
