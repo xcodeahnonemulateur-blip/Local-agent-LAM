@@ -1,0 +1,60 @@
+name: LAM 1252 vérifier la diffusion Apple en lecture seule
+on:
+  push:
+    branches: [audit/lam-1252-testflight-routing]
+    paths: [.github/workflows/lam-1252-testflight-routing-audit.yml]
+permissions: {}
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Lire les groupes et compter les testeurs sans afficher leurs données
+        env:
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/asc"
+          "$RUNNER_TEMP/asc/bin/pip" -q install 'PyJWT[crypto]==2.10.1'
+          "$RUNNER_TEMP/asc/bin/python" - <<'PY'
+          import base64,json,os,time,urllib.request,urllib.error
+          import jwt
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs): return None
+          def data(path):
+              key=os.environ["APP_STORE_CONNECT_PRIVATE_KEY"]
+              if "BEGIN PRIVATE KEY" not in key: key=base64.b64decode(key).decode()
+              now=int(time.time())
+              token=jwt.encode(dict(iss=os.environ["APP_STORE_CONNECT_ISSUER_ID"],iat=now,exp=now+120,aud="appstoreconnect-v1"),key,algorithm="ES256",headers=dict(kid=os.environ["APP_STORE_CONNECT_KEY_ID"]))
+              request=urllib.request.Request("https://api.appstoreconnect.apple.com/v1"+path,headers={"Authorization":"Bearer "+token})
+              try:
+                  with urllib.request.build_opener(NoRedirect()).open(request,timeout=20) as res:
+                      obj=json.load(res)
+              except urllib.error.HTTPError as error:
+                  raise SystemExit(f"Audience Apple non vérifiable, réponse HTTP {error.code}.") from None
+              if obj.get("links",{}).get("next"): raise SystemExit("Audience paginée : non vérifiée.")
+              return obj["data"]
+          groups=data("/apps/6836798813/betaGroups?limit=200")
+          fixed={"c28bae19-bc8c-40ee-83a0-f85082cbd56d":"Groupe interne historique","7d4ec512-8cc5-4b9f-8e8e-b1978dce6fa1":"Groupe privé propriétaire"}
+          owner="e19699f0-fa82-4f08-b98c-373a8e7b5a37"
+          import re
+          seen=set()
+          leaks=0
+          for g in groups:
+              gid=g["id"]
+              if not re.fullmatch(r"[a-zA-Z0-9_-]{1,100}",gid): raise SystemExit("Groupe inconnu")
+              a=g["attributes"]
+              if type(a.get("isInternalGroup")) is not bool or type(a.get("hasAccessToAllBuilds")) is not bool:
+                  raise SystemExit("Droits de groupe non vérifiables")
+              if not a["isInternalGroup"]: continue
+              testers=data(f"/betaGroups/{gid}/betaTesters?limit=200")
+              others=sum(t["id"]!=owner for t in testers)
+              if a["hasAccessToAllBuilds"]: leaks+=others
+              seen.add(gid)
+              print(f"{fixed.get(gid,'Autre groupe interne')}: automatique={a['hasAccessToAllBuilds']}; testeurs={len(testers)}; autres={others}.")
+          if not fixed.keys() <= seen: raise SystemExit("Groupe privé ou historique non retrouvé")
+          print(f"Accès automatiques hors propriétaire : {leaks}.")
+          print(f"Build 1252 présente : {bool(data('/builds?filter%5Bapp%5D=6836798813&filter%5Bversion%5D=1252&limit=10'))}.")
+          PY
