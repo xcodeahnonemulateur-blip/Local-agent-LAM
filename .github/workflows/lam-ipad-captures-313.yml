@@ -83,17 +83,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          import json, os, re, subprocess
+          SIM_IPAD="$(python3 - <<'PY'
+          import json, os, re, subprocess, sys
           j=lambda *c: json.loads(subprocess.check_output(["xcrun","simctl","list",*c,"--json"],text=True))
           types=[d for d in j("devicetypes")["devicetypes"] if re.match(r"^iPad Pro 13-inch",d["name"])]
           if not types: raise SystemExit("Aucun modèle iPad Pro 13 pouces dans ce Xcode.")
           rt=sorted([r for r in j("runtimes")["runtimes"] if r["identifier"].split(".")[-1].startswith("iOS") and r.get("isAvailable",True)],
                     key=lambda r: tuple(map(int,re.findall(r"\d+",r["version"])[:3])), reverse=True)[0]["identifier"]
           udid=subprocess.check_output(["xcrun","simctl","create","LAM-iPad-13",types[-1]["identifier"],rt],text=True).strip()
-          print("iPad :",types[-1]["name"],rt)
-          open(os.environ["GITHUB_ENV"],"a").write("SIM_IPAD="+udid+"\n")
+          print("iPad :",types[-1]["name"],rt,file=sys.stderr)
+          print(udid)
           PY
+          )"
+          echo "SIM_IPAD=$SIM_IPAD" >> "$GITHUB_ENV"
           xcrun simctl boot "$SIM_IPAD"
           xcrun simctl bootstatus "$SIM_IPAD" -b
           xcrun simctl status_bar "$SIM_IPAD" override --time 9:41 --batteryState charged --batteryLevel 100 || true
