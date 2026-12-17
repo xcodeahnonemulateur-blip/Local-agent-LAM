@@ -39,6 +39,24 @@ export async function reportGuard(request, env, now = Math.floor(Date.now()/1000
     ON CONFLICT(device) DO UPDATE SET until=excluded.until`).bind(device, now + blockSeconds).run();
   return limited(blockSeconds);
 }
+// Keeps what the reporter accepted (text, name, version, model, up to two PNG captures) for Staff, 14 days.
+// Written only when the reporter stored the report, so nothing unverified is kept.
+export async function keepReportContent(body, request, env, now = Math.floor(Date.now()/1000)) {
+  const device = request.headers.get("x-lam-device") ?? "", id = request.headers.get("idempotency-key") ?? "";
+  if (!/^[a-f0-9]{32}$/.test(device) || !/^[a-f0-9-]{36}$/.test(id) || !env.DB) return;
+  const db = env.DB;
+  if (!(await db.prepare("SELECT 1 AS ok FROM reports WHERE device=? AND id=? AND state IN ('sent','unconfirmed')").bind(device, id).first())) return;
+  let data;
+  try { data = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(body)); } catch { return; }
+  const text = (v, n) => typeof v === "string" ? v.trim().slice(0, n) : "";
+  const shots = Array.isArray(data.screenshots) ? data.screenshots.filter(v => typeof v === "string" && v.length <= 262144 && /^[A-Za-z0-9+/=]+$/.test(v)).slice(0, 2) : [];
+  await db.batch([
+    db.prepare(`INSERT INTO report_contents(device,id,created_at,description,reporter,build,model) VALUES (?,?,?,?,?,?,?)
+      ON CONFLICT(device,id) DO NOTHING`).bind(device, id, now, text(data.description, 1500), text(data.reporter_name, 80), text(data.build, 40), text(data.model, 50)),
+    ...shots.map((png, idx) => db.prepare(`INSERT INTO report_captures(device,id,idx,created_at,png) VALUES (?,?,?,?,?)
+      ON CONFLICT(device,id,idx) DO NOTHING`).bind(device, id, idx, now, png))
+  ]);
+}
 // The only new dispatch is for Staff, invitations and the weekly guard; reporter handlers are unchanged.
 export function withStaffOnExistingRelay(relay, staff=createStaffWorker()) {
   function staffConfig(env) {
@@ -49,7 +67,10 @@ export function withStaffOnExistingRelay(relay, staff=createStaffWorker()) {
       DB:env.DB,
       STAFF_LIMIT:{limit:({key})=>limiter.limit({key:"lam-staff:"+key})},
       LAM_STAFF_ENABLED:"1",
-      LAM_STAFF_HOST:host
+      LAM_STAFF_HOST:host,
+      // Optional agent keys, added by the owner as Cloudflare secrets; absent means the agent is off.
+      OPENAI_API_KEY:env.OPENAI_API_KEY, ANTHROPIC_API_KEY:env.ANTHROPIC_API_KEY,
+      LAM_AGENT_OPENAI_MODEL:env.LAM_AGENT_OPENAI_MODEL, LAM_AGENT_CLAUDE_MODEL:env.LAM_AGENT_CLAUDE_MODEL
     };
   }
   return {
@@ -72,6 +93,12 @@ export function withStaffOnExistingRelay(relay, staff=createStaffWorker()) {
         } catch {
           return Response.json({status:"unconfirmed"},{status:503,headers:{"cache-control":"no-store, private"}});
         }
+        const copy = request.clone();
+        const response = await relay.fetch(request,env,ctx);
+        if (response.status === 200 || response.status === 202) {
+          try { await keepReportContent(new Uint8Array(await copy.arrayBuffer()), copy, env); } catch {}
+        }
+        return response;
       }
       return relay.fetch(request,env,ctx);
     },

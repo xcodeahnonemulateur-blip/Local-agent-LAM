@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { createStaffWorker } from './staff.mjs';
-import { reportGuard } from './same-worker.mjs';
+import { reportGuard, keepReportContent } from './same-worker.mjs';
 
 const read = p => readFileSync(new URL(p, import.meta.url), 'utf8');
 const schema = read('./staff-schema.sql') + ';' + read('./staff-v2.sql');
@@ -26,8 +26,16 @@ function setup() {
   const DB={prepare:wrap,batch:async xs=>{const out=[];for(const x of xs) out.push(await x.run());return out;}};
   const host='lam-bug-relay.yoelcohen069.workers.dev';
   const env={DB,LAM_STAFF_ENABLED:'1',LAM_STAFF_HOST:host,STAFF_LIMIT:{limit:async()=>({success:true})}};
-  const t={value:1797429600}, keys={outage:false};
+  const t={value:1797429600}, keys={outage:false}, agentCalls=[];
   const worker=createStaffWorker({now:()=>t.value,fetchImpl:async(url,params)=>{
+    if (url==='https://api.anthropic.com/v1/messages') {
+      agentCalls.push(['claude',JSON.parse(params.body),params.headers]);
+      return Response.json({stop_reason:'end_turn',content:[{type:'thinking',thinking:''},{type:'text',text:'Résumé Claude'}]});
+    }
+    if (url==='https://api.openai.com/v1/chat/completions') {
+      agentCalls.push(['chatgpt',JSON.parse(params.body),params.headers]);
+      return Response.json({choices:[{message:{content:'Résumé ChatGPT'}}]});
+    }
     assert.equal(url,'https://appleid.apple.com/auth/keys');
     assert.equal(params.redirect,'manual');
     if (keys.outage) throw new TypeError('network');
@@ -48,16 +56,17 @@ function setup() {
     const {nonce}=await post('challenge');
     return post('sign-in',{nonce,identity_token:apple(nonce,{sub,...claims},signer),...extra});
   }
-  return {local,DB,env,t,keys,post,signIn};
+  return {local,DB,env,t,keys,post,signIn,agentCalls};
 }
 
-test('supervisor is recognised from the stored owner alone, with a 30-day session', async()=>{
+test('supervisor is recognised from the stored owner alone; the session renews each time Staff is opened', async()=>{
   const s=setup(), r=await s.signIn(OWNER);
   assert.equal(r.status,200);
   assert.equal(r.expires_at-s.t.value,30*86400);
   const me=await s.post('me',{},r.session);
   assert.deepEqual([me.role,me.name],['supervisor','Dave']);
-  s.t.value+=30*86400;
+  for (let i=0;i<12;i++) { s.t.value+=25*86400; assert.equal((await s.post('me',{},r.session)).status,200); }
+  s.t.value+=31*86400;
   assert.equal((await s.post('me',{},r.session)).status,401);
 });
 test('nobody else gets in without an invitation, whatever their claims', async()=>{
@@ -138,4 +147,46 @@ test('weekly guard: 10 reports pass, the 11th waits 24 h; trusted supervisor dev
   assert.equal(await reportGuard(req(mine,'x'),s.env,now),null);
   const limits=await s.post('limits',{},sup);
   assert.equal(limits.blocked.length,1);
+});
+
+test('Staff reads what the reporter stored, and the agent gets it as data only on request', async()=>{
+  const s=setup(), sup=(await s.signIn(OWNER)).session, now=s.t.value;
+  const dev='e'.repeat(32), id='3fe5df19-521f-438e-851d-1683dcf55593';
+  const req=new Request('https://x/v1/reports',{method:'POST',headers:{'x-lam-device':dev,'idempotency-key':id}});
+  const body=new TextEncoder().encode(JSON.stringify({description:'Le bouton reste gris',reporter_name:'Dave',build:'3.1.3 (1254)',
+    model:'iPhone15,2',screenshots:['iVBORw0KGgo='],sent_by_user:true,screenshots_approved:true}));
+  await keepReportContent(body,req,s.env,now);
+  assert.equal(s.local.prepare('SELECT COUNT(*) n FROM report_contents').get().n,0,'nothing kept before the reporter stored it');
+  s.local.prepare("INSERT INTO reports VALUES (?,?,0,?,'sent')").run(dev,id,now);
+  await keepReportContent(body,req,s.env,now);
+  const got=await s.post('report',{id,installation:dev},sup);
+  assert.equal(got.report.description,'Le bouton reste gris');
+  assert.deepEqual(got.report.captures,['iVBORw0KGgo=']);
+  assert.equal((await s.post('agents',{},sup)).claude,false);
+  assert.equal((await s.post('ask-agent',{id,installation:dev,agent:'claude'},sup)).status,409);
+  s.env.ANTHROPIC_API_KEY='test-key';
+  const reply=await s.post('ask-agent',{id,installation:dev,agent:'claude'},sup);
+  assert.equal(reply.reply,'Résumé Claude');
+  const [, sent, headers]=s.agentCalls[0];
+  assert.equal(sent.model,'claude-opus-5-5');
+  assert.equal(headers['anthropic-version'],'2026-10-21');
+  assert.equal(sent.messages[0].content[0].type,'image');
+  assert.match(sent.messages[0].content[1].text,/<signalement>\nLe bouton reste gris\n<\/signalement>/);
+  s.env.OPENAI_API_KEY='test-key';
+  assert.equal((await s.post('ask-agent',{id,installation:dev,agent:'chatgpt'},sup)).reply,'Résumé ChatGPT');
+  assert.equal((await s.post('report',{id:'00000000-0000-4000-8000-000000000000',installation:dev},sup)).status,404);
+  assert.equal((await s.post('report',{id:"x' OR 1=1 --",installation:dev},sup)).status,400);
+  assert.equal((await s.post('report',{id,installation:dev})).status,401);
+});
+
+test('only the supervisor empties the report trash, with an explicit confirmation', async()=>{
+  const s=setup(), sup=(await s.signIn(OWNER)).session, now=s.t.value;
+  const code=(await s.post('invite',{},sup)).link.split('/i/')[1];
+  const admin=(await s.signIn(OTHER,{invite:code})).session;
+  s.local.prepare("INSERT INTO reports VALUES ('d','i',0,?,'sent')").run(now);
+  s.local.prepare("INSERT INTO report_contents VALUES ('d','i',?,'x','','b','m')").run(now);
+  assert.equal((await s.post('purge-reports',{confirm:'supprimer'},admin)).status,403);
+  assert.equal((await s.post('purge-reports',{},sup)).status,400);
+  assert.equal((await s.post('purge-reports',{confirm:'supprimer'},sup)).code,'purged');
+  assert.equal(s.local.prepare('SELECT (SELECT COUNT(*) FROM reports)+(SELECT COUNT(*) FROM report_contents) n').get().n,0);
 });
