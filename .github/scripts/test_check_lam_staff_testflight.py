@@ -7,8 +7,10 @@ def group(i,auto=False,internal=True):
 def person(i,email="owner@example.test"):
     return {"id":i,"attributes":{"email":email}}
 def data(groups,assigned=(),direct=(),members=None):
-    rows={GROUPS:{"data":groups},"/builds/build/betaGroups?limit=200":{"data":list(assigned)},
-          "/builds/build/individualTesters?limit=200":{"data":list(direct)}}
+    rows={GROUPS:{"data":groups},"/builds/build/individualTesters?limit=200":{"data":list(direct)}}
+    linked={g["id"] for g in assigned}
+    for g in groups:
+        rows[f"/betaGroups/{g['id']}/builds?limit=200"]={"data":[{"id":"build"}] if g["id"] in linked else []}
     for key,testers in (members or {}).items():
         rows[f"/betaGroups/{key}/betaTesters?limit=200"]={"data":testers}
     return rows

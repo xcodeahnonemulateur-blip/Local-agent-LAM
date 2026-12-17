@@ -670,9 +670,10 @@ jobs:
                       print("Pilote réservé à TestFlight interne. Aucune soumission en revue.",flush=True)
                       # Assign the build to the manual owner-only group, and to nothing else.
                       staff_group_ready(live_read)
-                      linked=read(f"/builds/{bid}/betaGroups",{"limit":200}) or {"data":None}
+                      # /builds/{id}/betaGroups answers 403 for this key: read the group's builds instead.
+                      linked=read(f"/betaGroups/{STAFF_GROUP_ID}/builds",{"limit":200}) or {"data":None}
                       if not isinstance(linked.get("data"),list): raise SystemExit(2)
-                      if STAFF_GROUP_ID not in {g.get("id") for g in linked["data"]}:
+                      if bid not in {b.get("id") for b in linked["data"]}:
                           w=requests.post(f"{base}/betaGroups/{STAFF_GROUP_ID}/relationships/builds",
                                           json={"data":[{"type":"builds","id":bid}]},
                                           headers={"Authorization":f"Bearer {authorization()}"},timeout=30,allow_redirects=False)

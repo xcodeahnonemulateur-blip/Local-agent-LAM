@@ -37,9 +37,9 @@ def only_owner(read, owner, build=None):
     groups = items(read, f"/apps/{APP}/betaGroups?limit=200")
     assigned = set()
     if build is not None:
-        assigned = {get_id(g) for g in items(read,f"/builds/{build}/betaGroups?limit=200")}
-        if not assigned.issubset({get_id(g) for g in groups}):
-            raise ValueError("unrecognized build group")
+        # /builds/{id}/betaGroups answers 403 with this key: read each group's builds.
+        assigned = {get_id(g) for g in groups
+                    if build in {get_id(b) for b in items(read,f"/betaGroups/{get_id(g)}/builds?limit=200")}}
     reachable = set()
     def check_testers(rows):
         for tester in rows:
