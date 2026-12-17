@@ -46,6 +46,9 @@ class AudienceTests(unittest.TestCase):
     def test_automatic_group_denied_even_if_owner_only(self):
         rows=data([group("auto",auto=True)],members={"auto":[person("owner")]})
         with self.assertRaisesRegex(ValueError,"automatic"): only_owner(rows.__getitem__,OWNER)
+    def test_empty_automatic_group_reaches_nobody(self):
+        rows=data([group("auto",auto=True)],members={"auto":[]})
+        self.assertFalse(only_owner(rows.__getitem__,OWNER))
     def test_staff_group_must_be_manual_internal_owner_only(self):
         ok=data([group("staff")],members={"staff":[person("owner")]})
         self.assertTrue(staff_group_ready(ok.__getitem__,"staff",OWNER))

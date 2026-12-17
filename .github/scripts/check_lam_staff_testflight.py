@@ -56,8 +56,8 @@ def only_owner(read, owner, build=None):
             raise ValueError("incomplete distribution settings")
         if gid in assigned and not internal:
             raise ValueError("external group assigned to Staff")
-        if internal and auto:
-            # Any automatic internal group would receive every new build.
+        if internal and auto and items(read,f"/betaGroups/{gid}/betaTesters?limit=200"):
+            # An automatic internal group receives every new build: it must have no tester.
             raise ValueError("automatic group would receive the build")
         if internal and (auto or gid in assigned):
             check_testers(items(read,f"/betaGroups/{gid}/betaTesters?limit=200"))
