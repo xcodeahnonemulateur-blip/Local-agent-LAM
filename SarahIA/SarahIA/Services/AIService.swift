@@ -541,6 +541,13 @@ public final class AIService {
             return
         }
         
+        // A standalone greeting is an app-level reply, not model inference.
+        if let greeting = SarahChatPolicy.standaloneGreetingReply(to: trimmed) {
+            recordExchange(userText: trimmed, assistantResponse: greeting)
+            completion(greeting)
+            return
+        }
+
         // Only genuine generative inference for conversation; never substitute a code template.
         guard QwenLocalCodeRuntime.shared.isRuntimeLinked else {
             completion("Cette version ne contient pas le moteur de conversation. Une mise à jour de LAM est nécessaire.")
@@ -1770,6 +1777,16 @@ public final class AIService {
 // SARAH_CHAT_POLICY_BEGIN
 enum SarahChatPolicy {
     static let systemPrompt = "Tu es Sarah, une assistante conversationnelle. Réponds directement, brièvement et naturellement dans la langue du message. Ne donne pas de code, de HTML ni de balises sauf demande explicite. Si tu ne sais pas, dis-le."
+    static func standaloneGreetingReply(to text: String) -> String? {
+        let greeting = text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)).lowercased()
+        switch greeting {
+        case "yo", "salut", "bonjour", "coucou", "bonsoir":
+            return "Salut ! Je suis Sarah. Comment puis-je t’aider ?"
+        default:
+            return nil
+        }
+    }
+
     static func isExplicitCodingRequest(_ text: String) -> Bool {
         let q = text.lowercased().folding(options: .diacriticInsensitive, locale: Locale(identifier: "fr_FR"))
         let actions = ["ecris", "redige", "genere", "cree", "fais", "code", "programme", "implemente", "corrige", "debug", "developpe"]
