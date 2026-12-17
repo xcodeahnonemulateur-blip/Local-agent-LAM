@@ -1364,7 +1364,13 @@ private struct LAMBugReportView: View {
                     pilotServerBlocked = true
                     pilotStatus = "Le serveur a bloqué les signalements de cette installation. Ton brouillon est conservé."
                 case .refused:
-                    pilotStatus = "Le relais a refusé le rapport. Rien n’est marqué comme envoyé."
+                    // A 4xx refusal is definitive: nothing was stored server-side. Release the
+                    // frozen copy so the kept text and captures can be edited and sent again.
+                    let released = store.draft.delivery?.id == delivery.id
+                        && store.change(requireSave: true) { $0.delivery = nil }
+                    pilotStatus = released
+                        ? "Le relais a refusé le rapport. Ton brouillon est conservé : tu peux le corriger et renvoyer."
+                        : "Le relais a refusé le rapport. Rien n’est marqué comme envoyé. Ton brouillon reste sur cet iPhone."
                 }
             } catch LAMRelayPilotError.invalidCapture(let index) {
                 pilotStatus = "La capture \(index) ne peut pas être jointe. Rien n’a été envoyé. Retire-la ou reprends-la."

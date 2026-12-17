@@ -1,5 +1,5 @@
 import unittest
-from check_lam_staff_testflight import APP, only_owner
+from check_lam_staff_testflight import APP, only_owner, staff_group_ready
 OWNER="owner"
 GROUPS=f"/apps/{APP}/betaGroups?limit=200"
 def group(i,auto=False,internal=True):
@@ -20,7 +20,7 @@ class AudienceTests(unittest.TestCase):
         self.assertTrue(only_owner(rows.__getitem__,OWNER,"build"))
     def test_automatic_group_can_leak_before_assignment(self):
         rows=data([group("auto",auto=True)],members={"auto":[person("other","stranger@example.test")]})
-        with self.assertRaisesRegex(ValueError,"not limited"): only_owner(rows.__getitem__,OWNER)
+        with self.assertRaisesRegex(ValueError,"automatic"): only_owner(rows.__getitem__,OWNER)
     def test_direct_outsider_denied(self):
         rows=data([],direct=[person("other","stranger@example.test")])
         with self.assertRaisesRegex(ValueError,"not limited"): only_owner(rows.__getitem__,OWNER,"build")
@@ -43,4 +43,14 @@ class AudienceTests(unittest.TestCase):
     def test_duplicate_email_does_not_count_as_single_tester(self):
         rows=data([],direct=[person("one"),person("two")])
         with self.assertRaisesRegex(ValueError,"not limited"): only_owner(rows.__getitem__,OWNER,"build")
+    def test_automatic_group_denied_even_if_owner_only(self):
+        rows=data([group("auto",auto=True)],members={"auto":[person("owner")]})
+        with self.assertRaisesRegex(ValueError,"automatic"): only_owner(rows.__getitem__,OWNER)
+    def test_staff_group_must_be_manual_internal_owner_only(self):
+        ok=data([group("staff")],members={"staff":[person("owner")]})
+        self.assertTrue(staff_group_ready(ok.__getitem__,"staff",OWNER))
+        auto=data([group("staff",auto=True)],members={"staff":[person("owner")]})
+        with self.assertRaisesRegex(ValueError,"manual"): staff_group_ready(auto.__getitem__,"staff",OWNER)
+        crowd=data([group("staff")],members={"staff":[person("owner"),person("other")]})
+        with self.assertRaisesRegex(ValueError,"limited"): staff_group_ready(crowd.__getitem__,"staff",OWNER)
 if __name__=="__main__": unittest.main()

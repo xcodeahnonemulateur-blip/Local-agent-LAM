@@ -255,6 +255,19 @@ defaults.removePersistentDomain(forName: suite)
         capture = REPORT.split('static func presentFromShake(in window: LAMFeedbackWindow)')[1]
         self.assertLess(capture.index('guard !LAMStaffPilot.captureBlocked'), capture.index('snapshot(window)'))
 
+    def test_refused_send_keeps_an_editable_draft(self):
+        ui = REPORT.split("private var pilotSendControls: some View")[1]
+        refused = ui.split('case .refused:')[1].split('} catch')[0]
+        self.assertIn('store.draft.delivery?.id == delivery.id', refused)
+        self.assertIn('store.change(requireSave: true) { $0.delivery = nil }', refused)
+        self.assertNotIn('store.clear', refused)
+        self.assertNotIn('$0.message', refused)
+        self.assertNotIn('$0.captures', refused)
+        draft = REPORT.split("struct LAMReportDraft: Codable, Equatable")[1].split("static func bounded")[0]
+        self.assertIn("var canArmCapture: Bool { delivery == nil && captures.count < 2 && !isArmed }", draft)
+        self.assertIn("(isEmpty || (triggeredByShake && isArmed))", draft)
+        self.assertIn('return captures.isEmpty ? nil : "Capture jointe, sans description."', draft)
+
     def test_description_editor_is_prominent_and_placeholder_does_not_intercept_input(self):
         fields = REPORT.split("private var fields: some View")[1].split("private var editor: some View")[0]
         self.assertLess(fields.index("lam.report.name"), fields.index("captureSection"))

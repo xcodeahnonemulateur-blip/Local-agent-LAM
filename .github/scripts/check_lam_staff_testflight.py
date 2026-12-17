@@ -10,6 +10,8 @@ BASE = "https://api.appstoreconnect.apple.com/v1"
 APP = "6836798813"
 IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{1,100}\Z")
 OWNER_TESTER_ID = "e19699f0-fa82-4f08-b98c-373a8e7b5a37"
+# Internal group "LAM Staff — propriétaire": manual distribution, owner only.
+STAFF_GROUP_ID = "7d4ec512-8cc5-4b9f-8e8e-b1978dce6fa1"
 
 
 def get_id(record):
@@ -54,6 +56,9 @@ def only_owner(read, owner, build=None):
             raise ValueError("incomplete distribution settings")
         if gid in assigned and not internal:
             raise ValueError("external group assigned to Staff")
+        if internal and auto:
+            # Any automatic internal group would receive every new build.
+            raise ValueError("automatic group would receive the build")
         if internal and (auto or gid in assigned):
             check_testers(items(read,f"/betaGroups/{gid}/betaTesters?limit=200"))
     if build is not None:
@@ -61,6 +66,17 @@ def only_owner(read, owner, build=None):
     if len(reachable)>1:
         raise ValueError("multiple tester records")
     return bool(reachable)
+
+
+def staff_group_ready(read, group=STAFF_GROUP_ID, owner=OWNER_TESTER_ID):
+    """The target group must be internal, manual and contain only the owner."""
+    groups={get_id(g):g for g in items(read, f"/apps/{APP}/betaGroups?limit=200")}
+    attrs=groups.get(group,{}).get("attributes",{})
+    if attrs.get("isInternalGroup") is not True or attrs.get("hasAccessToAllBuilds") is not False:
+        raise ValueError("staff group is not internal and manual")
+    if [get_id(t) for t in items(read,f"/betaGroups/{group}/betaTesters?limit=200")] != [owner]:
+        raise ValueError("staff group is not limited to owner")
+    return True
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):

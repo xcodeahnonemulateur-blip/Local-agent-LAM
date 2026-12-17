@@ -632,7 +632,7 @@ jobs:
           sys_path = os.path.abspath('.github/scripts')
           import sys
           sys.path.insert(0,sys_path)
-          from check_lam_staff_testflight import OWNER_TESTER_ID, only_owner, live_read
+          from check_lam_staff_testflight import OWNER_TESTER_ID, STAFF_GROUP_ID, only_owner, live_read, staff_group_ready
           APP="6836798813"
           EXPECTED_PRE="3.1.3"
           EXPECTED_BUILD="1252"
@@ -668,6 +668,18 @@ jobs:
                       if audience != "INTERNAL_ONLY":
                           raise SystemExit("La build n’est pas déclarée réservée au TestFlight interne.")
                       print("Pilote réservé à TestFlight interne. Aucune soumission en revue.",flush=True)
+                      # Assign the build to the manual owner-only group, and to nothing else.
+                      staff_group_ready(live_read)
+                      linked=read(f"/builds/{bid}/betaGroups",{"limit":200}) or {"data":None}
+                      if not isinstance(linked.get("data"),list): raise SystemExit(2)
+                      if STAFF_GROUP_ID not in {g.get("id") for g in linked["data"]}:
+                          w=requests.post(f"{base}/betaGroups/{STAFF_GROUP_ID}/relationships/builds",
+                                          json={"data":[{"type":"builds","id":bid}]},
+                                          headers={"Authorization":f"Bearer {authorization()}"},timeout=30,allow_redirects=False)
+                          if w.status_code not in (204,409):
+                              raise SystemExit(f"Affectation au groupe propriétaire refusée par Apple (HTTP {w.status_code}).")
+                          print("Build affectée au groupe interne « LAM Staff — propriétaire ».",flush=True)
+                          time.sleep(20)
                       d=read(f"/builds/{bid}/buildBetaDetail")
                       beta=state(d["data"]["attributes"].get("internalBuildState")) if d else "UNKNOWN"
                       assigned=only_owner(live_read,OWNER_TESTER_ID,bid)
