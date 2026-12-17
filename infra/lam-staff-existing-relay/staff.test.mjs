@@ -26,14 +26,22 @@ function setup() {
   const DB={prepare:wrap,batch:async xs=>{const out=[];for(const x of xs) out.push(await x.run());return out;}};
   const host='lam-bug-relay.yoelcohen069.workers.dev';
   const env={DB,LAM_STAFF_ENABLED:'1',LAM_STAFF_HOST:host,STAFF_LIMIT:{limit:async()=>({success:true})}};
-  const t={value:1797429600}, keys={outage:false}, agentCalls=[];
+  const t={value:1797429600}, keys={outage:false}, agentCalls=[], slack={shares:{}, failFile:null};
   const worker=createStaffWorker({now:()=>t.value,fetchImpl:async(url,params)=>{
     if (url==='https://api.anthropic.com/v1/messages') {
       agentCalls.push(['claude',JSON.parse(params.body),params.headers]);
       return Response.json({stop_reason:'end_turn',content:[{type:'thinking',thinking:''},{type:'text',text:'Résumé Claude'}]});
     }
     if (url.startsWith('https://slack.com/api/')) {
-      agentCalls.push(['slack',url.slice(22),JSON.parse(params.body)]);
+      const endpoint=new URL(url), method=endpoint.pathname.split('/').pop();
+      const body=params.method==='GET'?Object.fromEntries(endpoint.searchParams):JSON.parse(params.body);
+      agentCalls.push(['slack',method,body]);
+      if (method==='files.info') {
+        assert.equal(params.method,'GET');
+        return Response.json(slack.shares[body.file] ?
+          {ok:true,file:{id:body.file,shares:slack.shares[body.file]}} : {ok:false,error:'missing_scope'});
+      }
+      if (method==='files.delete' && slack.failFile===body.file) return Response.json({ok:false,error:'internal_error'});
       return Response.json({ok:true});
     }
     if (url==='https://api.openai.com/v1/chat/completions') {
@@ -60,7 +68,7 @@ function setup() {
     const {nonce}=await post('challenge');
     return post('sign-in',{nonce,identity_token:apple(nonce,{sub,...claims},signer),...extra});
   }
-  return {local,DB,env,t,keys,post,signIn,agentCalls};
+  return {local,DB,env,t,keys,post,signIn,agentCalls,slack};
 }
 
 test('supervisor is recognised from the stored owner alone; the session renews each time Staff is opened', async()=>{
@@ -212,8 +220,32 @@ test('deleting a report removes it from Slack and from the server; delete-all do
   assert.deepEqual([one.code,one.slack_misses],['deleted',0]);
   assert.deepEqual(s.agentCalls.filter(c=>c[0]==='slack').map(c=>[c[1],c[2].ts??c[2].file]),[['chat.delete','1734.5678']]);
   assert.equal(s.local.prepare('SELECT COUNT(*) n FROM reports WHERE id=?').get(a).n,0);
+  for (const f of ['F0ABCDEF1','F0ABCDEF2'])
+    s.slack.shares[f]={private:{C0TESTCHAN1:[{ts:'1735.6789'}],C0OTHER99:[{ts:'1735.9999'}]}};
   const all=await s.post('purge-reports',{confirm:'supprimer'},sup);
   assert.deepEqual([all.deleted,all.remaining,all.slack_misses],[1,0,0]);
-  assert.deepEqual(s.agentCalls.filter(c=>c[0]==='slack').slice(1).map(c=>c[2].file),['F0ABCDEF1','F0ABCDEF2']);
+  assert.deepEqual(s.agentCalls.filter(c=>c[0]==='slack').slice(1).map(c=>[c[1],c[2].ts??c[2].file]),
+    [['files.info','F0ABCDEF1'],['files.info','F0ABCDEF2'],['chat.delete','1735.6789'],
+      ['files.delete','F0ABCDEF1'],['files.delete','F0ABCDEF2']]);
   assert.equal(s.local.prepare('SELECT (SELECT COUNT(*) FROM report_contents)+(SELECT COUNT(*) FROM report_slack) n').get().n,0);
+});
+
+test('Slack lookup failures keep the report and its files available for retry',async()=>{
+  const s=setup(), sup=(await s.signIn(OWNER)).session, dev='f'.repeat(32);
+  const id='4fe5df19-521f-438e-851d-1683dcf55593', file='F0ABCDEF1';
+  s.env.SLACK_BOT_TOKEN='xoxb-test'; s.env.LAM_SLACK_CHANNEL='C0TESTCHAN1';
+  s.local.prepare("INSERT INTO reports VALUES (?,?,0,?,'sent')").run(dev,id,s.t.value);
+  s.local.prepare('INSERT INTO report_slack VALUES (?,?,NULL,?)').run(dev,id,JSON.stringify([file]));
+  const body={id,installation:dev};
+  assert.equal((await s.post('delete-report',body,sup)).code,'slack_incomplete');
+  assert.deepEqual(s.agentCalls.filter(c=>c[0]==='slack').map(c=>c[1]),['files.info']);
+  assert.equal(s.local.prepare('SELECT COUNT(*) n FROM reports').get().n,1);
+  s.slack.shares[file]={private:{C0TESTCHAN1:[{ts:'1735.6789'}]}};
+  s.slack.failFile=file;
+  assert.equal((await s.post('delete-report',body,sup)).code,'slack_incomplete');
+  assert.equal(s.local.prepare('SELECT ts FROM report_slack').get().ts,'1735.6789');
+  assert.equal(s.local.prepare('SELECT COUNT(*) n FROM reports').get().n,1);
+  s.slack.failFile=null;
+  assert.equal((await s.post('delete-report',body,sup)).code,'deleted');
+  assert.equal(s.local.prepare('SELECT COUNT(*) n FROM reports').get().n,0);
 });

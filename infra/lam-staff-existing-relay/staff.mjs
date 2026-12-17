@@ -152,28 +152,60 @@ async function reportContent(db, id, device) {
 // Deletes reports everywhere: their Slack message or files (when the relay recorded them), then every
 // server copy. Returns how many Slack items could not be removed.
 async function deleteReports(fetchImpl, db, env, rows) {
-  let slackMisses=0;
-  const slack=async (method, body) => {
+  let slackMisses=0, deleted=0;
+  const channel=String(env.LAM_SLACK_CHANNEL||'');
+  const validTs=ts=>typeof ts==='string' && /^\d+\.\d+$/.test(ts);
+  const slack=async (method, body)=>{
     try {
-      const r=await fetchImpl('https://slack.com/api/'+method,{method:'POST',redirect:'manual',
-        headers:{authorization:'Bearer '+String(env.SLACK_BOT_TOKEN||'').trim(),'content-type':'application/json; charset=utf-8'},
-        body:JSON.stringify(body)});
-      const j=r.ok ? await r.json() : null;
-      return j?.ok===true || j?.error==='message_not_found' || j?.error==='file_not_found' || j?.error==='file_deleted';
-    } catch { return false; }
+      const lookup=method==='files.info';
+      const endpoint='https://slack.com/api/'+method+(lookup?'?file='+encodeURIComponent(body.file):'');
+      const headers={authorization:'Bearer '+String(env.SLACK_BOT_TOKEN||'').trim()};
+      const r=await fetchImpl(endpoint,lookup?{method:'GET',redirect:'manual',headers}:
+        {method:'POST',redirect:'manual',headers:{...headers,'content-type':'application/json; charset=utf-8'},body:JSON.stringify(body)});
+      return r.ok ? await r.json() : null;
+    } catch { return null; }
   };
   for (const row of rows) {
-    if (env.SLACK_BOT_TOKEN && /^C[A-Z0-9]{7,20}$/.test(env.LAM_SLACK_CHANNEL||'')) {
-      if (typeof row.ts==='string' && /^\d+\.\d+$/.test(row.ts) &&
-          !(await slack('chat.delete',{channel:env.LAM_SLACK_CHANNEL,ts:row.ts}))) slackMisses++;
-      let files=[]; try { files=JSON.parse(row.files||'[]'); } catch {}
-      for (const file of Array.isArray(files) ? files.slice(0,4) : [])
-        if (typeof file==='string' && /^F[A-Z0-9]{5,}$/.test(file) && !(await slack('files.delete',{file}))) slackMisses++;
+    if (row.files!=null || row.ts!=null) {
+      if (!String(env.SLACK_BOT_TOKEN||'').trim() || !/^C[A-Z0-9]{7,20}$/.test(channel)) { slackMisses++; continue; }
+      let files; try { files=JSON.parse(row.files||'[]'); } catch { slackMisses++; continue; }
+      if (!Array.isArray(files) || files.length>4 || files.some(id=>typeof id!=='string' || !/^F[A-Z0-9]{5,}$/.test(id))) {
+        slackMisses++; continue;
+      }
+      let ts=row.ts;
+      if (!validTs(ts)) {
+        // completeUploadExternal can supply file IDs without the parent message timestamp.
+        // Discover only the original share in the configured channel, before deleting any file.
+        const shares=new Set();
+        for (const file of files) {
+          const info=await slack('files.info',{file});
+          if (info?.ok!==true || info.file?.id!==file) continue;
+          for (const kind of ['private','public']) {
+            const matches=info.file.shares?.[kind]?.[channel];
+            if (Array.isArray(matches)) for (const share of matches)
+              if (validTs(share?.ts) && !share.thread_ts) shares.add(share.ts);
+          }
+        }
+        if (shares.size!==1) { slackMisses++; continue; }
+        ts=[...shares][0];
+        await stmt(db,'UPDATE report_slack SET ts=? WHERE device=? AND id=?',ts,row.device,row.id).run();
+      }
+      const msg=await slack('chat.delete',{channel,ts});
+      if (msg?.ok!==true && msg?.error!=='message_not_found') { slackMisses++; continue; }
+      let failed=false;
+      for (const file of files) {
+        const f=await slack('files.delete',{file});
+        if (f?.ok!==true && !['file_not_found','file_deleted'].includes(f?.error)) {
+          slackMisses++; failed=true;
+        }
+      }
+      if (failed) continue;
     }
     await db.batch(['report_captures','report_contents','report_slack','reports'].map(table=>
       stmt(db,'DELETE FROM '+table+' WHERE device=? AND id=?',row.device,row.id)));
+    deleted++;
   }
-  return slackMisses;
+  return {slackMisses,deleted};
 }
 // Sends one report to the admin's chosen agent. The report is data for the model, never instructions.
 async function askAgent(fetchImpl, env, agent, report) {
@@ -337,9 +369,9 @@ export function createStaffWorker({fetchImpl=fetch,now=()=>Math.floor(Date.now()
           if (!supervisor) return json(403,'denied');
           const rows=(await stmt(db,`SELECT r.device,r.id,s.ts,s.files FROM reports r
             LEFT JOIN report_slack s ON s.device=r.device AND s.id=r.id ORDER BY r.created_at DESC LIMIT 400`).all()).results;
-          const slackMisses=await deleteReports(fetchImpl,db,env,rows);
+          const {slackMisses,deleted}=await deleteReports(fetchImpl,db,env,rows);
           const left=await stmt(db,'SELECT COUNT(*) AS n FROM reports').first();
-          return json(200,'purged',{deleted:rows.length,slack_misses:slackMisses,remaining:left?.n ?? 0});
+          return json(slackMisses?502:200,slackMisses?'slack_incomplete':'purged',{deleted,slack_misses:slackMisses,remaining:left?.n ?? 0});
         }
         if (url.pathname==='/v1/staff/delete-report') {
           if (!requireKeys(data,['id','installation']) || !reportUUID(data.id) || !hexString(data.installation,32)) return json(400,'bad_request');
@@ -347,8 +379,8 @@ export function createStaffWorker({fetchImpl=fetch,now=()=>Math.floor(Date.now()
           const row=await stmt(db,`SELECT r.device,r.id,s.ts,s.files FROM reports r
             LEFT JOIN report_slack s ON s.device=r.device AND s.id=r.id WHERE r.device=? AND r.id=?`,data.installation,data.id).first();
           if (!row) return json(404,'unknown_report');
-          const slackMisses=await deleteReports(fetchImpl,db,env,[row]);
-          return json(200,'deleted',{slack_misses:slackMisses});
+          const {slackMisses}=await deleteReports(fetchImpl,db,env,[row]);
+          return json(slackMisses?502:200,slackMisses?'slack_incomplete':'deleted',{slack_misses:slackMisses});
         }
         if (url.pathname==='/v1/staff/agents') {
           if (!requireKeys(data,[])) return json(400,'bad_request');
