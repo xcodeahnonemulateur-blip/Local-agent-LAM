@@ -34,7 +34,7 @@ test("Staff shares the database but not Slack binding or rate-limit keys",async(
   assert.equal(await (await worker.fetch(new Request(url+"/v1/staff/sign-in"),enabled(env))).text(),"staff");
   assert.equal(calls[0][2].DB,env.DB);
   assert.equal(calls[0][2].SLACK_BOT_TOKEN,undefined);
-  assert.equal(calls[0][2].LAM_STAFF_MODERATION_WIRED,"0");
+  assert.equal(calls[0][2].LAM_STAFF_MODERATION_WIRED,undefined);
   assert.deepEqual(calls[1],["limit",{key:"lam-staff:fixture"}]);
 });
 test("existing scheduled cleanup is preserved with optional Staff cleanup",async()=>{

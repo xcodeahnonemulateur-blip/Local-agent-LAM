@@ -78,8 +78,8 @@ class BugReportContracts(unittest.TestCase):
         self.assertIn('if localNickname != nil || store.draft.delivery != nil', REPORT)
         self.assertIn('if store.draft.delivery != nil { return store.draft.name }', REPORT)
         self.assertIn('if draft.delivery == nil { draft.name = reportName }', REPORT)
-        self.assertIn('Text("C’est quoi le problème ?")', REPORT)
-        self.assertIn('.frame(height: max(44, reportEditorHeight))', REPORT)
+        self.assertIn('Text("Décris le problème…")', REPORT)
+        self.assertIn('.frame(height: min(132, max(68, reportEditorHeight * 1.7)))', REPORT)
         for channel in ("LAMBugReportShare", "UIActivityViewController", "ShareLink", "setToRecipients",
                         "openURL", "UIPasteboard", "identifierForVendor", "PHPhotoLibrary"):
             self.assertNotIn(channel, REPORT)
@@ -134,21 +134,24 @@ class BugReportContracts(unittest.TestCase):
         self.assertIn("sent_by_user = true", body)
         self.assertNotIn("SLACK_BOT_TOKEN", REPORT)
 
-    def test_report_opens_as_a_compact_expandable_bottom_sheet(self):
+    def test_report_opens_as_a_floating_card_over_the_app(self):
         presentation = REPORT.split("let sheet = LAMBugReportHost(", 1)[1]
         presentation = presentation.split("presenter.present(sheet", 1)[0]
-        self.assertIn("sheet.modalPresentationStyle = .pageSheet", presentation)
-        self.assertIn("presentation.detents = [.medium(), .large()]", presentation)
-        self.assertIn("presentation.selectedDetentIdentifier = startsLarge ? .large : .medium", presentation)
-        self.assertIn("presentation.prefersGrabberVisible = true", presentation)
-        self.assertIn("presentation.prefersScrollingExpandsWhenScrolledToEdge = false", presentation)
-        self.assertIn("if #available(iOS 16.0, *), !startsLarge", presentation)
-        self.assertIn(".custom(identifier: compact)", presentation)
-        self.assertIn("context.maximumDetentValue * 0.27", presentation)
-        self.assertIn("presentation.selectedDetentIdentifier = compact", presentation)
-        self.assertIn("presentation.animateChanges { presentation.selectedDetentIdentifier = .large }", REPORT)
-        self.assertIn(".safeAreaInset(edge: .bottom, spacing: 0)", REPORT)
-        self.assertIn("ScrollView {", REPORT.split("var body: some View", 1)[1])
+        self.assertIn("sheet.modalPresentationStyle = .overFullScreen", presentation)
+        self.assertIn("sheet.view.backgroundColor = .clear", presentation)
+        body = REPORT.split("var body: some View", 1)[1].split("private var captureSection", 1)[0]
+        self.assertIn("Color.black.opacity(0.42)", body)
+        self.assertIn("RoundedRectangle(cornerRadius: 32, style: .continuous)", body)
+        self.assertIn(".frame(maxWidth: 520)", body)
+        self.assertIn("if !pilotBusy { dismiss() }", body)
+        self.assertIn("sizeCategory.isAccessibilityCategory", body)
+        self.assertIn("ScrollView { fields", body)
+
+    def test_blocked_curtain_shows_a_live_countdown(self):
+        self.assertIn("showBlockedCurtain = true", REPORT.split("case .cooldown(let seconds):", 1)[1].split("case .blocked:", 1)[0])
+        self.assertIn('Text("Vous êtes bloqué")', REPORT)
+        self.assertIn("TimelineView(.periodic(from: Date(), by: 1))", REPORT)
+        self.assertIn(".transition(.move(edge: .bottom)", REPORT)
 
     def test_sheet_closes_only_after_the_matching_report_is_confirmed(self):
         send = REPORT.split("private func beginPilotSend()", 1)[1]
@@ -226,10 +229,10 @@ defaults.removePersistentDomain(forName: suite)
     def test_compact_capture_previews_do_not_rescale_attachment(self):
         part = REPORT.split("private var captureSection: some View")[1].split("private var fields: some View")[0]
         self.assertIn("HStack(alignment: .top", part)
-        self.assertEqual(part.count(".frame(width: captureTileSide, height: captureTileSide)"), 3)
+        self.assertEqual(part.count(".frame(width: captureTileSide, height: captureTileSide)"), 2)
         self.assertIn('Image(systemName: "plus")', part)
         self.assertIn('accessibilityLabel(store.draft.captures.isEmpty', part)
-        self.assertIn('private let captureTileSide: CGFloat = 46', REPORT)
+        self.assertIn('private let captureTileSide: CGFloat = 52', REPORT)
         self.assertIn('preferredContentSizeCategory.isAccessibilityCategory', REPORT)
         self.assertIn("showCapturePreview = true", part)
         self.assertIn("ZStack(alignment: .topTrailing)", part)
@@ -270,12 +273,11 @@ defaults.removePersistentDomain(forName: suite)
 
     def test_description_editor_is_prominent_and_placeholder_does_not_intercept_input(self):
         fields = REPORT.split("private var fields: some View")[1].split("private var editor: some View")[0]
-        self.assertLess(fields.index("lam.report.name"), fields.index("captureSection"))
-        self.assertLess(fields.index("captureSection"), fields.index('Text("C’est quoi le problème ?")'))
-        self.assertLess(fields.index('Text("C’est quoi le problème ?")'), fields.index("editor"))
-        self.assertIn(".strokeBorder(accentColor.opacity(0.35)", fields)
+        self.assertLess(fields.index("captureSection"), fields.index("editor"))
+        self.assertLess(fields.index("editor"), fields.index("lam.report.name"))
+        self.assertIn("background(composerColor, in: RoundedRectangle(cornerRadius: 22", fields)
         editor = REPORT.split("private var editor: some View")[1].split("private var sendSection: some View")[0]
-        for marker in ('if store.draft.message.isEmpty', 'Text("Ex. : l’application ne marche pas.")',
+        for marker in ('if store.draft.message.isEmpty', 'Text("Décris le problème…")',
                        '.allowsHitTesting(false)', '.accessibilityHidden(true)', 'TextEditor(text: message)'):
             self.assertIn(marker, editor)
         self.assertIn("if #available(iOS 16.0, *)", editor)
@@ -299,7 +301,7 @@ defaults.removePersistentDomain(forName: suite)
     def test_capture_removal_and_failed_retake_keep_the_draft_editable(self):
         self.assertIn("store.change(requireSave: true, { $0.removeCapture(at: index) })", REPORT)
         self.assertIn("if shakeEnabled, store.draft.canArmCapture", REPORT)
-        self.assertIn("Appuie sur + pour réessayer", REPORT)
+        self.assertIn("Appuie sur Capture pour réessayer", REPORT)
         failed = REPORT.split("if !$0.capture(data, triggeredByShake: true) {", 1)[1].split("}", 1)[0]
         self.assertIn("$0.isArmed = false", failed)
 

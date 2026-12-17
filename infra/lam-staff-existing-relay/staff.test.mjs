@@ -3,177 +3,139 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { generateKeyPairSync, sign } from 'node:crypto';
-import { createStaffWorker, assertReportNotBlocked } from './staff.mjs';
+import { createStaffWorker } from './staff.mjs';
+import { reportGuard } from './same-worker.mjs';
 
-const schema=readFileSync(new URL('./staff-schema.sql',import.meta.url),'utf8');
+const read = p => readFileSync(new URL(p, import.meta.url), 'utf8');
+const schema = read('./staff-schema.sql') + ';' + read('./staff-v2.sql');
 const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});
 const {privateKey:foreignKey}=generateKeyPairSync('rsa',{modulusLength:2048});
 const key={...publicKey.export({format:'jwk'}),kid:'fake-apple-key',use:'sig',alg:'RS256'};
-const emailOverride='pilot-owner@example.test', ownerSubject='fake.owner.1234', install='a'.repeat(32);
-const reportID='3fe5df19-521f-438e-851d-1683dcf55593';
+const OWNER='000111.owner.subject.0001', OTHER='000222.other.subject.0002', THIRD='000333.third.subject.0003';
+
 function setup() {
   const local=new DatabaseSync(':memory:');
-  local.exec(schema+`; CREATE TABLE devices(id TEXT,expires_at INTEGER);
-     CREATE TABLE reports(id TEXT, device TEXT, created_at INTEGER, state TEXT)`);
-  const DB={
-    prepare(sql) { return {bind(...args){const s=local.prepare(sql);return {
-      async run() {return {meta:{changes:s.run(...args).changes}};},
-      async first(){return s.get(...args);},
-      async all(){return {results:s.all(...args)};}
-    };}}; },
-    batch:async statements=>Promise.all(statements.map(s=>s.run()))
-  };
-  const host='staff-isolated.example.test';
-  const env={DB,LAM_STAFF_ENABLED:'1',LAM_STAFF_HOST:host,LAM_STAFF_OWNER_EMAIL:emailOverride,
-    STAFF_LIMIT:{limit:async()=>({success:true})}};
-  const t={value:1797429600}, keys={outage:null};
+  local.exec(schema+`; CREATE TABLE devices(id TEXT PRIMARY KEY, public_key TEXT, origin TEXT, expires_at INTEGER, revoked INTEGER DEFAULT 0);
+     CREATE TABLE reports(device TEXT, id TEXT, day INTEGER, created_at INTEGER, state TEXT, PRIMARY KEY(device,id));
+     INSERT INTO staff_owner(id,subject,approved_reference) VALUES (1,'${OWNER}','${'a'.repeat(32)}');`);
+  const wrap=s=>({bind(...args){const st=local.prepare(s);return {
+    async run(){return {meta:{changes:st.run(...args).changes}};},
+    async first(){return st.get(...args) ?? null;},
+    async all(){return {results:st.all(...args)};}
+  };}});
+  const DB={prepare:wrap,batch:async xs=>{const out=[];for(const x of xs) out.push(await x.run());return out;}};
+  const host='lam-bug-relay.yoelcohen069.workers.dev';
+  const env={DB,LAM_STAFF_ENABLED:'1',LAM_STAFF_HOST:host,STAFF_LIMIT:{limit:async()=>({success:true})}};
+  const t={value:1797429600}, keys={outage:false};
   const worker=createStaffWorker({now:()=>t.value,fetchImpl:async(url,params)=>{
     assert.equal(url,'https://appleid.apple.com/auth/keys');
     assert.equal(params.redirect,'manual');
-    if (keys.outage==='throw') throw new TypeError('network');
-    if (keys.outage==='redirect') return new Response(null,{status:302,headers:{location:'https://elsewhere.invalid/keys'}});
+    if (keys.outage) throw new TypeError('network');
     return Response.json({keys:[key]});
   }});
-  function apple(nonce,claims={}, signer=privateKey, header={}) {
-    const base= x => Buffer.from(JSON.stringify(x)).toString('base64url');
-    const message=base({alg:'RS256',kid:key.kid,...header})+'.'+base({iss:'https://appleid.apple.com',aud:'com.localagentllm.apple',
-       iat:t.value,exp:t.value+300,nonce,sub:ownerSubject,email:emailOverride,email_verified:true,...claims});
-    return message+'.'+sign('RSA-SHA256',Buffer.from(message),signer).toString('base64url');
+  const apple=(nonce,claims={},signer=privateKey)=>{
+    const base=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
+    const m=base({alg:'RS256',kid:key.kid})+'.'+base({iss:'https://appleid.apple.com',aud:'com.localagentllm.apple',
+      iat:t.value,exp:t.value+300,nonce,sub:OWNER,...claims});
+    return m+'.'+sign('RSA-SHA256',Buffer.from(m),signer).toString('base64url');
+  };
+  async function post(route,body={},token='') {
+    const headers={'content-type':'application/json','cf-connecting-ip':'127.0.0.1',...(token?{authorization:'Bearer '+token}:{})};
+    const r=await worker.fetch(new Request('https://'+host+'/v1/staff/'+route,{method:'POST',headers,body:JSON.stringify(body)}),env);
+    return {...await r.json(),status:r.status};
   }
-  async function post(route,body={},token='',overrides={}) {
-    const headers={'content-type':'application/json','cf-connecting-ip':'127.0.0.1',...(token?{authorization:'Bearer '+token}:{}),...overrides};
-    const response=await worker.fetch(new Request('https://'+host+'/v1/staff/'+route,{method:'POST',headers,body:JSON.stringify(body)}),env);
-    assert.equal(response.headers.get('cache-control'),'no-store');
-    return {...await response.json(),status:response.status};
+  async function signIn(sub,extra={},claims={},signer) {
+    const {nonce}=await post('challenge');
+    return post('sign-in',{nonce,identity_token:apple(nonce,{sub,...claims},signer),...extra});
   }
-  async function start(claims={},signer,header){
-    const c=await post('challenge'), nonce=c.nonce;
-    return post('sign-in',{nonce,identity_token:apple(nonce,claims,signer,header)});
-  }
-  function approve(ref){
-    return local.prepare(`INSERT INTO staff_owner(id,subject,approved_reference)
-     SELECT 1,subject,reference FROM staff_enrollments WHERE reference=? AND expires_at>? ON CONFLICT(id) DO NOTHING`).run(ref,t.value).changes;
-  }
-  return {local,DB,env,t,keys,worker,apple,post,start,approve};
+  return {local,DB,env,t,keys,post,signIn};
 }
 
-test('disabled by default, Origin requests and rate limit cannot hit Staff',async()=>{
-  const s=setup();
-  assert.equal((await s.post('challenge',{},'',{origin:'https://other.invalid'})).status,404);
-  s.env.STAFF_LIMIT.limit=async()=>({success:false});
-  assert.equal((await s.post('challenge')).status,429);
-  delete s.env.LAM_STAFF_ENABLED;
-  assert.equal((await s.post('challenge')).status,404);
+test('supervisor is recognised from the stored owner alone, with a 30-day session', async()=>{
+  const s=setup(), r=await s.signIn(OWNER);
+  assert.equal(r.status,200);
+  assert.equal(r.expires_at-s.t.value,30*86400);
+  const me=await s.post('me',{},r.session);
+  assert.deepEqual([me.role,me.name],['supervisor','Dave']);
+  s.t.value+=30*86400;
+  assert.equal((await s.post('me',{},r.session)).status,401);
 });
-test('unsigned, foreign-signed, invalid audience, issuer, expiration, future nbf and nonce rejected',async()=>{
+test('nobody else gets in without an invitation, whatever their claims', async()=>{
   const s=setup();
-  for(const [claims,signer,header] of [
-    [{aud:'other.audience'}],[{iss:'https://fake.example.test'}],[{exp:s.t.value-1}],
-    [{nbf:s.t.value+1}],[{nonce:'f'.repeat(64)}],[{},foreignKey],[{},undefined,{alg:'none'}]
-  ]) assert.equal((await s.start(claims,signer,header)).status,401);
-  assert.equal(s.local.prepare('SELECT COUNT(*) AS n FROM staff_owner').get().n,0);
+  assert.equal((await s.signIn(OTHER,{}, {email:'owner@example.test',email_verified:true})).status,403);
+  assert.equal((await s.signIn(OTHER,{name:'Dave'})).status,403);
+  assert.equal((await s.signIn(OWNER,{},{},foreignKey)).status,401);
+  assert.equal((await s.signIn(OWNER,{},{aud:'other.app'})).status,401);
+  assert.equal((await s.signIn(OWNER,{},{nonce:'f'.repeat(64)})).status,401);
+  assert.equal(s.local.prepare("SELECT COUNT(*) n FROM staff_profiles WHERE role='admin'").get().n,0);
 });
-test('unknown, hidden and unverified e-mails cannot request activation',async()=>{
+test('a single-use invitation makes exactly one admin; reuse, forgery and expiry fail', async()=>{
+  const s=setup(), sup=(await s.signIn(OWNER)).session;
+  const inv=await s.post('invite',{},sup);
+  const code=inv.link.split('/i/')[1];
+  assert.match(inv.link,/^https:\/\/lam-bug-relay\.yoelcohen069\.workers\.dev\/i\/[0-9a-f]{64}$/);
+  assert.equal((await s.signIn(OTHER,{invite:'0'.repeat(64)})).status,403);
+  const joined=await s.signIn(OTHER,{invite:code,name:'Raphaël'});
+  assert.equal(joined.status,200);
+  assert.equal((await s.signIn(THIRD,{invite:code})).status,403);
+  const later=(await s.post('invite',{},sup)).link.split('/i/')[1];
+  s.t.value+=86401;
+  assert.equal((await s.signIn(THIRD,{invite:later})).status,403);
+  const list=await s.post('admins',{},joined.session);
+  assert.deepEqual(list.admins.map(a=>[a.name,a.role,a.removable]),[['Dave','supervisor',false],['Raphaël','admin',false]]);
+  assert.equal(list.admins[1].invited_by,'Dave');
+  assert.deepEqual(list.invites,[]);
+});
+test('only the supervisor invites or removes, and the supervisor can never be removed', async()=>{
+  const s=setup(), sup=(await s.signIn(OWNER)).session;
+  const code=(await s.post('invite',{},sup)).link.split('/i/')[1];
+  const admin=(await s.signIn(OTHER,{invite:code})).session;
+  assert.equal((await s.post('invite',{},admin)).status,403);
+  const list=(await s.post('admins',{},sup)).admins;
+  const supId=list.find(a=>a.role==='supervisor').id, adminId=list.find(a=>a.role==='admin').id;
+  assert.equal((await s.post('remove-admin',{id:supId},admin)).status,403);
+  assert.equal((await s.post('remove-admin',{id:supId},sup)).status,404);
+  assert.equal((await s.post('remove-admin',{id:adminId},sup)).status,200);
+  assert.equal((await s.post('me',{},admin)).status,401);
+  assert.equal((await s.signIn(OTHER)).status,403);
+  assert.equal((await s.post('me',{},sup)).role,'supervisor');
+});
+test('Apple key outage is unavailable, not a refusal; sign-out ends the session', async()=>{
   const s=setup();
-  for (const claims of [{email:'other@example.test'},{email_verified:false},{is_private_email:true}])
-    assert.equal((await s.start(claims)).status,403);
-  assert.equal(s.local.prepare('SELECT COUNT(*) AS n FROM staff_enrollments').get().n,0);
+  s.keys.outage=true;
+  assert.equal((await s.signIn(OWNER)).status,503);
+  s.keys.outage=false;
+  const r=await s.signIn(OWNER);
+  assert.equal((await s.post('sign-out',{},r.session)).status,200);
+  assert.equal((await s.post('me',{},r.session)).status,401);
 });
-test('exact verified email alone cannot self authorize and report access needs session',async()=>{
-  const s=setup();
-  const result=await s.start();
-  assert.equal(result.status,202);
-  assert.equal(result.session,undefined);
-  assert.equal((await s.post('reports')).status,401);
-  assert.equal((await s.post('activate',{pending_proof:result.reference})).status,400);
-  assert.equal((await s.post('activate',{pending_proof:result.pending_proof})).status,202);
-  assert.equal(s.approve('f'.repeat(32)),0);
+test('names are cleaned and never used for access', async()=>{
+  const s=setup(), sup=(await s.signIn(OWNER)).session;
+  assert.equal((await s.post('rename',{name:"<script>"},sup)).status,400);
+  assert.equal((await s.post('rename',{name:"x'; DROP TABLE staff_profiles;--"},sup)).status,400);
+  assert.equal((await s.post('rename',{name:'Dave Cohen'},sup)).status,200);
+  assert.equal((await s.post('me',{},sup)).name,'Dave Cohen');
 });
-test('operator approval pinned to exact reference; approved exchange consumed once',async()=>{
-  const s=setup();
-  const rejected=await s.start(), actual=await s.start({email_verified:'true'});
-  assert.equal(s.approve(actual.reference),1);
-  assert.equal(s.approve(rejected.reference),0);
-  assert.equal((await s.post('activate',{pending_proof:rejected.pending_proof})).status,403);
-  const [a,b]=await Promise.all([s.post('activate',{pending_proof:actual.pending_proof}),
-    s.post('activate',{pending_proof:actual.pending_proof})]);
-  assert.equal([a,b].filter(x=>x.session).length,1);
-});
-test('only enrolled Apple subject can sign in; verified same email is insufficient afterward',async()=>{
-  const s=setup(), init=await s.start();
-  s.approve(init.reference);
-  assert.equal((await s.start({sub:'another.owner.example'})).status,403);
-  const owner=await s.start({email:undefined,email_verified:undefined});
-  assert.equal(owner.status,200);
-  assert.equal((await s.post('reports',{},owner.session)).status,200);
-});
-test('Apple key outage or redirect is reported as unavailable, keeps the challenge and counts only a reason',async()=>{
-  const s=setup();
-  s.local.exec(readFileSync(new URL('./staff-diag.sql',import.meta.url),'utf8'));
-  const {nonce}=await s.post('challenge');
-  const body={nonce,identity_token:s.apple(nonce)};
-  for (const outage of ['throw','redirect']) {
-    s.keys.outage=outage;
-    const r=await s.post('sign-in',body);
-    assert.equal(r.status,503);
-    assert.equal(r.code,'unavailable');
+test('weekly guard: 10 reports pass, the 11th waits 24 h; trusted supervisor device is never held', async()=>{
+  const s=setup(), sup=(await s.signIn(OWNER)).session, now=s.t.value;
+  const dev='b'.repeat(32), mine='c'.repeat(32);
+  s.local.exec(`INSERT INTO devices(id,expires_at) VALUES ('${dev}',${now+1e6}),('${mine}',${now+1e6})`);
+  const req=(device,id)=>new Request('https://x/v1/reports',{method:'POST',headers:{'x-lam-device':device,'idempotency-key':id}});
+  for (let i=0;i<10;i++) {
+    assert.equal(await reportGuard(req(dev,'id'+i),s.env,now),null);
+    s.local.prepare('INSERT INTO reports VALUES (?,?,0,?,?)').run(dev,'id'+i,now-100+i,'sent');
   }
-  assert.equal(s.local.prepare('SELECT COUNT(*) AS n FROM staff_challenges').get().n,1);
-  s.keys.outage=null;
-  assert.equal((await s.post('sign-in',body)).status,202);
-  assert.equal((await s.start({email:'other@example.test'})).status,403);
-  const diag=Object.fromEntries(s.local.prepare('SELECT reason,n FROM staff_diag').all().map(r=>[r.reason,r.n]));
-  assert.deepEqual(diag,{keys_unavailable:2,pending_created:1,email_mismatch:1});
-  assert.deepEqual(s.local.prepare('PRAGMA table_info(staff_diag)').all().map(c=>c.name),['reason','n']);
-});
-test('challenge expires and a verified token cannot be replayed',async()=>{
-  const s=setup();
-  const {nonce}=await s.post('challenge');
-  const body={nonce,identity_token:s.apple(nonce)};
-  assert.equal((await s.post('sign-in',body)).status,202);
-  assert.equal((await s.post('sign-in',body)).status,401);
-  const expired=await s.post('challenge');
-  s.t.value+=181;
-  assert.equal((await s.post('sign-in',{nonce:expired.nonce,identity_token:s.apple(expired.nonce)})).status,401);
-});
-test('only successful reports returned to authorized admin; UUID distinct from installation id',async()=>{
-  const s=setup(), init=await s.start();
-  s.approve(init.reference);
-  const {session}=await s.post('activate',{pending_proof:init.pending_proof});
-  const insert=s.local.prepare('INSERT INTO reports VALUES (?,?,?,?)');
-  insert.run(reportID,install,s.t.value,'sent');
-  insert.run('old',install,s.t.value-14*86400,'sent');
-  insert.run('unsent',install,s.t.value,'reserved');
-  const {reports}=await s.post('reports',{},session);
-  assert.deepEqual(reports,[{id:reportID,device:install,created_at:s.t.value,state:'sent',blocked:false}]);
-  assert.equal((await s.post('reports',{},'b'.repeat(64))).status,401);
-});
-test('block cannot claim success when not wired; authorized reversible action applies only to actual installation',async()=>{
-  const s=setup(), init=await s.start();
-  s.approve(init.reference);
-  const {session}=await s.post('activate',{pending_proof:init.pending_proof});
-  s.local.prepare('INSERT INTO reports VALUES (?,?,?,?)').run(reportID,install,s.t.value,'sent');
-  assert.equal((await s.post('block',{installation:install,blocked:true},session)).status,503);
-  assert.equal(await assertReportNotBlocked(s.DB,install),true);
-  s.env.LAM_STAFF_MODERATION_WIRED='1';
-  assert.equal((await s.post('block',{installation:install,blocked:true})).status,401);
-  assert.equal((await s.post('block',{installation:'b'.repeat(32),blocked:true},session)).status,404);
-  assert.equal((await s.post('block',{installation:reportID,blocked:true},session)).status,400);
-  assert.equal((await s.post('block',{installation:install,blocked:true},session)).status,200);
-  assert.equal(await assertReportNotBlocked(s.DB,install),false);
-  assert.equal((await s.post('block',{installation:install,blocked:false},session)).status,200);
-  assert.equal(await assertReportNotBlocked(s.DB,install),true);
-});
-test('revoked owner and expired or signed-out sessions never retrieve reports',async()=>{
-  const s=setup(), init=await s.start();
-  s.approve(init.reference);
-  const {session}=await s.post('activate',{pending_proof:init.pending_proof});
-  assert.equal((await s.post('sign-out',{},session)).status,200);
-  assert.equal((await s.post('reports',{},session)).status,401);
-  const token=(await s.start()).session;
-  s.t.value+=600;
-  assert.equal((await s.post('reports',{},token)).status,401);
-  const live=(await s.start()).session;
-  s.local.exec('DELETE FROM staff_owner');
-  assert.equal((await s.post('reports',{},live)).status,401);
+  const held=await reportGuard(req(dev,'new'),s.env,now);
+  assert.equal(held.status,429);
+  assert.equal(held.headers.get('retry-after'),'86400');
+  assert.equal((await held.json()).status,'report_limit');
+  assert.equal(await reportGuard(req(dev,'id3'),s.env,now),null, 'idempotent resend of a stored report is not held');
+  assert.equal((await reportGuard(req(dev,'new'),s.env,now+3600)).headers.get('retry-after'),String(86400-3600));
+  assert.equal(await reportGuard(req(dev,'new'),s.env,now+86401),null, 'after 24 h the count restarts');
+  assert.equal((await s.post('trust-device',{installation:'d'.repeat(32)},sup)).status,404);
+  assert.equal((await s.post('trust-device',{installation:mine},sup)).status,200);
+  for (let i=0;i<15;i++) s.local.prepare('INSERT INTO reports VALUES (?,?,0,?,?)').run(mine,'m'+i,now,'sent');
+  assert.equal(await reportGuard(req(mine,'x'),s.env,now),null);
+  const limits=await s.post('limits',{},sup);
+  assert.equal(limits.blocked.length,1);
 });

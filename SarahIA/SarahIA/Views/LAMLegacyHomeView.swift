@@ -376,53 +376,70 @@ struct LAMLegacyHomeView: View {
         case .settings:
             NavigationView {
                 List {
-                    Section {
+                    #if LAM_STAFF_PILOT
+                    if LAMStaffPilot.endpoint != nil {
+                        Section {
+                            NavigationLink(destination: LAMStaffView()) {
+                                HStack(spacing: 14) {
+                                    Image(systemName: "lock.shield.fill")
+                                        .font(.system(size: 22, weight: .semibold))
+                                        .foregroundColor(.white)
+                                        .frame(width: 52, height: 52)
+                                        .background(Color(red: 0.37, green: 0.36, blue: 0.9), in: Circle())
+                                        .accessibilityHidden(true)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text("Staff").font(.headline)
+                                        Text("Espace administrateur").font(.footnote).foregroundColor(.secondary)
+                                    }
+                                }
+                                .padding(.vertical, 4)
+                            }
+                            .accessibilityIdentifier("lam.settings.staff")
+                        }
+                    }
+                    #endif
+                    Section("Général") {
                         LAMAppearanceSettingsToggle()
                         NavigationLink(destination: LAMLanguageSettingsView()) {
-                            Label("Langue", systemImage: "globe")
+                            LAMSettingsRow(title: "Langue", icon: "globe", tint: Color(red: 0.04, green: 0.52, blue: 1))
                         }
                         .accessibilityIdentifier("lam.settings.language")
                         NavigationLink(destination: LAMNicknameSettingsView()) {
-                            Label("Prénom ou pseudo", systemImage: "person.crop.circle")
+                            LAMSettingsRow(title: "Prénom ou pseudo", icon: "person.crop.circle", tint: Color(red: 0.37, green: 0.36, blue: 0.9))
                         }
                         .accessibilityIdentifier("lam.settings.nickname")
                     }
                     Section("Cet iPhone") {
-                        Label(SarahEnginePackInstaller.detectedDeviceName, systemImage: "iphone")
-                        Label("Moteur léger intégré", systemImage: "cpu")
+                        LAMSettingsRow(title: SarahEnginePackInstaller.detectedDeviceName, icon: "iphone", tint: Color(white: 0.39))
+                        LAMSettingsRow(title: "Moteur léger intégré", icon: "cpu", tint: Color(red: 0.19, green: 0.82, blue: 0.35))
                         LAMShakeReportToggle()
                     }
                     Section("Local Agent") {
-                        #if LAM_STAFF_PILOT
-                        if LAMStaffPilot.endpoint != nil {
-                            NavigationLink(destination: LAMStaffView()) {
-                                Label("Staff", systemImage: "lock.shield.fill")
-                            }
-                            .accessibilityIdentifier("lam.settings.staff")
-                        }
-                        #endif
                         NavigationLink(destination: SarahEngineInstallerView(engine: SarahEnginePackInstaller.shared)) {
-                            Label("Sarah Engine", systemImage: "cpu")
+                            LAMSettingsRow(title: "Sarah Engine", icon: "sparkles", tint: Color(red: 0.37, green: 0.36, blue: 0.9))
                         }
                         .accessibilityIdentifier("legacy.sarah-engine.open")
                         NavigationLink(destination: ConnectionsSettingsView()) {
-                            Label("Connexions", systemImage: "at")
+                            LAMSettingsRow(title: "Connexions", icon: "link", tint: Color(red: 0.19, green: 0.69, blue: 0.78))
                         }
                         .accessibilityIdentifier("legacy.settings.connections")
                         NavigationLink(destination: AirPodsTranslationSettingsView()) {
-                            Label("Écouteurs et traduction", systemImage: "airpodspro")
+                            LAMSettingsRow(title: "Écouteurs et traduction", icon: "airpodspro", tint: Color(red: 1, green: 0.22, blue: 0.37))
                         }
                         .accessibilityIdentifier("legacy.settings.headphones")
                         NavigationLink(destination: LocalGenerationSettingsView()) {
-                            Label("Création locale", systemImage: "wand.and.stars")
+                            LAMSettingsRow(title: "Création locale", icon: "wand.and.stars", tint: Color(red: 1, green: 0.62, blue: 0.04))
                         }
                         .accessibilityIdentifier("legacy.settings.creation")
+                    }
+                    Section {
                         NavigationLink(destination: AboutSettingsView()) {
-                            Label("À propos", systemImage: "info.circle")
+                            LAMSettingsRow(title: "À propos", icon: "info.circle", tint: Color(white: 0.56))
                         }
                         .accessibilityIdentifier("legacy.settings.about")
                     }
                 }
+                .listStyle(.insetGrouped)
                 .navigationTitle("Réglages")
                 .tint(LAMInterfaceColors.accent)
                 .toolbar { closeCatalogToolbar }
@@ -1497,5 +1514,25 @@ private struct LegacyBundledChatView: View {
                 if spokenSession != nil { voiceNotice = error.localizedDescription }
             }
         }
+    }
+}
+
+/// One settings line: a coloured rounded icon and its title.
+private struct LAMSettingsRow: View {
+    let title: String
+    let icon: String
+    let tint: Color
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundColor(.white)
+                .frame(width: 30, height: 30)
+                .background(tint, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .accessibilityHidden(true)
+            Text(title)
+        }
+        .frame(minHeight: 36)
     }
 }

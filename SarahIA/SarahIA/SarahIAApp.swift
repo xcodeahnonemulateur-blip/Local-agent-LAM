@@ -155,6 +155,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     }
 
     @MainActor static func handleDeepLink(_ url: URL) {
+        #if LAM_STAFF_PILOT
+        // Staff admin invitation: localagentllm://staff-invite/<code>
+        if LAMStaffPilot.handleInvite(url) { return }
+        #endif
         if url.isFileURL {
             LAMStudioIncomingFiles.shared.offer(url)
             return

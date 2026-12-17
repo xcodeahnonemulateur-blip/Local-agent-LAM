@@ -15,7 +15,7 @@ class LegacyPackEntry(unittest.TestCase):
         self.assertIn("let home = LAMLegacyHomeView(showsAppearanceOnLaunch: isNormalLaunch, existingInstallation: existingInstallation)", app)
         self.assertIn("UIHostingController(rootView: LAMAppearanceRoot(content: LAMAppLanguageRoot(LAMStudioIncomingHost(content: home))))", app)
         settings = legacy.split("        case .settings:", 1)[1].split("        case .engine:", 1)[0]
-        self.assertIn('Label("Sarah Engine", systemImage: "cpu")', settings)
+        self.assertIn('LAMSettingsRow(title: "Sarah Engine", icon: "sparkles"', settings)
         self.assertNotIn('drawerRow("Sarah Engine"', legacy)
         self.assertIn('.accessibilityIdentifier("legacy.sarah-engine.open")', legacy)
         self.assertIn(".fullScreenCover(item: $presentedSheet)", legacy)

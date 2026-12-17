@@ -1,3 +1,7 @@
+// Staff LAM — admin access on the existing relay.
+// Identity: Sign in with Apple (verified RS256 identity token, nonce-bound). Roles live only in D1:
+// the supervisor is the single staff_owner row; admins join only through a single-use invitation
+// created by the supervisor. No role is ever granted from a typed name or address.
 const enc = new TextEncoder();
 const dec = new TextDecoder('utf-8', { fatal: true });
 const hex = bytes => Array.from(new Uint8Array(bytes), x => x.toString(16).padStart(2, '0')).join('');
@@ -6,16 +10,17 @@ const hash = async input => hex(await crypto.subtle.digest('SHA-256', enc.encode
 const hexString = (value, n) => typeof value === 'string' && value.length === n && /^[0-9a-f]+$/.test(value);
 const appleKeyURL = 'https://appleid.apple.com/auth/keys';
 const audience = 'com.localagentllm.apple';
-const ttl = 180, enrollTtl = 600, sessionTtl = 600, reportTtl = 14 * 86400;
-const routes = new Set(['/v1/staff/challenge','/v1/staff/sign-in','/v1/staff/activate','/v1/staff/reports','/v1/staff/block','/v1/staff/sign-out']);
-const signedAppleEmail = claims => claims.email_verified === true || claims.email_verified === 'true';
+const ttl = 180, sessionTtl = 30 * 86400, inviteTtl = 86400, reportTtl = 14 * 86400;
+const maxAdmins = 20, maxInvites = 5, maxTrustedDevices = 3;
+const routes = new Set(['/v1/staff/challenge','/v1/staff/sign-in','/v1/staff/me','/v1/staff/rename','/v1/staff/reports',
+  '/v1/staff/admins','/v1/staff/invite','/v1/staff/invite-cancel','/v1/staff/remove-admin','/v1/staff/limits',
+  '/v1/staff/unblock','/v1/staff/trust-device','/v1/staff/sign-out']);
 const verifiedSubject = value => typeof value === 'string' && /^[A-Za-z0-9._-]{8,255}$/.test(value);
-const acceptableMail = value => typeof value === 'string' && value.length <= 254 && /^[!-~]+@[!-~]+$/.test(value);
 const json = (status, code, rest) => new Response(JSON.stringify({code, ...rest}), {
   status, headers: {'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}
 });
-const requireKeys = (body, keys) => body && !Array.isArray(body) && typeof body === 'object' &&
-  Object.keys(body).length === keys.length && keys.every(k => Object.hasOwn(body,k));
+const requireKeys = (body, keys, optional = []) => body && !Array.isArray(body) && typeof body === 'object' &&
+  keys.every(k => Object.hasOwn(body,k)) && Object.keys(body).every(k => keys.includes(k) || optional.includes(k));
 const stmt = (db, query, ...args) => db.prepare(query).bind(...args);
 const changes = result => result?.meta?.changes === 1;
 const b64 = str => Uint8Array.from(atob(str.replace(/-/g,'+').replace(/_/g,'/')), x => x.charCodeAt(0));
@@ -25,6 +30,14 @@ const same = (a,b) => {
   let diff=0; for(let i=0;i<a.length;i++) diff |= a.charCodeAt(i)^b.charCodeAt(i);
   return diff === 0;
 };
+// Display names: letters (any script), spaces, apostrophes and hyphens only; never used for authorization.
+const cleanName = value => {
+  if (typeof value !== 'string') return null;
+  const name = value.normalize('NFC').trim().replace(/\s+/g, ' ');
+  return name.length >= 1 && name.length <= 40 && /^[\p{L}\p{M}][\p{L}\p{M} '’-]*$/u.test(name) ? name : null;
+};
+// Opaque public id of an admin: never the Apple identifier itself.
+const publicId = async sub => (await hash('lam-staff-admin:' + sub)).slice(0, 24);
 async function boundedJSON(stream, max) {
   if (!stream) throw new Error('invalid_json');
   const reader = stream.getReader(), chunks=[];
@@ -69,12 +82,6 @@ function makeKeyLoader(fetchImpl) {
     return cache.keys.get(kid);
   };
 }
-// Temporary diagnostic: one counter per reason, nothing else (no token, address,
-// Apple identifier or report content). Silent when the staff_diag table is absent.
-async function note(db,reason) {
-  try { await stmt(db,'INSERT INTO staff_diag(reason,n) VALUES (?,1) ON CONFLICT(reason) DO UPDATE SET n=n+1',reason).run(); }
-  catch {}
-}
 // Returns {claims} or {reason}. Failing to fetch Apple's keys is an outage, not an identity refusal.
 async function verify(token, nonce, t, loadKey) {
   if (typeof token!=='string' || token.length>12000) return {reason:'token_malformed'};
@@ -84,7 +91,8 @@ async function verify(token, nonce, t, loadKey) {
     if (parts.length!==3 || !parts.every(safePart)) return {reason:'token_malformed'};
     [head,body,sig]=parts; header=JSON.parse(dec.decode(b64(head)));
   } catch { return {reason:'token_malformed'}; }
-  if (!requireKeys(header,Object.hasOwn(header,'typ')?['kid','alg','typ']:['kid','alg']) ||
+  if (!header || typeof header !== 'object' || Array.isArray(header) ||
+      !requireKeys(header,['kid','alg'],['typ']) ||
       (header.typ !== undefined && header.typ !== 'JWT') || header.alg!=='RS256' ||
       typeof header.kid!=='string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(header.kid)) return {reason:'token_header'};
   let key;
@@ -102,22 +110,31 @@ async function verify(token, nonce, t, loadKey) {
     return {claims};
   } catch { return {reason:'bad_signature'}; }
 }
+// The supervisor is the single staff_owner row; its profile is created on first use.
+async function profileOf(db, sub, t) {
+  const owner=await stmt(db,'SELECT subject FROM staff_owner WHERE id=1').first();
+  if (owner && same(owner.subject, sub)) {
+    await stmt(db,`INSERT INTO staff_profiles(subject,role,name,joined_at,invited_by) VALUES (?,'supervisor','Dave',?,NULL)
+      ON CONFLICT(subject) DO UPDATE SET role='supervisor'`, sub, t).run();
+  }
+  return await stmt(db,'SELECT subject,role,name,joined_at FROM staff_profiles WHERE subject=?',sub).first();
+}
 async function issue(db,sub,t) {
   const bearer=random();
-  await stmt(db,`INSERT INTO staff_sessions(digest,subject,owner_ref,expires_at)
-    SELECT ?,subject,approved_reference,? FROM staff_owner WHERE id=1 AND subject=?`,
-    await hash(bearer),t+sessionTtl,sub).run().then(result=>{
-      if(!changes(result)) throw new Error('owner_revoked');
-    });
-  return json(200,'authorized',{session:bearer});
+  const result=await stmt(db,`INSERT INTO staff_sessions(digest,subject,owner_ref,expires_at)
+    SELECT ?,subject,role,? FROM staff_profiles WHERE subject=?`, await hash(bearer),t+sessionTtl,sub).run();
+  if (!changes(result)) throw new Error('profile_missing');
+  return json(200,'authorized',{session:bearer,expires_at:t+sessionTtl});
 }
 async function session(req,db,t) {
   const bearer=req.headers.get('authorization')?.match(/^Bearer ([0-9a-f]{64})$/)?.[1];
   if (!bearer) return null;
   const digest=await hash(bearer);
-  const row=await stmt(db,`SELECT s.subject FROM staff_sessions s JOIN staff_owner o ON o.id=1 AND o.subject=s.subject AND o.approved_reference=s.owner_ref
-    WHERE s.digest=? AND s.expires_at>?`,digest,t).first();
-  return row ? {digest,sub:row.subject} : null;
+  const row=await stmt(db,`SELECT p.subject,p.role,p.name,p.joined_at FROM staff_sessions s
+    JOIN staff_profiles p ON p.subject=s.subject
+    WHERE s.digest=? AND s.expires_at>? AND (p.role<>'supervisor' OR EXISTS(SELECT 1 FROM staff_owner o WHERE o.id=1 AND o.subject=p.subject))`,
+    digest,t).first();
+  return row ? {digest,sub:row.subject,role:row.role,name:row.name,joined_at:row.joined_at} : null;
 }
 export async function assertReportNotBlocked(db, device) {
   return !(await stmt(db,'SELECT 1 AS blocked FROM staff_blocks WHERE device=?',device).first());
@@ -127,7 +144,7 @@ export function createStaffWorker({fetchImpl=fetch,now=()=>Math.floor(Date.now()
   return {
     async fetch(req,env) {
       const url=new URL(req.url);
-      if (env.LAM_STAFF_ENABLED!=='1' || !env.DB || !env.STAFF_LIMIT || !acceptableMail(env.LAM_STAFF_OWNER_EMAIL) ||
+      if (env.LAM_STAFF_ENABLED!=='1' || !env.DB || !env.STAFF_LIMIT ||
           !/^[a-z0-9.-]+$/.test(env.LAM_STAFF_HOST||'') || url.host!==env.LAM_STAFF_HOST ||
           url.protocol!=='https:' || url.search || req.method!=='POST' || !routes.has(url.pathname) ||
           req.headers.has('origin') || !(req.headers.get('content-type')||'').startsWith('application/json'))
@@ -146,86 +163,130 @@ export function createStaffWorker({fetchImpl=fetch,now=()=>Math.floor(Date.now()
           return json(200,'challenge',{nonce});
         }
         if (url.pathname==='/v1/staff/sign-in') {
-          if (!requireKeys(data,['nonce','identity_token']) || !hexString(data.nonce,64)) return json(400,'bad_request');
+          if (!requireKeys(data,['nonce','identity_token'],['invite','name']) || !hexString(data.nonce,64) ||
+              (data.invite !== undefined && !hexString(data.invite,64)) ||
+              (data.name !== undefined && data.name !== null && typeof data.name !== 'string')) return json(400,'bad_request');
           const digest=await hash(data.nonce);
-          if (!(await stmt(db,'SELECT 1 AS present FROM staff_challenges WHERE digest=? AND expires_at>?',digest,t).first())) {
-            await note(db,'challenge_expired');
+          if (!(await stmt(db,'SELECT 1 AS present FROM staff_challenges WHERE digest=? AND expires_at>?',digest,t).first()))
             return json(401,'challenge_expired');
-          }
           const checked=await verify(data.identity_token,data.nonce,t,loadKey);
-          if (checked.reason==='keys_unavailable') { await note(db,checked.reason); return json(503,'unavailable'); }
-          if (!checked.claims) { await note(db,checked.reason); return json(401,'denied'); }
-          if (!changes(await stmt(db,'DELETE FROM staff_challenges WHERE digest=? AND expires_at>?',digest,t).run())) {
-            await note(db,'challenge_reused');
-            return json(401,'denied');
-          }
-          const token=checked.claims;
-          const owner=await stmt(db,'SELECT subject FROM staff_owner WHERE id=1').first();
-          if (owner) {
-            const match=same(owner.subject,token.sub);
-            await note(db,match?'owner_signed_in':'not_owner');
-            return match ? await issue(db,token.sub,t) : json(403,'denied');
-          }
-          if (!signedAppleEmail(token) || token.is_private_email===true || token.is_private_email==='true' ||
-              !acceptableMail(token.email)) { await note(db,'email_not_shared_or_unverified'); return json(403,'denied'); }
-          if (!same(token.email.toLowerCase(),env.LAM_STAFF_OWNER_EMAIL.toLowerCase())) { await note(db,'email_mismatch'); return json(403,'denied'); }
-          const reference=random(16), proof=random();
-          const inserted=await stmt(db,`INSERT INTO staff_enrollments(reference,proof_digest,subject,expires_at)
-            SELECT ?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM staff_owner WHERE id=1)`,
-            reference,await hash(proof),token.sub,t+enrollTtl).run();
-          await note(db,changes(inserted)?'pending_created':'retry_sign_in');
-          return changes(inserted) ? json(202,'pending',{reference,pending_proof:proof}) : json(409,'retry_sign_in');
-        }
-        if (url.pathname==='/v1/staff/activate') {
-          if (!requireKeys(data,['pending_proof']) || !hexString(data.pending_proof,64)) return json(400,'bad_request');
-          const digest=await hash(data.pending_proof);
-          const pending=await stmt(db,'SELECT subject,reference FROM staff_enrollments WHERE proof_digest=? AND expires_at>?',digest,t).first();
-          if (!pending) return json(401,'denied');
-          const owner=await stmt(db,'SELECT subject,approved_reference FROM staff_owner WHERE id=1').first();
-          if (!owner) return json(202,'pending');
-          if (!same(owner.subject,pending.subject) || !same(owner.approved_reference,pending.reference) ||
-              !changes(await stmt(db,'DELETE FROM staff_enrollments WHERE proof_digest=? AND expires_at>?',digest,t).run()))
-            return json(403,'denied');
-          return await issue(db,owner.subject,t);
+          if (checked.reason==='keys_unavailable') return json(503,'unavailable');
+          if (!checked.claims) return json(401,'challenge_expired');
+          if (!changes(await stmt(db,'DELETE FROM staff_challenges WHERE digest=? AND expires_at>?',digest,t).run()))
+            return json(401,'challenge_expired');
+          const sub=checked.claims.sub;
+          if (await profileOf(db,sub,t)) return await issue(db,sub,t);
+          if (data.invite === undefined) return json(403,'not_staff');
+          // A valid invitation is consumed by exactly one verified Apple account.
+          const count=await stmt(db,"SELECT COUNT(*) AS n FROM staff_profiles WHERE role='admin'").first();
+          if ((count?.n ?? 0) >= maxAdmins) return json(403,'not_staff');
+          const used=await stmt(db,'DELETE FROM staff_invites WHERE digest=? AND expires_at>? RETURNING created_by',
+            await hash(data.invite),t).first();
+          if (!used) return json(403,'invite_invalid');
+          const inviter=await stmt(db,"SELECT subject FROM staff_profiles WHERE subject=? AND role='supervisor'",used.created_by).first();
+          if (!inviter) return json(403,'invite_invalid');
+          await stmt(db,`INSERT INTO staff_profiles(subject,role,name,joined_at,invited_by) VALUES (?,'admin',?,?,?)
+            ON CONFLICT(subject) DO NOTHING`, sub, cleanName(data.name) ?? 'Administrateur', t, used.created_by).run();
+          return await issue(db,sub,t);
         }
         const auth=await session(req,db,t);
         if (!auth) return json(401,'denied');
+        const supervisor=auth.role==='supervisor';
         if (url.pathname==='/v1/staff/sign-out') {
           if (!requireKeys(data,[])) return json(400,'bad_request');
           await stmt(db,'DELETE FROM staff_sessions WHERE digest=?',auth.digest).run();
           return json(200,'signed_out');
         }
+        if (url.pathname==='/v1/staff/me') {
+          if (!requireKeys(data,[])) return json(400,'bad_request');
+          return json(200,'me',{role:auth.role,name:auth.name,joined_at:auth.joined_at,id:await publicId(auth.sub)});
+        }
+        if (url.pathname==='/v1/staff/rename') {
+          if (!requireKeys(data,['name'])) return json(400,'bad_request');
+          const name=cleanName(data.name);
+          if (!name) return json(400,'bad_request');
+          await stmt(db,'UPDATE staff_profiles SET name=? WHERE subject=?',name,auth.sub).run();
+          return json(200,'updated');
+        }
         if (url.pathname==='/v1/staff/reports') {
           if (!requireKeys(data,[])) return json(400,'bad_request');
           const records=await stmt(db,`SELECT r.id,r.device,r.created_at,r.state,
-            EXISTS(SELECT 1 FROM staff_blocks b WHERE b.device=r.device) AS blocked
-            FROM reports r JOIN staff_owner o ON o.id=1 AND o.subject=?
-            WHERE r.state='sent' AND r.created_at>? ORDER BY r.created_at DESC,r.id LIMIT 30`,auth.sub,t-reportTtl).all();
-          return json(200,'reports',{reports:records.results.map(r=>({...r,blocked:r.blocked===1}))});
+            EXISTS(SELECT 1 FROM report_limits b WHERE b.device=r.device AND b.until>?) AS blocked,
+            EXISTS(SELECT 1 FROM staff_trusted_devices d WHERE d.device=r.device) AS trusted
+            FROM reports r WHERE r.state='sent' AND r.created_at>? ORDER BY r.created_at DESC,r.id LIMIT 50`,t,t-reportTtl).all();
+          return json(200,'reports',{reports:records.results.map(r=>({id:r.id,device:r.device,created_at:r.created_at,
+            blocked:r.blocked===1,trusted:r.trusted===1}))});
         }
-        if (!requireKeys(data,['installation','blocked']) || !hexString(data.installation,32) ||
-            typeof data.blocked!=='boolean') return json(400,'bad_request');
-        if (env.LAM_STAFF_MODERATION_WIRED!=='1') return json(503,'moderation_unavailable');
-        if (data.blocked) {
-          await stmt(db,`INSERT INTO staff_blocks(device,created_at)
-            SELECT ?,? WHERE EXISTS(SELECT 1 FROM staff_owner WHERE id=1 AND subject=?)
-            AND EXISTS(SELECT 1 FROM reports WHERE device=? AND state='sent' AND created_at>?)
-            ON CONFLICT(device) DO NOTHING`,data.installation,t,auth.sub,data.installation,t-reportTtl).run();
-          const row=await stmt(db,'SELECT device FROM staff_blocks WHERE device=?',data.installation).first();
-          if (!row) return json(404,'unknown_installation');
-        } else {
-          await stmt(db,`DELETE FROM staff_blocks WHERE device=? AND EXISTS(
-            SELECT 1 FROM staff_owner WHERE id=1 AND subject=?)`,data.installation,auth.sub).run();
+        if (url.pathname==='/v1/staff/admins') {
+          if (!requireKeys(data,[])) return json(400,'bad_request');
+          const rows=(await stmt(db,`SELECT p.subject,p.role,p.name,p.joined_at,i.name AS inviter FROM staff_profiles p
+            LEFT JOIN staff_profiles i ON i.subject=p.invited_by ORDER BY p.role='supervisor' DESC,p.joined_at`).all()).results;
+          const admins=[];
+          for (const r of rows) admins.push({id:await publicId(r.subject),role:r.role,name:r.name,joined_at:r.joined_at,
+            invited_by:r.inviter ?? null,self:r.subject===auth.sub,removable:supervisor && r.role==='admin'});
+          const pending=supervisor ? (await stmt(db,'SELECT created_at,expires_at FROM staff_invites WHERE expires_at>? ORDER BY created_at DESC',t).all()).results : [];
+          return json(200,'admins',{admins,invites:pending});
         }
-        return json(200,'updated');
+        if (url.pathname==='/v1/staff/invite') {
+          if (!requireKeys(data,[])) return json(400,'bad_request');
+          if (!supervisor) return json(403,'denied');
+          const open=await stmt(db,'SELECT COUNT(*) AS n FROM staff_invites WHERE expires_at>?',t).first();
+          if ((open?.n ?? 0) >= maxInvites) return json(429,'too_many_invites');
+          const code=random();
+          await stmt(db,'INSERT INTO staff_invites(digest,created_by,created_at,expires_at) VALUES (?,?,?,?)',
+            await hash(code),auth.sub,t,t+inviteTtl).run();
+          return json(200,'invite',{link:'https://'+env.LAM_STAFF_HOST+'/i/'+code,expires_at:t+inviteTtl});
+        }
+        if (url.pathname==='/v1/staff/invite-cancel') {
+          if (!requireKeys(data,[])) return json(400,'bad_request');
+          if (!supervisor) return json(403,'denied');
+          await stmt(db,'DELETE FROM staff_invites WHERE created_by=?',auth.sub).run();
+          return json(200,'updated');
+        }
+        if (url.pathname==='/v1/staff/remove-admin') {
+          if (!requireKeys(data,['id']) || !hexString(data.id,24)) return json(400,'bad_request');
+          if (!supervisor) return json(403,'denied');
+          const rows=(await stmt(db,"SELECT subject FROM staff_profiles WHERE role='admin'").all()).results;
+          let target=null;
+          for (const r of rows) if (same(await publicId(r.subject),data.id)) target=r.subject;
+          if (!target) return json(404,'unknown_admin');
+          await db.batch([
+            stmt(db,"DELETE FROM staff_profiles WHERE subject=? AND role='admin'",target),
+            stmt(db,'DELETE FROM staff_sessions WHERE subject=?',target)
+          ]);
+          return json(200,'updated');
+        }
+        if (url.pathname==='/v1/staff/limits') {
+          if (!requireKeys(data,[])) return json(400,'bad_request');
+          const rows=(await stmt(db,'SELECT device,until FROM report_limits WHERE until>? ORDER BY until DESC LIMIT 50',t).all()).results;
+          return json(200,'limits',{blocked:rows.map(r=>({installation:r.device,until:r.until}))});
+        }
+        if (url.pathname==='/v1/staff/unblock') {
+          if (!requireKeys(data,['installation']) || !hexString(data.installation,32)) return json(400,'bad_request');
+          if (!supervisor) return json(403,'denied');
+          await stmt(db,'UPDATE report_limits SET until=? WHERE device=?',t,data.installation).run();
+          return json(200,'updated');
+        }
+        // /v1/staff/trust-device: the supervisor's own installation sends without weekly limits.
+        if (!requireKeys(data,['installation']) || !hexString(data.installation,32)) return json(400,'bad_request');
+        if (!supervisor) return json(403,'denied');
+        if (!(await stmt(db,'SELECT 1 AS ok FROM devices WHERE id=? AND expires_at>=? AND revoked=0',data.installation,t).first()))
+          return json(404,'unknown_installation');
+        const trusted=await stmt(db,'SELECT COUNT(*) AS n FROM staff_trusted_devices WHERE device<>?',data.installation).first();
+        if ((trusted?.n ?? 0) >= maxTrustedDevices) return json(429,'too_many_devices');
+        await stmt(db,`INSERT INTO staff_trusted_devices(device,subject,created_at) VALUES (?,?,?)
+          ON CONFLICT(device) DO NOTHING`,data.installation,auth.sub,t).run();
+        return json(200,'trusted');
       } catch { return json(503,'unavailable'); }
     },
     async scheduled(_event,env) {
       if (env.LAM_STAFF_ENABLED!=='1' || !env.DB) return;
       const t=now(), db=env.DB;
-      await db.batch(['staff_sessions','staff_challenges','staff_enrollments'].map(table=>
-        stmt(db,'DELETE FROM '+table+' WHERE expires_at<=?',t)));
-      await stmt(db,'DELETE FROM staff_blocks WHERE NOT EXISTS(SELECT 1 FROM devices WHERE id=staff_blocks.device AND expires_at>?)',t).run();
+      await db.batch([
+        ...['staff_sessions','staff_challenges','staff_invites'].map(table=>stmt(db,'DELETE FROM '+table+' WHERE expires_at<=?',t)),
+        stmt(db,'DELETE FROM report_limits WHERE until<=?',t-8*86400),
+        stmt(db,'DELETE FROM staff_trusted_devices WHERE NOT EXISTS(SELECT 1 FROM devices WHERE id=staff_trusted_devices.device AND expires_at>?)',t)
+      ]);
     }
   };
 }

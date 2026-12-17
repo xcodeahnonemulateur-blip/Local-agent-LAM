@@ -847,28 +847,12 @@ private enum LAMBugReporter {
             onDraftChange: { [weak window] in window?.syncArmedNotice() }
         ))
         // The feedback always belongs to this presenter; repeat shakes must not stack sheets.
-        sheet.modalPresentationStyle = .pageSheet
-        if let presentation = sheet.sheetPresentationController {
-            // Use the system’s keyboard-aware sheet. Give larger text and short
-            // windows more room, without changing the report or the chat below.
-            let traits = window.traitCollection
-            let startsLarge = traits.preferredContentSizeCategory.isAccessibilityCategory
-                || traits.verticalSizeClass == .compact
-            if #available(iOS 16.0, *), !startsLarge {
-                let compact = LAMBugReportSheetSizing.compact
-                sizing.presentation = presentation
-                presentation.detents = [.custom(identifier: compact) { context in
-                    // A quarter on tall iPhones, with space for readable labels and touch targets.
-                    min(context.maximumDetentValue * 0.44, max(262, context.maximumDetentValue * 0.27))
-                }, .medium(), .large()]
-                presentation.selectedDetentIdentifier = compact
-            } else {
-                presentation.detents = [.medium(), .large()]
-                presentation.selectedDetentIdentifier = startsLarge ? .large : .medium
-            }
-            presentation.prefersGrabberVisible = true
-            presentation.prefersScrollingExpandsWhenScrolledToEdge = false
-        }
+        // A floating card over the dimmed app (not a sheet that covers it). Large text
+        // (preferredContentSizeCategory.isAccessibilityCategory) scrolls inside the card.
+        sheet.modalPresentationStyle = .overFullScreen
+        sheet.modalTransitionStyle = .crossDissolve
+        sheet.view.backgroundColor = .clear
+        _ = sizing
         presenter.present(sheet, animated: true)
     }
 
@@ -900,6 +884,37 @@ private enum LAMBugReporter {
             valid = window.drawHierarchy(in: rect, afterScreenUpdates: false)
         }
         return valid ? image : nil
+    }
+}
+
+/// Hours / minutes / seconds left before reporting reopens, refreshed every second.
+private struct LAMReportCountdown: View {
+    let until: Date
+    let tileColor: Color
+
+    var body: some View {
+        TimelineView(.periodic(from: Date(), by: 1)) { context in
+            let left = max(0, Int(until.timeIntervalSince(context.date).rounded(.up)))
+            HStack(spacing: 10) {
+                tile(left / 3600, "heures")
+                tile((left % 3600) / 60, "minutes")
+                tile(left % 60, "secondes")
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Temps restant : \(left / 3600) heures \((left % 3600) / 60) minutes")
+        }
+    }
+
+    private func tile(_ value: Int, _ unit: String) -> some View {
+        VStack(spacing: 2) {
+            Text(String(format: "%02d", value))
+                .font(.system(size: 34, weight: .bold, design: .rounded))
+                .monospacedDigit()
+            Text(unit).font(.caption).foregroundColor(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+        .background(tileColor, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 
@@ -971,71 +986,37 @@ private struct LAMBugReportView: View {
         })
     }
 
+    @Environment(\.sizeCategory) private var sizeCategory
+    @State private var showBlockedCurtain = false
+    private let cardColor = Color(red: 28.0 / 255, green: 28.0 / 255, blue: 30.0 / 255)
+    private let composerColor = Color(red: 44.0 / 255, green: 44.0 / 255, blue: 46.0 / 255)
+
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 2) {
-                Text("Signaler un problème")
-                    .font(.subheadline.weight(.semibold))
-                    .accessibilityAddTraits(.isHeader)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Menu {
-                    LAMShakeReportToggle()
-                    if !store.draft.isEmpty || !store.didLoad {
-                        Button(role: .destructive) { showClearConfirm = true } label: {
-                            Label("Effacer le brouillon", systemImage: "trash")
-                        }
-                        .accessibilityIdentifier("lam.report.clearDraft")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis").frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("Options de signalement")
-                .disabled(pilotBusy)
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Fermer")
-                .disabled(pilotBusy)
-            }
-            .padding(.leading, 14)
-            .padding(.trailing, 4)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 5) {
-                    if store.storageUnavailable {
-                        Label("Sauvegarde locale indisponible sur cet appareil pour le moment.", systemImage: "exclamationmark.triangle")
-                            .font(.footnote).foregroundColor(accentColor)
-                    }
-                    if store.didLoad {
-                        fields.disabled(pilotBusy || store.draft.delivery != nil)
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 4)
-                .frame(maxWidth: 560)
-                .frame(maxWidth: .infinity)
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if store.didLoad {
-                    sendSection
-                        .padding(.horizontal, 12)
-                        .padding(.top, 4)
-                        .padding(.bottom, 5)
-                        .frame(maxWidth: 560)
-                        .frame(maxWidth: .infinity)
-                        .background(sheetColor)
+        ZStack(alignment: .bottom) {
+            Color.black.opacity(0.42)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { if !pilotBusy { dismiss() } }
+                .accessibilityHidden(true)
+            Group {
+                if showBlockedCurtain, isCoolingDown {
+                    blockedCurtain.transition(.move(edge: .bottom).combined(with: .opacity))
+                } else {
+                    reportCard.transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
+            .frame(maxWidth: 520)
+            .padding(.horizontal, 10)
+            .padding(.bottom, 8)
         }
-        .background(sheetColor.ignoresSafeArea())
+        .animation(.spring(response: 0.38, dampingFraction: 0.86), value: showBlockedCurtain)
         .onChange(of: focusedField) { field in
             if field != nil { onEditingStarted() }
         }
         .interactiveDismissDisabled(pilotBusy)
         .preferredColorScheme(.dark)
         #if LAM_BUG_RELAY_PILOT
+        .onAppear { if pilotCoolingDown { showBlockedCurtain = true } }
         .onChange(of: scenePhase) { phase in
             if phase == .background { pilotTask?.cancel() }
         }
@@ -1049,13 +1030,14 @@ private struct LAMBugReportView: View {
             }
             guard !Task.isCancelled, pilotRetryUntil == deadline else { return }
             pilotRetryUntil = 0
+            showBlockedCurtain = false
         }
         #endif
         .tint(accentColor)
         .sheet(isPresented: $showCapturePreview) {
             NavigationView {
                 ZStack {
-                    sheetColor.ignoresSafeArea()
+                    cardColor.ignoresSafeArea()
                     if let index = enlargedCapture, store.draft.captures.indices.contains(index),
                        let image = UIImage(data: store.draft.captures[index]) {
                         Image(uiImage: image)
@@ -1089,11 +1071,121 @@ private struct LAMBugReportView: View {
         }
     }
 
-    private let captureTileSide: CGFloat = 46
+    private var isCoolingDown: Bool {
+        #if LAM_BUG_RELAY_PILOT
+        return pilotCoolingDown
+        #else
+        return false
+        #endif
+    }
+
+    private func roundIcon(_ name: String, size: CGFloat) -> some View {
+        Image(systemName: name)
+            .font(.system(size: size, weight: .bold))
+            .foregroundColor(Color(white: 0.82))
+            .frame(width: 32, height: 32)
+            .background(composerColor, in: Circle())
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+    }
+
+    private var reportCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 0) {
+                Text("Signaler un problème")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Menu {
+                    LAMShakeReportToggle()
+                    if !store.draft.isEmpty || !store.didLoad {
+                        Button(role: .destructive) { showClearConfirm = true } label: {
+                            Label("Effacer le brouillon", systemImage: "trash")
+                        }
+                        .accessibilityIdentifier("lam.report.clearDraft")
+                    }
+                } label: {
+                    roundIcon("ellipsis", size: 14)
+                }
+                .accessibilityLabel("Options de signalement")
+                .disabled(pilotBusy)
+                Button { dismiss() } label: {
+                    roundIcon("xmark", size: 12)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Fermer")
+                .disabled(pilotBusy)
+            }
+            .padding(.trailing, -6)
+            if store.storageUnavailable {
+                Label("Sauvegarde locale indisponible sur cet appareil pour le moment.", systemImage: "exclamationmark.triangle")
+                    .font(.footnote).foregroundColor(accentColor)
+            }
+            if store.didLoad {
+                if sizeCategory.isAccessibilityCategory {
+                    // Very large text: the card scrolls instead of overflowing the screen.
+                    ScrollView { fields.disabled(pilotBusy || store.draft.delivery != nil) }
+                        .frame(maxHeight: 360)
+                } else {
+                    fields.disabled(pilotBusy || store.draft.delivery != nil)
+                }
+                sendSection
+            }
+        }
+        .padding(16)
+        .background(cardColor, in: RoundedRectangle(cornerRadius: 32, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 32, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
+        .shadow(color: .black.opacity(0.5), radius: 30, y: 16)
+    }
+
+    private var blockedCurtain: some View {
+        VStack(spacing: 14) {
+            Capsule().fill(Color.white.opacity(0.25)).frame(width: 40, height: 5)
+                .accessibilityHidden(true)
+            Image(systemName: "lock.fill")
+                .font(.system(size: 26, weight: .semibold))
+                .foregroundColor(Color(red: 1, green: 0.41, blue: 0.38))
+                .frame(width: 60, height: 60)
+                .background(Color(red: 0.23, green: 0.11, blue: 0.11), in: Circle())
+                .accessibilityHidden(true)
+            Text("Vous êtes bloqué")
+                .font(.title2.weight(.bold))
+                .accessibilityAddTraits(.isHeader)
+            Text("Vous avez envoyé trop de données. Vous ne pouvez pas envoyer de rapport pendant :")
+                .font(.subheadline)
+                .foregroundColor(Color(white: 0.82))
+                .multilineTextAlignment(.center)
+            #if LAM_BUG_RELAY_PILOT
+            LAMReportCountdown(until: Date(timeIntervalSince1970: pilotRetryUntil), tileColor: composerColor)
+            #endif
+            Text("Ton brouillon est conservé sur cet iPhone.")
+                .font(.footnote)
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
+            Button { showBlockedCurtain = false } label: {
+                Text("Compris")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .foregroundColor(.white)
+                    .background(Color(red: 0.04, green: 0.52, blue: 1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("lam.report.blocked.dismiss")
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 10)
+        .padding(.bottom, 20)
+        .frame(maxWidth: .infinity)
+        .background(cardColor, in: RoundedRectangle(cornerRadius: 32, style: .continuous))
+        .accessibilityElement(children: .contain)
+    }
+
+    private let captureTileSide: CGFloat = 52
 
     private var captureSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
                 ForEach(store.draft.captures.indices, id: \.self) { index in
                     ZStack(alignment: .topTrailing) {
                         if let image = UIImage(data: store.draft.captures[index]) {
@@ -1101,8 +1193,9 @@ private struct LAMBugReportView: View {
                                 enlargedCapture = index
                                 showCapturePreview = true
                             } label: {
-                                Image(uiImage: image).resizable().scaledToFit()
+                                Image(uiImage: image).resizable().scaledToFill()
                                     .frame(width: captureTileSide, height: captureTileSide)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                     .accessibilityHidden(true)
                             }
                             .buttonStyle(.plain)
@@ -1116,10 +1209,12 @@ private struct LAMBugReportView: View {
                             }
                         } label: {
                             Image(systemName: "xmark")
-                                .font(.system(size: 10, weight: .bold))
+                                .font(.system(size: 9, weight: .heavy))
                                 .foregroundColor(.white)
                                 .frame(width: 22, height: 22)
-                                .background(.black.opacity(0.75), in: Circle())
+                                .background(Color.black, in: Circle())
+                                .overlay(Circle().strokeBorder(composerColor, lineWidth: 2))
+                                .offset(x: 6, y: -6)
                                 .frame(width: 44, height: 44, alignment: .topTrailing)
                                 .contentShape(Rectangle())
                         }
@@ -1128,8 +1223,6 @@ private struct LAMBugReportView: View {
                         .accessibilityIdentifier("lam.report.removeCapture.\(index + 1)")
                     }
                     .frame(width: captureTileSide, height: captureTileSide)
-                    .background(sheetColor, in: RoundedRectangle(cornerRadius: 9))
-                    .clipShape(RoundedRectangle(cornerRadius: 9))
                 }
 
                 if shakeEnabled, store.draft.canArmCapture {
@@ -1139,16 +1232,18 @@ private struct LAMBugReportView: View {
                             dismiss()
                         }
                     } label: {
-                        Image(systemName: "plus")
-                            .font(.system(size: 24, weight: .semibold))
-                            .foregroundColor(accentColor)
-                            .frame(width: captureTileSide, height: captureTileSide)
-                            .background(sheetColor, in: RoundedRectangle(cornerRadius: 9))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 9)
-                                    .strokeBorder(accentColor.opacity(0.35), lineWidth: 1)
-                            }
-                            .contentShape(Rectangle())
+                        HStack(spacing: 6) {
+                            Image(systemName: "plus").font(.system(size: 16, weight: .semibold))
+                            Text("Capture").font(.subheadline)
+                        }
+                        .foregroundColor(Color(white: 0.82))
+                        .padding(.horizontal, 14)
+                        .frame(height: captureTileSide)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(Color(white: 0.39), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                        }
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(store.draft.captures.isEmpty ? "Ajouter une capture" : "Ajouter une 2ᵉ capture")
@@ -1156,7 +1251,7 @@ private struct LAMBugReportView: View {
                 }
             }
             if captureUnavailable {
-                Text("Capture indisponible ou écran protégé. Appuie sur + pour réessayer, ou envoie le texte seul.")
+                Text("Capture indisponible ou écran protégé. Appuie sur Capture pour réessayer, ou envoie le texte seul.")
                     .font(.footnote).foregroundColor(.secondary)
             }
             if store.draft.isArmed {
@@ -1172,41 +1267,46 @@ private struct LAMBugReportView: View {
     }
 
     private var fields: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 10) {
+            // One composer, like a chat box: captures above the text.
+            VStack(alignment: .leading, spacing: 6) {
+                if !store.draft.captures.isEmpty || (shakeEnabled && store.draft.canArmCapture)
+                    || captureUnavailable || store.draft.isArmed {
+                    captureSection
+                }
+                editor
+                    .frame(minHeight: 44)
+                    .frame(height: min(132, max(68, reportEditorHeight * 1.7)))
+            }
+            .padding(10)
+            .background(composerColor, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             Group {
                 if localNickname != nil || store.draft.delivery != nil {
-                    Text(verbatim: reportName.isEmpty ? "Sans nom" : reportName)
-                        .lineLimit(1)
-                        .accessibilityLabel("Nom joint au signalement")
-                        .accessibilityHint("Le nom peut être modifié dans Réglages.")
+                    Label {
+                        Text(verbatim: reportName.isEmpty ? "Sans nom" : reportName).lineLimit(1)
+                    } icon: {
+                        Image(systemName: "person.crop.circle").foregroundColor(.secondary)
+                    }
+                    .accessibilityLabel("Nom joint au signalement")
+                    .accessibilityHint("Le nom peut être modifié dans Réglages.")
                 } else {
-                    TextField("Ton nom (facultatif)", text: name)
-                        .textContentType(.nickname)
-                        .focused($focusedField, equals: .name)
-                        .submitLabel(.next)
-                        .onSubmit { focusedField = .description }
-                        .accessibilityLabel("Ton nom (facultatif)")
+                    HStack(spacing: 8) {
+                        Image(systemName: "person.crop.circle").foregroundColor(.secondary)
+                            .accessibilityHidden(true)
+                        TextField("Ton nom (facultatif)", text: name)
+                            .textContentType(.nickname)
+                            .focused($focusedField, equals: .name)
+                            .submitLabel(.next)
+                            .onSubmit { focusedField = .description }
+                            .accessibilityLabel("Ton nom (facultatif)")
+                    }
                 }
             }
             .font(.subheadline)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .padding(.horizontal, 9)
-            .background(fieldColor, in: RoundedRectangle(cornerRadius: 9))
+            .padding(.horizontal, 12)
+            .background(composerColor, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .accessibilityIdentifier("lam.report.name")
-            captureSection
-            Text("C’est quoi le problème ?")
-                .font(.caption).foregroundColor(accentColor)
-                .accessibilityHidden(true)
-            editor
-                .frame(minHeight: 44)
-                .frame(height: max(44, reportEditorHeight))
-                .padding(.horizontal, 3)
-                .background(fieldColor, in: RoundedRectangle(cornerRadius: 9))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 9)
-                        .strokeBorder(accentColor.opacity(0.35), lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
         }
     }
 
@@ -1215,15 +1315,15 @@ private struct LAMBugReportView: View {
             .focused($focusedField, equals: .description)
             .overlay(alignment: .topLeading) {
                 if store.draft.message.isEmpty {
-                    Text("Ex. : l’application ne marche pas.")
-                        .foregroundColor(accentColor)
+                    Text("Décris le problème…")
+                        .foregroundColor(Color(white: 0.56))
                         .padding(.leading, 5)
                         .padding(.top, 8)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
             }
-            .accessibilityLabel("C’est quoi le problème ?")
+            .accessibilityLabel("Décris le problème")
             .accessibilityIdentifier("lam.report.description")
     }
 
@@ -1263,11 +1363,14 @@ private struct LAMBugReportView: View {
                     .accessibilityHidden(true)
             }
             Text(pilotBusy ? "Envoi en cours…" : title)
-                .font(.subheadline.weight(.semibold))
+                .font(.headline)
+            if !pilotBusy {
+                Image(systemName: "arrow.up").font(.system(size: 15, weight: .bold)).accessibilityHidden(true)
+            }
         }
-        .frame(maxWidth: .infinity, minHeight: 44)
+        .frame(maxWidth: .infinity, minHeight: 50)
         .foregroundColor(fieldColor)
-        .background(accentColor.opacity(hasSendableContent ? 1 : 0.55), in: RoundedRectangle(cornerRadius: 10))
+        .background(accentColor.opacity(hasSendableContent ? 1 : 0.55), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     #if LAM_BUG_RELAY_PILOT
@@ -1282,17 +1385,18 @@ private struct LAMBugReportView: View {
                 .opacity(pilotCoolingDown || pilotServerBlocked ? 0.45 : 1)
                 .disabled(pilotSendDisabled)
                 .accessibilityIdentifier("lam.report.pilot.send")
-            Text("Slack privé LAM : texte, nom, captures, version et modèle.")
+            Text("Envoyé en privé à l’équipe LAM : texte, nom, captures, version et modèle.")
                 .font(.caption2).foregroundColor(.secondary)
+                .frame(maxWidth: .infinity)
+                .multilineTextAlignment(.center)
                 .accessibilityLabel("En appuyant sur Envoyer, tu partages le message, le nom facultatif, la version, le modèle et les captures visibles avec l’équipe LAM sur son Slack privé.")
             if pilotCoolingDown {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Limite atteinte. Tu peux réessayer après :")
-                    Text(Date(timeIntervalSince1970: pilotRetryUntil), style: .timer)
-                        .monospacedDigit()
-                    Text("Ton brouillon est conservé.")
+                Button { showBlockedCurtain = true } label: {
+                    Label("Envoi bloqué pour le moment — voir le temps restant", systemImage: "lock.fill")
+                        .font(.footnote).foregroundColor(accentColor)
                 }
-                .font(.footnote).foregroundColor(accentColor)
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("lam.report.blocked.show")
             }
             if let pilotStatus { Text(pilotStatus).font(.footnote).foregroundColor(accentColor) }
         }
@@ -1360,6 +1464,7 @@ private struct LAMBugReportView: View {
                 case .cooldown(let seconds):
                     pilotRetryUntil = Date().timeIntervalSince1970 + Double(seconds)
                     pilotStatus = nil
+                    showBlockedCurtain = true
                 case .blocked:
                     pilotServerBlocked = true
                     pilotStatus = "Le serveur a bloqué les signalements de cette installation. Ton brouillon est conservé."
@@ -1390,3 +1495,10 @@ private struct LAMBugReportView: View {
     }
     #endif
 }
+
+#if LAM_BUG_RELAY_PILOT
+/// The relay installation of this iPhone (32 hex), once it has been verified by Apple.
+enum LAMReportInstallation {
+    static func currentID() -> String? { (try? LAMRelayPilot.credential())?.deviceID }
+}
+#endif

@@ -22,7 +22,7 @@ class AppLanguage(TestCase):
         settings = (APP / "Views/SettingsView.swift").read_text()
         legacy = (APP / "Views/LAMLegacyHomeView.swift").read_text()
         self.assertIn('icon: "globe"', settings)
-        self.assertIn('Label("Langue", systemImage: "globe")', legacy)
+        self.assertIn('LAMSettingsRow(title: "Langue", icon: "globe"', legacy)
         for src in (settings, legacy):
             self.assertIn('lam.settings.language', src)
         composer = (APP / "Views/MessageBar.swift").read_text()
