@@ -39,9 +39,13 @@ def profile_matches(profile, team, identity, now):
 def main(destination, team, identity):
     if not re.fullmatch(r"[A-F0-9]{40}", identity) or not re.fullmatch(r"[A-Z0-9]{10}", team):
         raise Blocked("L’identité de distribution ou l’équipe Apple n’est pas valide.")
-    bundles = api("GET", "/bundleIds", params={"filter[identifier]": APP_ID, "limit": 2})
-    if len(bundles) != 1 or bundles[0]["attributes"]["identifier"] != APP_ID:
-        raise Blocked("L’identifiant iPhone de LAM n’a pas été confirmé par Apple.")
+    # Apple's identifier filter also returns extensions (…apple.watchkitapp, widgets):
+    # keep only the exact app identifier.
+    listed = api("GET", "/bundleIds", params={"filter[identifier]": APP_ID, "limit": 200})
+    bundles = [b for b in listed if b.get("attributes", {}).get("identifier") == APP_ID]
+    if len(bundles) != 1:
+        raise Blocked(f"L’identifiant iPhone de LAM n’a pas été confirmé par Apple "
+                      f"({len(bundles)} exact sur {len(listed)} listés).")
     bundle = bundles[0]["id"]
     profiles = api("GET", f"/bundleIds/{bundle}/profiles", params={"limit": 200})
     candidates = [p for p in profiles if p["id"] == PROFILE_ID]
