@@ -150,6 +150,7 @@ private struct LAMStaffJSON: Decodable {
     let chatgpt: Bool?
     let claude: Bool?
     let reply: String?
+    let slack_misses: Int?
     let nonce: String?
     let session: String?
     let expires_at: Int?
@@ -377,11 +378,31 @@ private enum LAMStaffAPI {
         Task {
             defer { busy = false }
             let reply = try? await LAMStaffAPI.send("purge-reports", data: ["confirm": "supprimer"], bearer: token).1
-            notice = reply?.code == "purged"
-                ? "Tous les signalements ont été supprimés du serveur. Les messages déjà postés dans Slack restent dans Slack."
-                : "La suppression n’a pas abouti. Réessaie."
+            notice = reply?.code == "purged" ? Self.deletedMessage(all: true, slackMisses: reply?.slack_misses ?? 0)
+                                             : "La suppression n’a pas abouti. Réessaie."
             await refresh()
         }
+    }
+
+    static func deletedMessage(all: Bool, slackMisses: Int) -> String {
+        let done = all ? "Tous les signalements ont été supprimés de l’app, du serveur et de Slack."
+                       : "Le signalement a été supprimé de l’app, du serveur et de Slack."
+        return slackMisses == 0 ? done
+            : done + " \(slackMisses) élément(s) Slack plus anciens n’ont pas pu être retirés : supprime-les à la main dans #bugs-lam."
+    }
+
+    /// Deletes one report everywhere; returns true when the server confirmed it.
+    func deleteReport(_ report: LAMStaffReport) async -> Bool {
+        guard let token, isSupervisor else { return false }
+        let reply = try? await LAMStaffAPI.send("delete-report", data: ["id": report.id, "installation": report.device], bearer: token).1
+        guard reply?.code == "deleted" else {
+            notice = "La suppression n’a pas abouti. Réessaie."
+            return false
+        }
+        reports.removeAll { $0.id == report.id && $0.device == report.device }
+        if let misses = reply?.slack_misses, misses > 0 { notice = Self.deletedMessage(all: false, slackMisses: misses) }
+        await refresh()
+        return true
     }
 
     func cancelInvites() {
@@ -591,7 +612,7 @@ struct LAMStaffView: View {
                 Button("Oui, tout supprimer", role: .destructive) { model.purgeReports() }
                 Button("Annuler", role: .cancel) {}
             } message: {
-                Text("Le texte et les captures de tous les signalements seront effacés du serveur. Cette action est définitive.")
+                Text("Tous les signalements seront supprimés de l’app, du serveur et de Slack. Cette action est définitive.")
             }
             .alert("Staff", isPresented: Binding(get: { model.notice != nil }, set: { if !$0 { model.notice = nil } })) {
                 Button("OK", role: .cancel) {}
@@ -844,6 +865,7 @@ private struct LAMStaffHomeScreen: View {
 
 private struct LAMStaffReportsScreen: View {
     @ObservedObject var model: LAMStaffModel
+    @State private var confirmPurge = false
 
     var body: some View {
         List {
@@ -875,6 +897,28 @@ private struct LAMStaffReportsScreen: View {
         .listStyle(.insetGrouped)
         .navigationTitle("Signalements")
         .refreshable { await model.refresh() }
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                if model.isSupervisor {
+                    Menu {
+                        Button(role: .destructive) { confirmPurge = true } label: {
+                            Label("Supprimer tous les signalements", systemImage: "trash")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle").font(.system(size: 20))
+                            .frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Options des signalements")
+                    .disabled(model.busy || model.reports.isEmpty)
+                }
+            }
+        }
+        .alert("Êtes-vous sûr ?", isPresented: $confirmPurge) {
+            Button("Oui", role: .destructive) { model.purgeReports() }
+            Button("Non", role: .cancel) {}
+        } message: {
+            Text("Tous les signalements de bug seront supprimés de l’app, du serveur et de Slack.")
+        }
     }
 
     private func tag(_ text: String, _ color: Color, dark: Bool) -> some View {
@@ -1037,6 +1081,8 @@ private struct LAMStaffReportDetailScreen: View {
     @State private var reply: String?
     @State private var chooseAgent = false
     @State private var enlarged: UIImage?
+    @State private var confirmDelete = false
+    @Environment(\.dismiss) private var dismiss
 
     private var agentName: String { agent == "claude" ? "Claude" : "ChatGPT" }
 
@@ -1115,6 +1161,25 @@ private struct LAMStaffReportDetailScreen: View {
         }
         .navigationTitle("Signalement")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                if model.isSupervisor {
+                    Button { confirmDelete = true } label: {
+                        Image(systemName: "trash.fill").foregroundColor(.red)
+                    }
+                    .accessibilityLabel("Supprimer ce signalement")
+                    .disabled(model.busy)
+                }
+            }
+        }
+        .alert("Voulez-vous supprimer ce signalement ?", isPresented: $confirmDelete) {
+            Button("Oui", role: .destructive) {
+                Task { if await model.deleteReport(report) { dismiss() } }
+            }
+            Button("Non", role: .cancel) {}
+        } message: {
+            Text("Il sera supprimé de l’app, du serveur et de Slack.")
+        }
         .task {
             detail = await model.loadReport(report)
             loading = false

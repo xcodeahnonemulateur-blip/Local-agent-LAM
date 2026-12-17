@@ -32,6 +32,10 @@ function setup() {
       agentCalls.push(['claude',JSON.parse(params.body),params.headers]);
       return Response.json({stop_reason:'end_turn',content:[{type:'thinking',thinking:''},{type:'text',text:'Résumé Claude'}]});
     }
+    if (url.startsWith('https://slack.com/api/')) {
+      agentCalls.push(['slack',url.slice(22),JSON.parse(params.body)]);
+      return Response.json({ok:true});
+    }
     if (url==='https://api.openai.com/v1/chat/completions') {
       agentCalls.push(['chatgpt',JSON.parse(params.body),params.headers]);
       return Response.json({choices:[{message:{content:'Résumé ChatGPT'}}]});
@@ -189,4 +193,27 @@ test('only the supervisor empties the report trash, with an explicit confirmatio
   assert.equal((await s.post('purge-reports',{},sup)).status,400);
   assert.equal((await s.post('purge-reports',{confirm:'supprimer'},sup)).code,'purged');
   assert.equal(s.local.prepare('SELECT (SELECT COUNT(*) FROM reports)+(SELECT COUNT(*) FROM report_contents) n').get().n,0);
+});
+
+test('deleting a report removes it from Slack and from the server; delete-all does it for every report', async()=>{
+  const s=setup(), sup=(await s.signIn(OWNER)).session, now=s.t.value;
+  s.env.SLACK_BOT_TOKEN='xoxb-test'; s.env.LAM_SLACK_CHANNEL='C0TESTCHAN1';
+  const dev='f'.repeat(32), a='3fe5df19-521f-438e-851d-1683dcf55593', b='4fe5df19-521f-438e-851d-1683dcf55593';
+  for (const id of [a,b]) {
+    s.local.prepare("INSERT INTO reports VALUES (?,?,0,?,'sent')").run(dev,id,now);
+    s.local.prepare("INSERT INTO report_contents VALUES (?,?,?,'x','','b','m')").run(dev,id,now);
+  }
+  s.local.prepare("INSERT INTO report_slack VALUES (?,?,'1734.5678','[]')").run(dev,a);
+  s.local.prepare("INSERT INTO report_slack VALUES (?,?,NULL,'[\"F0ABCDEF1\",\"F0ABCDEF2\"]')").run(dev,b);
+  const code=(await s.post('invite',{},sup)).link.split('/i/')[1];
+  const admin=(await s.signIn(OTHER,{invite:code})).session;
+  assert.equal((await s.post('delete-report',{id:a,installation:dev},admin)).status,403);
+  const one=await s.post('delete-report',{id:a,installation:dev},sup);
+  assert.deepEqual([one.code,one.slack_misses],['deleted',0]);
+  assert.deepEqual(s.agentCalls.filter(c=>c[0]==='slack').map(c=>[c[1],c[2].ts??c[2].file]),[['chat.delete','1734.5678']]);
+  assert.equal(s.local.prepare('SELECT COUNT(*) n FROM reports WHERE id=?').get(a).n,0);
+  const all=await s.post('purge-reports',{confirm:'supprimer'},sup);
+  assert.deepEqual([all.deleted,all.remaining,all.slack_misses],[1,0,0]);
+  assert.deepEqual(s.agentCalls.filter(c=>c[0]==='slack').slice(1).map(c=>c[2].file),['F0ABCDEF1','F0ABCDEF2']);
+  assert.equal(s.local.prepare('SELECT (SELECT COUNT(*) FROM report_contents)+(SELECT COUNT(*) FROM report_slack) n').get().n,0);
 });

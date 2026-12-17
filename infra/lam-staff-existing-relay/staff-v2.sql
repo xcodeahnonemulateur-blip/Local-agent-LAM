@@ -11,3 +11,5 @@ CREATE TABLE IF NOT EXISTS report_contents(device TEXT NOT NULL, id TEXT NOT NUL
 CREATE TABLE IF NOT EXISTS report_captures(device TEXT NOT NULL, id TEXT NOT NULL, idx INTEGER NOT NULL, created_at INTEGER NOT NULL,
   png TEXT NOT NULL, PRIMARY KEY(device,id,idx));
 CREATE TABLE IF NOT EXISTS staff_agent_usage(day INTEGER PRIMARY KEY, n INTEGER NOT NULL);
+-- Where each report was posted in Slack (message ts or file ids), to delete it there on request.
+CREATE TABLE IF NOT EXISTS report_slack(device TEXT NOT NULL, id TEXT NOT NULL, ts TEXT, files TEXT NOT NULL, PRIMARY KEY(device,id));

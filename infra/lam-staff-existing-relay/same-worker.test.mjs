@@ -33,7 +33,8 @@ test("Staff shares the database but not Slack binding or rate-limit keys",async(
   const {calls,env,worker}=make();
   assert.equal(await (await worker.fetch(new Request(url+"/v1/staff/sign-in"),enabled(env))).text(),"staff");
   assert.equal(calls[0][2].DB,env.DB);
-  assert.equal(calls[0][2].SLACK_BOT_TOKEN,undefined);
+  // Staff now receives the Slack token only to delete a report's own message on the supervisor's request.
+  assert.equal(calls[0][2].SLACK_BOT_TOKEN,"synthetic");
   assert.equal(calls[0][2].LAM_STAFF_MODERATION_WIRED,undefined);
   assert.deepEqual(calls[1],["limit",{key:"lam-staff:fixture"}]);
 });

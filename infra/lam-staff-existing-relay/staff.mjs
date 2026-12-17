@@ -16,7 +16,7 @@ const agentDailyCalls = 60, agentTimeoutMs = 25000;
 const maxAdmins = 20, maxInvites = 5, maxTrustedDevices = 3;
 const routes = new Set(['/v1/staff/challenge','/v1/staff/sign-in','/v1/staff/me','/v1/staff/rename','/v1/staff/reports',
   '/v1/staff/admins','/v1/staff/invite','/v1/staff/invite-cancel','/v1/staff/remove-admin','/v1/staff/limits',
-  '/v1/staff/unblock','/v1/staff/trust-device','/v1/staff/sign-out','/v1/staff/report','/v1/staff/agents','/v1/staff/ask-agent','/v1/staff/purge-reports']);
+  '/v1/staff/unblock','/v1/staff/trust-device','/v1/staff/sign-out','/v1/staff/report','/v1/staff/agents','/v1/staff/ask-agent','/v1/staff/purge-reports','/v1/staff/delete-report']);
 const reportUUID = value => typeof value === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value);
 const verifiedSubject = value => typeof value === 'string' && /^[A-Za-z0-9._-]{8,255}$/.test(value);
 const json = (status, code, rest) => new Response(JSON.stringify({code, ...rest}), {
@@ -148,6 +148,32 @@ async function reportContent(db, id, device) {
   if (!row) return null;
   const shots=(await stmt(db,'SELECT png FROM report_captures WHERE id=? AND device=? ORDER BY idx LIMIT 2',id,device).all()).results;
   return {...row, captures:shots.map(s=>s.png)};
+}
+// Deletes reports everywhere: their Slack message or files (when the relay recorded them), then every
+// server copy. Returns how many Slack items could not be removed.
+async function deleteReports(fetchImpl, db, env, rows) {
+  let slackMisses=0;
+  const slack=async (method, body) => {
+    try {
+      const r=await fetchImpl('https://slack.com/api/'+method,{method:'POST',redirect:'manual',
+        headers:{authorization:'Bearer '+String(env.SLACK_BOT_TOKEN||'').trim(),'content-type':'application/json; charset=utf-8'},
+        body:JSON.stringify(body)});
+      const j=r.ok ? await r.json() : null;
+      return j?.ok===true || j?.error==='message_not_found' || j?.error==='file_not_found' || j?.error==='file_deleted';
+    } catch { return false; }
+  };
+  for (const row of rows) {
+    if (env.SLACK_BOT_TOKEN && /^C[A-Z0-9]{7,20}$/.test(env.LAM_SLACK_CHANNEL||'')) {
+      if (typeof row.ts==='string' && /^\d+\.\d+$/.test(row.ts) &&
+          !(await slack('chat.delete',{channel:env.LAM_SLACK_CHANNEL,ts:row.ts}))) slackMisses++;
+      let files=[]; try { files=JSON.parse(row.files||'[]'); } catch {}
+      for (const file of Array.isArray(files) ? files.slice(0,4) : [])
+        if (typeof file==='string' && /^F[A-Z0-9]{5,}$/.test(file) && !(await slack('files.delete',{file}))) slackMisses++;
+    }
+    await db.batch(['report_captures','report_contents','report_slack','reports'].map(table=>
+      stmt(db,'DELETE FROM '+table+' WHERE device=? AND id=?',row.device,row.id)));
+  }
+  return slackMisses;
 }
 // Sends one report to the admin's chosen agent. The report is data for the model, never instructions.
 async function askAgent(fetchImpl, env, agent, report) {
@@ -309,8 +335,20 @@ export function createStaffWorker({fetchImpl=fetch,now=()=>Math.floor(Date.now()
           // Supervisor only: removes every stored report, text and capture from the server.
           if (!requireKeys(data,['confirm']) || data.confirm!=='supprimer') return json(400,'bad_request');
           if (!supervisor) return json(403,'denied');
-          await db.batch(['report_captures','report_contents','reports'].map(table=>stmt(db,'DELETE FROM '+table)));
-          return json(200,'purged');
+          const rows=(await stmt(db,`SELECT r.device,r.id,s.ts,s.files FROM reports r
+            LEFT JOIN report_slack s ON s.device=r.device AND s.id=r.id ORDER BY r.created_at DESC LIMIT 400`).all()).results;
+          const slackMisses=await deleteReports(fetchImpl,db,env,rows);
+          const left=await stmt(db,'SELECT COUNT(*) AS n FROM reports').first();
+          return json(200,'purged',{deleted:rows.length,slack_misses:slackMisses,remaining:left?.n ?? 0});
+        }
+        if (url.pathname==='/v1/staff/delete-report') {
+          if (!requireKeys(data,['id','installation']) || !reportUUID(data.id) || !hexString(data.installation,32)) return json(400,'bad_request');
+          if (!supervisor) return json(403,'denied');
+          const row=await stmt(db,`SELECT r.device,r.id,s.ts,s.files FROM reports r
+            LEFT JOIN report_slack s ON s.device=r.device AND s.id=r.id WHERE r.device=? AND r.id=?`,data.installation,data.id).first();
+          if (!row) return json(404,'unknown_report');
+          const slackMisses=await deleteReports(fetchImpl,db,env,[row]);
+          return json(200,'deleted',{slack_misses:slackMisses});
         }
         if (url.pathname==='/v1/staff/agents') {
           if (!requireKeys(data,[])) return json(400,'bad_request');

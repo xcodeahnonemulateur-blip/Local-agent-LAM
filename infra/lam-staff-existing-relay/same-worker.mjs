@@ -70,6 +70,8 @@ export function withStaffOnExistingRelay(relay, staff=createStaffWorker()) {
       LAM_STAFF_HOST:host,
       // Optional agent keys, added by the owner as Cloudflare secrets; absent means the agent is off.
       OPENAI_API_KEY:env.OPENAI_API_KEY, ANTHROPIC_API_KEY:env.ANTHROPIC_API_KEY,
+      // Used only to delete a report's own Slack message or files when the supervisor asks.
+      SLACK_BOT_TOKEN:env.SLACK_BOT_TOKEN, LAM_SLACK_CHANNEL:env.LAM_SLACK_CHANNEL,
       LAM_AGENT_OPENAI_MODEL:env.LAM_AGENT_OPENAI_MODEL, LAM_AGENT_CLAUDE_MODEL:env.LAM_AGENT_CLAUDE_MODEL
     };
   }
