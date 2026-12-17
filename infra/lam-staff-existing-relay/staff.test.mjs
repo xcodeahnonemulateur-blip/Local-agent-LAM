@@ -26,10 +26,12 @@ function setup() {
   const host='staff-isolated.example.test';
   const env={DB,LAM_STAFF_ENABLED:'1',LAM_STAFF_HOST:host,LAM_STAFF_OWNER_EMAIL:emailOverride,
     STAFF_LIMIT:{limit:async()=>({success:true})}};
-  const t={value:1797429600};
+  const t={value:1797429600}, keys={outage:null};
   const worker=createStaffWorker({now:()=>t.value,fetchImpl:async(url,params)=>{
     assert.equal(url,'https://appleid.apple.com/auth/keys');
-    assert.equal(params.redirect,'error');
+    assert.equal(params.redirect,'manual');
+    if (keys.outage==='throw') throw new TypeError('network');
+    if (keys.outage==='redirect') return new Response(null,{status:302,headers:{location:'https://elsewhere.invalid/keys'}});
     return Response.json({keys:[key]});
   }});
   function apple(nonce,claims={}, signer=privateKey, header={}) {
@@ -52,7 +54,7 @@ function setup() {
     return local.prepare(`INSERT INTO staff_owner(id,subject,approved_reference)
      SELECT 1,subject,reference FROM staff_enrollments WHERE reference=? AND expires_at>? ON CONFLICT(id) DO NOTHING`).run(ref,t.value).changes;
   }
-  return {local,DB,env,t,worker,apple,post,start,approve};
+  return {local,DB,env,t,keys,worker,apple,post,start,approve};
 }
 
 test('disabled by default, Origin requests and rate limit cannot hit Staff',async()=>{
@@ -104,6 +106,25 @@ test('only enrolled Apple subject can sign in; verified same email is insufficie
   const owner=await s.start({email:undefined,email_verified:undefined});
   assert.equal(owner.status,200);
   assert.equal((await s.post('reports',{},owner.session)).status,200);
+});
+test('Apple key outage or redirect is reported as unavailable, keeps the challenge and counts only a reason',async()=>{
+  const s=setup();
+  s.local.exec(readFileSync(new URL('./staff-diag.sql',import.meta.url),'utf8'));
+  const {nonce}=await s.post('challenge');
+  const body={nonce,identity_token:s.apple(nonce)};
+  for (const outage of ['throw','redirect']) {
+    s.keys.outage=outage;
+    const r=await s.post('sign-in',body);
+    assert.equal(r.status,503);
+    assert.equal(r.code,'unavailable');
+  }
+  assert.equal(s.local.prepare('SELECT COUNT(*) AS n FROM staff_challenges').get().n,1);
+  s.keys.outage=null;
+  assert.equal((await s.post('sign-in',body)).status,202);
+  assert.equal((await s.start({email:'other@example.test'})).status,403);
+  const diag=Object.fromEntries(s.local.prepare('SELECT reason,n FROM staff_diag').all().map(r=>[r.reason,r.n]));
+  assert.deepEqual(diag,{keys_unavailable:2,pending_created:1,email_mismatch:1});
+  assert.deepEqual(s.local.prepare('PRAGMA table_info(staff_diag)').all().map(c=>c.name),['reason','n']);
 });
 test('challenge expires and a verified token cannot be replayed',async()=>{
   const s=setup();

@@ -48,7 +48,9 @@ function makeKeyLoader(fetchImpl) {
     if (!cache || cache.expires <= t || (!cache.keys.has(kid) && cache.refreshAfter <= t)) {
       const abort=new AbortController(), timer=setTimeout(()=>abort.abort(),3500);
       try {
-        const response=await fetchImpl(appleKeyURL,{redirect:'error',signal:abort.signal,headers:{accept:'application/json'}});
+        // Workers rejects redirect:'error' unless fetch_redirect_error is set. A redirect
+        // answered with 'manual' is not ok (3xx), so it is still refused below.
+        const response=await fetchImpl(appleKeyURL,{redirect:'manual',signal:abort.signal,headers:{accept:'application/json'}});
         if (!response.ok) throw new Error('apple_keys');
         const result=await boundedJSON(response.body,32768), keys=new Map();
         if (!Array.isArray(result.keys) || result.keys.length > 12) throw new Error('apple_keys');
@@ -67,25 +69,38 @@ function makeKeyLoader(fetchImpl) {
     return cache.keys.get(kid);
   };
 }
+// Temporary diagnostic: one counter per reason, nothing else (no token, address,
+// Apple identifier or report content). Silent when the staff_diag table is absent.
+async function note(db,reason) {
+  try { await stmt(db,'INSERT INTO staff_diag(reason,n) VALUES (?,1) ON CONFLICT(reason) DO UPDATE SET n=n+1',reason).run(); }
+  catch {}
+}
+// Returns {claims} or {reason}. Failing to fetch Apple's keys is an outage, not an identity refusal.
 async function verify(token, nonce, t, loadKey) {
-  if (typeof token!=='string' || token.length>12000) return null;
+  if (typeof token!=='string' || token.length>12000) return {reason:'token_malformed'};
+  let head,body,sig,header;
   try {
     const parts=token.split('.');
-    if (parts.length!==3 || !parts.every(safePart)) return null;
-    const [head,body,sig]=parts, header=JSON.parse(dec.decode(b64(head)));
-    if (!requireKeys(header,Object.hasOwn(header,'typ')?['kid','alg','typ']:['kid','alg']) ||
-        (header.typ !== undefined && header.typ !== 'JWT') || header.alg!=='RS256' ||
-        typeof header.kid!=='string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(header.kid)) return null;
-    const key=await loadKey(header.kid,t);
-    if (!key || !(await crypto.subtle.verify('RSASSA-PKCS1-v1_5',key,b64(sig),enc.encode(head+'.'+body)))) return null;
+    if (parts.length!==3 || !parts.every(safePart)) return {reason:'token_malformed'};
+    [head,body,sig]=parts; header=JSON.parse(dec.decode(b64(head)));
+  } catch { return {reason:'token_malformed'}; }
+  if (!requireKeys(header,Object.hasOwn(header,'typ')?['kid','alg','typ']:['kid','alg']) ||
+      (header.typ !== undefined && header.typ !== 'JWT') || header.alg!=='RS256' ||
+      typeof header.kid!=='string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(header.kid)) return {reason:'token_header'};
+  let key;
+  try { key=await loadKey(header.kid,t); } catch { return {reason:'keys_unavailable'}; }
+  if (!key) return {reason:'unknown_key'};
+  try {
+    if (!(await crypto.subtle.verify('RSASSA-PKCS1-v1_5',key,b64(sig),enc.encode(head+'.'+body)))) return {reason:'bad_signature'};
     const claims=JSON.parse(dec.decode(b64(body)));
-    if (claims.iss!=='https://appleid.apple.com' || claims.aud!==audience || !verifiedSubject(claims.sub) ||
-        !Number.isSafeInteger(claims.iat) || claims.iat < t-ttl-45 || claims.iat > t+30 ||
+    if (claims.iss!=='https://appleid.apple.com' || claims.aud!==audience) return {reason:'wrong_issuer_or_app'};
+    if (!verifiedSubject(claims.sub)) return {reason:'bad_subject'};
+    if (!Number.isSafeInteger(claims.iat) || claims.iat < t-ttl-45 || claims.iat > t+30 ||
         !Number.isSafeInteger(claims.exp) || claims.exp <= t ||
-        (claims.nbf !== undefined && (!Number.isSafeInteger(claims.nbf) || claims.nbf > t)) ||
-        !same(claims.nonce,nonce)) return null;
-    return claims;
-  } catch { return null; }
+        (claims.nbf !== undefined && (!Number.isSafeInteger(claims.nbf) || claims.nbf > t))) return {reason:'stale_token'};
+    if (!same(claims.nonce,nonce)) return {reason:'nonce_mismatch'};
+    return {claims};
+  } catch { return {reason:'bad_signature'}; }
 }
 async function issue(db,sub,t) {
   const bearer=random();
@@ -133,20 +148,32 @@ export function createStaffWorker({fetchImpl=fetch,now=()=>Math.floor(Date.now()
         if (url.pathname==='/v1/staff/sign-in') {
           if (!requireKeys(data,['nonce','identity_token']) || !hexString(data.nonce,64)) return json(400,'bad_request');
           const digest=await hash(data.nonce);
-          if (!(await stmt(db,'SELECT 1 AS present FROM staff_challenges WHERE digest=? AND expires_at>?',digest,t).first()))
+          if (!(await stmt(db,'SELECT 1 AS present FROM staff_challenges WHERE digest=? AND expires_at>?',digest,t).first())) {
+            await note(db,'challenge_expired');
             return json(401,'challenge_expired');
-          const token=await verify(data.identity_token,data.nonce,t,loadKey);
-          if (!token || !changes(await stmt(db,'DELETE FROM staff_challenges WHERE digest=? AND expires_at>?',digest,t).run()))
+          }
+          const checked=await verify(data.identity_token,data.nonce,t,loadKey);
+          if (checked.reason==='keys_unavailable') { await note(db,checked.reason); return json(503,'unavailable'); }
+          if (!checked.claims) { await note(db,checked.reason); return json(401,'denied'); }
+          if (!changes(await stmt(db,'DELETE FROM staff_challenges WHERE digest=? AND expires_at>?',digest,t).run())) {
+            await note(db,'challenge_reused');
             return json(401,'denied');
+          }
+          const token=checked.claims;
           const owner=await stmt(db,'SELECT subject FROM staff_owner WHERE id=1').first();
-          if (owner) return same(owner.subject,token.sub) ? await issue(db,token.sub,t) : json(403,'denied');
+          if (owner) {
+            const match=same(owner.subject,token.sub);
+            await note(db,match?'owner_signed_in':'not_owner');
+            return match ? await issue(db,token.sub,t) : json(403,'denied');
+          }
           if (!signedAppleEmail(token) || token.is_private_email===true || token.is_private_email==='true' ||
-              !acceptableMail(token.email) || !same(token.email.toLowerCase(),env.LAM_STAFF_OWNER_EMAIL.toLowerCase()))
-            return json(403,'denied');
+              !acceptableMail(token.email)) { await note(db,'email_not_shared_or_unverified'); return json(403,'denied'); }
+          if (!same(token.email.toLowerCase(),env.LAM_STAFF_OWNER_EMAIL.toLowerCase())) { await note(db,'email_mismatch'); return json(403,'denied'); }
           const reference=random(16), proof=random();
           const inserted=await stmt(db,`INSERT INTO staff_enrollments(reference,proof_digest,subject,expires_at)
             SELECT ?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM staff_owner WHERE id=1)`,
             reference,await hash(proof),token.sub,t+enrollTtl).run();
+          await note(db,changes(inserted)?'pending_created':'retry_sign_in');
           return changes(inserted) ? json(202,'pending',{reference,pending_proof:proof}) : json(409,'retry_sign_in');
         }
         if (url.pathname==='/v1/staff/activate') {
