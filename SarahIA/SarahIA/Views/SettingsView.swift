@@ -45,111 +45,74 @@ public struct SettingsView: View {
                     .ignoresSafeArea()
 
                 ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 20) {
-                        LAMAppearanceSettingsToggle()
-                            .padding(16)
-                            .background(LAMInterfaceColors.card, in: RoundedRectangle(cornerRadius: 18))
-
+                    VStack(alignment: .leading, spacing: 22) {
                         #if LAM_STAFF_PILOT
                         if LAMStaffPilot.endpoint != nil {
-                            settingsLink(destination: LAMStaffView(), icon: "lock.shield.fill",
-                                         tint: .sarahIndigo, title: "Staff", detail: "Accès réservé",
-                                         accessibilityID: "lam.settings.staff")
+                            staffCard
                         }
                         #endif
 
-                        engineHeader
-
-                        Text("RÉGLAGES")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(LAMInterfaceColors.muted)
-                            .padding(.horizontal, 4)
-
-                        VStack(spacing: 0) {
+                        settingsGroup("Général") {
+                            LAMAppearanceSettingsToggle()
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 12)
+                            settingsDivider
                             settingsLink(
                                 destination: LAMLanguageSettingsView(),
                                 icon: "globe",
-                                tint: .sarahCyan,
+                                tint: .blue,
                                 title: "Langue",
                                 detail: "Langue de l’interface",
                                 accessibilityID: "lam.settings.language"
                             )
-
                             settingsDivider
-
                             settingsLink(
                                 destination: LAMNicknameSettingsView(),
                                 icon: "person.crop.circle",
-                                tint: .sarahIndigo,
+                                tint: .indigo,
                                 title: "Prénom ou pseudo",
                                 detail: "Personnaliser l’accueil de Sarah",
                                 accessibilityID: "lam.settings.nickname"
                             )
+                        }
 
-                            settingsDivider
-
+                        settingsGroup("Agents et connexions") {
                             settingsLink(
                                 destination: AgentsSettingsView(viewModel: viewModel),
                                 icon: "person.2.fill",
-                                tint: .sarahIndigo,
+                                tint: .purple,
                                 title: "Agents",
                                 detail: "Les assistants et leurs rôles"
                             )
-
+                            settingsDivider
+                            settingsLink(
+                                destination: SkillsSettingsView(openTranslateLive: openTranslateLive, openWebsiteStudio: openWebsiteStudio),
+                                icon: "sparkles.rectangle.stack",
+                                tint: .orange,
+                                title: "Skills",
+                                detail: "Fonctions de Local Agent LLM"
+                            )
+                            settingsDivider
+                            settingsLink(
+                                destination: ConnectionsSettingsView(),
+                                icon: "link",
+                                tint: .teal,
+                                title: "Connexions",
+                                detail: "Appareils et intégrations"
+                            )
                             if #available(iOS 16.0, *) {
                                 settingsDivider
                                 settingsLink(
                                     destination: LAMDesktopPairingScreen(),
                                     icon: "desktopcomputer",
-                                    tint: .blue,
+                                    tint: .cyan,
                                     title: "Connexion Desktop",
                                     detail: "Scanner Orbit et jumelage local"
                                 )
                             }
+                        }
 
-                            settingsDivider
-
-                            settingsLink(
-                                destination: ConnectionsSettingsView(),
-                                icon: "link",
-                                tint: .sarahCyan,
-                                title: "Connexions",
-                                detail: "Appareils et intégrations"
-                            )
-
-                            settingsDivider
-
-                            settingsLink(
-                                destination: SkillsSettingsView(openTranslateLive: openTranslateLive, openWebsiteStudio: openWebsiteStudio),
-                                icon: "sparkles.rectangle.stack",
-                                tint: .purple,
-                                title: "Skills",
-                                detail: "Fonctions de Local Agent LLM"
-                            )
-
-                            settingsDivider
-
-                            Button { showsAccessibleAssistance = true } label: {
-                                Label {
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text("Accessibilité et assistance").font(.body).foregroundColor(LAMInterfaceColors.ink)
-                                        Text("Réveil, appels et messages avec validation").font(.footnote).foregroundColor(.secondary)
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                } icon: {
-                                    Image(systemName: "accessibility")
-                                        .foregroundColor(.cyan)
-                                        .frame(width: 36, height: 36)
-                                }
-                                .padding(.horizontal, 14)
-                                .frame(minHeight: 68)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("lam.accessibility.assistance")
-
-                            settingsDivider
-
+                        settingsGroup("Voix et audio") {
                             settingsLink(
                                 destination: VoiceAndSpeechSettingsView(
                                     viewModel: viewModel,
@@ -157,72 +120,71 @@ public struct SettingsView: View {
                                     vadSensitivity: $vadSensitivity
                                 ),
                                 icon: "waveform",
-                                tint: .purple,
+                                tint: .pink,
                                 title: "Voix et parole",
                                 detail: "Voix, vitesse et microphone"
                             )
-
                             settingsDivider
-
                             settingsLink(
                                 destination: AirPodsTranslationSettingsView(),
                                 icon: "airpodspro",
-                                tint: .cyan,
+                                tint: .gray,
                                 title: "Écouteurs et traduction",
                                 detail: "AirPods, français et hébreu"
                             )
+                        }
 
+                        settingsGroup("Assistance") {
+                            Button { showsAccessibleAssistance = true } label: {
+                                settingsRow(icon: "accessibility", tint: .blue, title: "Accessibilité et assistance",
+                                            detail: "Réveil, appels et messages avec validation", chevron: false)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("lam.accessibility.assistance")
                             settingsDivider
-
-                            settingsLink(
-                                destination: SarahEngineSettingsView(viewModel: viewModel, onTestVoice: onTestVoice),
-                                icon: "sparkles",
-                                tint: .pink,
-                                title: "Sarah Engine",
-                                detail: "Activation et mode vocal"
-                            )
-
-                            settingsDivider
-
                             settingsLink(
                                 destination: SarahIsraelAlertSettingsView(),
-                                icon: "bell.badge",
-                                tint: .orange,
+                                icon: "bell.badge.fill",
+                                tint: .red,
                                 title: "Informations Israël",
                                 detail: "Flux Pikoud HaOref, notifications complémentaires"
                             )
+                        }
 
+                        settingsGroup("Moteur et création") {
+                            settingsLink(
+                                destination: SarahEngineSettingsView(viewModel: viewModel, onTestVoice: onTestVoice),
+                                icon: "cpu.fill",
+                                tint: .indigo,
+                                title: "Sarah Engine",
+                                detail: HardwareDetector.detectTier() == .highEnd ? "Optimisé pour cet iPhone" : "Adapté à cet iPhone"
+                            )
                             settingsDivider
-
                             settingsLink(
                                 destination: LocalGenerationSettingsView(),
                                 icon: "wand.and.stars",
-                                tint: .purple,
+                                tint: .orange,
                                 title: "Création locale",
                                 detail: "Images et vidéo adaptées à l’iPhone"
                             )
+                        }
 
-                            settingsDivider
-
+                        settingsGroup("Données") {
                             settingsLink(
                                 destination: DataAndConversationsSettingsView(
                                     viewModel: viewModel,
                                     onStartNewChat: startNewChatAndDismiss
                                 ),
                                 icon: "bubble.left.and.bubble.right.fill",
-                                tint: .orange,
+                                tint: .green,
                                 title: "Données et discussions",
                                 detail: "Historique et nouvelle conversation"
                             )
-
                             settingsDivider
-
                             LAMShakeReportToggle()
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 12)
-
                             settingsDivider
-
                             settingsLink(
                                 destination: AboutSettingsView(),
                                 icon: "info.circle.fill",
@@ -231,14 +193,11 @@ public struct SettingsView: View {
                                 detail: "Version, licences et notices"
                             )
                         }
-                        .background(
-                            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                                .fill(LAMInterfaceColors.card)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                                .stroke(LAMInterfaceColors.surface, lineWidth: 1)
-                        )
+
+                        Text("Local Agent LAM · Sarah Engine, sur l’iPhone")
+                            .font(.footnote)
+                            .foregroundColor(LAMInterfaceColors.muted)
+                            .frame(maxWidth: .infinity)
                     }
                     .padding(.horizontal, 18)
                     .padding(.top, 10)
@@ -303,6 +262,73 @@ public struct SettingsView: View {
         )
     }
 
+    #if LAM_STAFF_PILOT
+    /// Staff in a card of its own, first, as in the admin mock-up.
+    private var staffCard: some View {
+        NavigationLink(destination: LAMStaffView()) {
+            HStack(spacing: 14) {
+                Image(systemName: "lock.shield.fill")
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundColor(.white)
+                    .frame(width: 52, height: 52)
+                    .background(Color.indigo, in: Circle())
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Staff").font(.system(size: 18, weight: .bold)).foregroundColor(LAMInterfaceColors.ink)
+                    Text("Espace administrateur").font(.system(size: 13)).foregroundColor(LAMInterfaceColors.muted)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(LAMInterfaceColors.muted)
+            }
+            .padding(16)
+            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(LAMInterfaceColors.card))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(LAMInterfaceColors.surface, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("lam.settings.staff")
+    }
+    #endif
+
+    /// A titled group of rows on one rounded card.
+    private func settingsGroup<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(LocalizedStringKey(title))
+                .font(.system(size: 13, weight: .semibold))
+                .textCase(.uppercase)
+                .foregroundColor(LAMInterfaceColors.muted)
+                .padding(.horizontal, 6)
+                .accessibilityAddTraits(.isHeader)
+            VStack(spacing: 0) { content() }
+                .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(LAMInterfaceColors.card))
+                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(LAMInterfaceColors.surface, lineWidth: 1))
+        }
+    }
+
+    private func settingsRow(icon: String, tint: Color, title: String, detail: String, chevron: Bool) -> some View {
+        HStack(spacing: 13) {
+            Image(systemName: icon)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundColor(.white)
+                .frame(width: 32, height: 32)
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(tint))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(LocalizedStringKey(title)).font(.system(size: 17)).foregroundColor(LAMInterfaceColors.ink)
+                Text(LocalizedStringKey(detail)).font(.system(size: 13)).foregroundColor(LAMInterfaceColors.muted).lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            if chevron {
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundColor(LAMInterfaceColors.muted)
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 62)
+        .contentShape(Rectangle())
+    }
+
     private var settingsDivider: some View {
         Rectangle()
             .fill(LAMInterfaceColors.surface)
@@ -321,13 +347,14 @@ public struct SettingsView: View {
         NavigationLink(destination: destination) {
             HStack(spacing: 13) {
                 Image(systemName: icon)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundColor(tint)
-                    .frame(width: 36, height: 36)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.white)
+                    .frame(width: 32, height: 32)
                     .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(tint.opacity(0.14))
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(tint)
                     )
+                    .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(LocalizedStringKey(title))
