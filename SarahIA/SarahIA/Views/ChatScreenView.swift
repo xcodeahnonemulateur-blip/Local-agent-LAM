@@ -249,6 +249,10 @@ public struct ChatScreenView: View {
             analyzeSelectedPhoto(item)
         }
         .sheet(isPresented: $isShowingPhotoText) { LAMPhotoTextTool() }
+        .onReceive(NotificationCenter.default.publisher(for: .lamSiriOpenPhotoText)) { _ in
+            keyboard.dismiss()
+            isShowingPhotoText = true
+        }
         .sheet(isPresented: $isShowingCamera) {
             LAMCameraPicker { image in
                 isShowingCamera = false

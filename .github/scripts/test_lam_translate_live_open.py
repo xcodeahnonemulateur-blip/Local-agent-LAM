@@ -20,7 +20,7 @@ class TranslateLiveOpenTests(unittest.TestCase):
         self.assertNotIn(".dismiss()", action)
         root = source("ContentView.swift")
         cover = root.split(".fullScreenCover(isPresented: $isShowingSettings, onDismiss:", 1)[1].split(
-            ".fullScreenCover(isPresented: $showEngineInstaller)", 1
+            ".fullScreenCover(isPresented: $showEngineInstaller", 1
         )[0]
         completion, request = cover.split("onOpenTranslateLive:", 1)
         self.assertIn("if didRequestTranslationFromSettings", completion)

@@ -423,7 +423,7 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
 }
 
 /** A local MIDI 1.0 session. No audio capture, network or alteration of Translate Live. */
-private final class SarahPianoMIDIInput {
+final class SarahPianoMIDIInput {
     private var token: UUID?
     private var client: MIDIClientRef = 0
     private var port: MIDIPortRef = 0
@@ -531,7 +531,7 @@ private final class SarahPianoMIDIInput {
         }
     }
 
-    private static func noteOns(in list: UnsafePointer<MIDIEventList>) -> [Int] {
+    static func noteOns(in list: UnsafePointer<MIDIEventList>) -> [Int] {
         guard let packetOffset = MemoryLayout<MIDIEventList>.offset(of: \.packet),
               let wordsOffset = MemoryLayout<MIDIEventPacket>.offset(of: \.words) else { return [] }
         var packet = UnsafeRawPointer(list).advanced(by: packetOffset).assumingMemoryBound(to: MIDIEventPacket.self)
