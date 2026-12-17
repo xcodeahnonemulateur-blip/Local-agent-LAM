@@ -19,6 +19,13 @@ import ActivityKit
 @available(iOS 16.2, *)
 public struct ContentView: View {
     @StateObject private var viewModel = ChatViewModel()
+    @ObservedObject private var siriNavigation = LAMSiriNavigation.shared
+    @State private var siriCover: SiriCover?
+
+    private enum SiriCover: String, Identifiable {
+        case piano, connections, skills
+        var id: String { rawValue }
+    }
     @State private var isShowingSettings = false
     @State private var didRequestVoiceTestFromSettings = false
     @State private var didRequestTranslationFromSettings = false
@@ -122,7 +129,7 @@ public struct ContentView: View {
         .onChange(of: canDragConversationDrawer) { enabled in
             if !enabled, drawerDragProgress != nil { settleDrawer(open: drawerDragOrigin == 1) }
         }
-        .sheet(isPresented: $viewModel.isShowingVoiceOrbModal) {
+        .sheet(isPresented: $viewModel.isShowingVoiceOrbModal, onDismiss: openSiriDestination) {
             voiceSheetContent
         }
         .fullScreenCover(isPresented: $isShowingSettings, onDismiss: {
@@ -133,6 +140,7 @@ public struct ContentView: View {
                 didRequestVoiceTestFromSettings = false
                 viewModel.requestVoiceModeFromButton()
             }
+            openSiriDestination()
         }) {
             LAMAppearancePresentation {
                 SettingsView(viewModel: viewModel, onTestVoice: {
@@ -145,9 +153,16 @@ public struct ContentView: View {
                 })
             }
         }
-        .fullScreenCover(isPresented: $showEngineInstaller) {
+        .fullScreenCover(isPresented: $showEngineInstaller, onDismiss: openSiriDestination) {
             SarahEngineInstallerView(engine: engine)
         }
+        .fullScreenCover(item: $siriCover, onDismiss: openSiriDestination) { cover in
+            siriCoverContent(cover)
+        }
+        .onAppear(perform: openSiriDestination)
+        .onChange(of: siriNavigation.pending) { _ in openSiriDestination() }
+        .onChange(of: startupEngineDecisionResolved) { _ in openSiriDestination() }
+        .onChange(of: scenePhase) { _ in openSiriDestination() }
         .onReceive(NotificationCenter.default.publisher(for: .sarahPresentLiveTranslation)) { notice in
             interruptedAppearanceLaunch = true
             showAppearancePrompt = false
@@ -202,7 +217,7 @@ public struct ContentView: View {
             // mode vocal ouvre l'interface immédiatement.
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.35) {
                 // Do not keep a second inference context in RAM while the chat loads.
-                if !openedWatchNotification && !interruptedAppearanceLaunch &&
+                if siriNavigation.pending == nil && !openedWatchNotification && !interruptedAppearanceLaunch &&
                     !showEngineInstaller && !isShowingSettings && !viewModel.isShowingVoiceOrbModal &&
                     !LiveTranslationSession.shared.isActive {
                     if showsAppearanceOnLaunch {
@@ -253,6 +268,76 @@ public struct ContentView: View {
                 break
             }
         }
+    }
+
+    @MainActor
+    private func openSiriDestination() {
+        guard scenePhase == .active, startupEngineDecisionResolved,
+              let pending = siriNavigation.pending else { return }
+        if isShowingSettings { isShowingSettings = false; return }
+        if showEngineInstaller { showEngineInstaller = false; return }
+        if siriCover != nil { siriCover = nil; return }
+        if viewModel.isShowingVoiceOrbModal {
+            if pending == .voice { _ = siriNavigation.take(); return }
+            viewModel.stopVoiceConversation()
+            viewModel.isShowingVoiceOrbModal = false
+            return
+        }
+        guard let route = siriNavigation.take() else { return }
+        interruptedAppearanceLaunch = true
+        showAppearancePrompt = false
+        viewModel.closeDrawer()
+        switch route {
+        case .translate:
+            NotificationCenter.default.post(name: .sarahPresentLiveTranslation, object: nil)
+        case .piano: siriCover = .piano
+        case .voice: viewModel.requestVoiceModeFromButton()
+        case .agent(let agent):
+            viewModel.isShowingBureau = false
+            viewModel.activeAgent = agent.agentType
+        case .tool(let tool):
+            switch tool {
+            case .vision: viewModel.isShowingBureau = true
+            case .chat: viewModel.isShowingBureau = false
+            case .studio:
+                viewModel.activeAgent = .raphael
+                viewModel.isShowingVAICodingStudio = true
+            case .photoText:
+                NotificationCenter.default.post(name: .lamSiriOpenPhotoText, object: nil)
+            case .image, .music:
+                // Keep an existing draft. Neither action runs until the user presses Send.
+                viewModel.isShowingBureau = false
+                if viewModel.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    viewModel.inputText = tool == .image ? "Génère une image de " : "Compose une musique "
+                }
+            case .connections: siriCover = .connections
+            case .skills: siriCover = .skills
+            case .settings: isShowingSettings = true
+            case .engine:
+                engine.refreshInstallationStatus()
+                showEngineInstaller = true
+            }
+        }
+    }
+
+    private func siriCoverContent(_ cover: SiriCover) -> some View {
+        NavigationView {
+            Group {
+                switch cover {
+                case .piano: LAMSiriPhonePianoView()
+                case .connections: ConnectionsSettingsView()
+                case .skills:
+                    SkillsSettingsView(openTranslateLive: { siriNavigation.request(.translate) },
+                                       openWebsiteStudio: { siriNavigation.request(.tool(.studio)) })
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Fermer") { siriCover = nil }
+                }
+            }
+        }
+        .navigationViewStyle(.stack)
     }
 
     @MainActor

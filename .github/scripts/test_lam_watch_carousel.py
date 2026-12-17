@@ -46,8 +46,8 @@ class WatchCarouselContracts(unittest.TestCase):
         self.assertIn("DragGesture(minimumDistance: 5, coordinateSpace: .global)", editor)
         self.assertIn("WatchHomeCard.dragTarget(index", editor)
         self.assertIn("save(updated)", editor)
-        launch = WATCH.split("private func open(_ card: WatchHomeCard)", 1)[1].split("private struct WatchHomePanel", 1)[0]
-        self.assertNotIn("Uses +=", WATCH.split("private func open(_ card: WatchHomeCard)", 1)[0])
+        launch = WATCH.split("private func open(_ card: WatchHomeCard,", 1)[1].split("private struct WatchHomePanel", 1)[0]
+        self.assertNotIn("Uses +=", WATCH.split("private func open(_ card: WatchHomeCard,", 1)[0])
         self.assertEqual(launch.count("Uses += 1"), 3)
         self.assertIn("path.append(.card(card))", launch)
 

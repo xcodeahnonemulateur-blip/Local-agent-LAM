@@ -121,6 +121,8 @@ D10000000000000000000003 /* SarahWatchBridge.swift in Sources */ = {isa = PBXBui
 		E60000000000000000000006 /* SarahPackActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = E60000000000000000000001; };
 		E60000000000000000000007 /* SarahPackLiveActivityWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = E60000000000000000000002; };
 		E60000000000000000000008 /* SarahPackActivity.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = E60000000000000000000004; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+        C56F8A010000000000000001 /* LAMSiriShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = C56F8A010000000000000003 /* LAMSiriShortcuts.swift */; };
+        C56F8A010000000000000002 /* LAMSiriShortcuts.swift in Sources (Watch) */ = {isa = PBXBuildFile; fileRef = C56F8A010000000000000003 /* LAMSiriShortcuts.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -249,6 +251,7 @@ D10000000000000000000006 /* SarahWatchBridge.swift */ = {isa = PBXFileReference;
 		E60000000000000000000002 /* SarahPackLiveActivityWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SarahPackLiveActivityWidget.swift; sourceTree = "<group>"; };
 		E60000000000000000000003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		E60000000000000000000004 /* SarahPackActivity.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = SarahPackActivity.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+        C56F8A010000000000000003 /* LAMSiriShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LAMSiriShortcuts.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -282,6 +285,7 @@ D10000000000000000000007 /* SarahiaWatch */,
 			children = (
 				A1B2C3D40002000100000001 /* SarahIAApp.swift */,
 				A1B2C3D40002000100000002 /* ContentView.swift */,
+                C56F8A010000000000000003 /* LAMSiriShortcuts.swift */,
 				E60000000000000000000001 /* SarahPackActivityAttributes.swift */,
 				A1B2C3D40004000100000003 /* Models */,
 				A1B2C3D40004000100000004 /* Services */,
@@ -542,13 +546,14 @@ D1000000000000000000000C /* Resources Watch */ = {isa = PBXResourcesBuildPhase; 
 /* End PBXVariantGroup section */
 
 /* Begin PBXSourcesBuildPhase section */
-D1000000000000000000000A /* Sources Watch */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (D10000000000000000000001 /* SarahiaWatchApp.swift in Sources */, ); runOnlyForDeploymentPostprocessing = 0; };
+D1000000000000000000000A /* Sources Watch */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (D10000000000000000000001 /* SarahiaWatchApp.swift in Sources */, C56F8A010000000000000002 /* LAMSiriShortcuts.swift in Sources (Watch) */, ); runOnlyForDeploymentPostprocessing = 0; };
 		A1B2C3D40003000100000002 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 				A1B2C3D40001000100000001 /* SarahIAApp.swift in Sources */,
 				A1B2C3D40001000100000002 /* ContentView.swift in Sources */,
+                C56F8A010000000000000001 /* LAMSiriShortcuts.swift in Sources */,
 				E60000000000000000000005 /* SarahPackActivityAttributes.swift in Sources */,
 				A1B2C3D40001000100000003 /* Message.swift in Sources */,
 				A1B2C3D40001000100000004 /* AIService.swift in Sources */,

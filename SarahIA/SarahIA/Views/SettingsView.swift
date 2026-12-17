@@ -2688,7 +2688,7 @@ struct LAMLanguageSettingsView: View {
     }
 }
 
-private struct PianoBluetoothPicker: View {
+struct PianoBluetoothPicker: View {
     @State private var showsBluetooth = false
     @State private var importing = false
     @State private var preview: LAMPianoScore.Selection?

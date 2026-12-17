@@ -1,0 +1,204 @@
+name: LAM Siri - compilation iPhone et Watch sans envoi
+on:
+  push:
+    branches: [ci/lam-siri-beta-native-qa]
+    paths: [.github/workflows/lam-siri-beta-native-trigger]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lam-testflight-single-provider
+  cancel-in-progress: false
+jobs:
+  guard:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Vérifier qu’aucune autre compilation GitHub n’est active
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for state in in_progress queued waiting pending requested; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs?status=$state&per_page=100" --paginate |
+              jq -e --arg own "$GITHUB_RUN_ID" 'all(.workflow_runs[]; (.id | tostring) == $own)' >/dev/null ||
+              { echo "::error::Autre exécution active ou état GitHub non vérifié. Aucun Mac lancé."; exit 1; }
+          done
+  mac:
+    needs: guard
+    runs-on: macos-15-intel
+    timeout-minutes: 105
+    defaults:
+      run:
+        shell: bash
+    env:
+      CM_BUILD_DIR: ${{ github.workspace }}
+      CM_BRANCH: ${{ github.ref_name }}
+      LAM_EXPECTED_COMMIT: ${{ github.sha }}
+      LAM_BUILD_NUMBER: "1255"
+      LAM_APP_VERSION: "3.1.3"
+      LAM_IOS_FRAMEWORK_MIN: "15.5"
+      LAM_LEGACY_MODEL: "qwen2.5-0.5b-instruct-q2_k.gguf"
+      LAM_LEGACY_MODEL_SHA: "9ee36184e616dfc76df4f5dd66f908dbde6979524ae36e6cefb67f532f798cb8"
+    steps:
+      - name: Extraire le candidat exact
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Vérifier Xcode et CocoaPods
+        run: |
+          test -d /Applications/Xcode_26.3.app/Contents/Developer
+          echo "DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer" >> "$GITHUB_ENV"
+          DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer xcodebuild -version
+          pod --version
+          df -h "$GITHUB_WORKSPACE"
+      - name: "Vérifier Xcode et la branche"
+        run: |
+          export CM_ENV="$GITHUB_ENV"
+          #!/bin/bash
+          set -euo pipefail
+          root="${CM_BUILD_DIR:-$(git rev-parse --show-toplevel)}"
+          export RUNNER_TEMP="$root/.lam-run"
+          mkdir -p "$RUNNER_TEMP"
+          cd "$root"
+          if [[ -n "${CM_BRANCH:-}" && "$CM_BRANCH" != ci/lam-siri-beta-native-qa ]]; then
+            echo "La branche GitHub ne correspond pas à la demande 1255."
+            exit 1
+          fi
+          [[ "${LAM_EXPECTED_COMMIT:-}" =~ ^[0-9a-f]{40}$ && "$(git rev-parse HEAD)" == "$LAM_EXPECTED_COMMIT" ]] || {
+            echo "Le code téléchargé ne contient pas la candidate 1255."
+            exit 1
+          }
+          echo "Architecture du shell : $(uname -m)"
+          xcodebuild -version || { echo "Xcode ne répond pas sur ce Mac."; exit 1; }
+          sdk="$(xcrun --sdk iphoneos --show-sdk-version)" || { echo "SDK iPhone introuvable."; exit 1; }
+          watchsdk="$(xcrun --sdk watchos --show-sdk-version)" || { echo "SDK Watch introuvable."; exit 1; }
+          echo "SDK iPhone : $sdk ; SDK Watch : $watchsdk"
+          [[ "$sdk" =~ ^[0-9]+([.][0-9]+)*$ && "${sdk%%.*}" -ge 26 ]] || {
+            echo "SDK iPhone trop ancien pour cette publication."
+            exit 1
+          }
+      - name: Vérifier les raccourcis et les routes existantes
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/test_lam_siri_shortcuts.py -v
+          python3 .github/scripts/test_lam_watch_carousel.py
+          python3 .github/scripts/test_lam_translate_live_open.py
+          xcrun swiftc -frontend -parse SarahIA/SarahIA/LAMSiriShortcuts.swift
+      - name: "Build or restore llama.cpp v0.4.1 XCFramework"
+        run: |
+          export CM_ENV="$GITHUB_ENV"
+          #!/bin/bash
+          export RUNNER_TEMP="$CM_BUILD_DIR/.lam-run"
+          mkdir -p "$RUNNER_TEMP"
+          set -euo pipefail
+          LLAMA_ROOT="$RUNNER_TEMP/llama.cpp"
+          VALID_SLICE="$LLAMA_ROOT/build-apple/llama.xcframework/ios-arm64/llama.framework/llama"
+          if [[ -s "$VALID_SLICE" && -s "$LLAMA_ROOT/build-apple/llama.xcframework/Info.plist" ]]; then
+            echo 'llama.cpp: XCFramework restored; skipping compilation.'
+            exit 0
+          fi
+          rm -rf "$LLAMA_ROOT"
+          git clone --depth 1 --branch v0.4.1 https://github.com/ggml-org/llama.cpp.git "$LLAMA_ROOT"
+          cd "$LLAMA_ROOT"
+          python3 "$CM_BUILD_DIR/.github/scripts/configure_ios15_ggml_build.py" \
+            llama-v0.4.1 build-xcframework.sh build-xcframework.ios15.sh
+          bash ./build-xcframework.ios15.sh ios-device
+          test -s "$VALID_SLICE"
+          test -s build-apple/llama.xcframework/Info.plist
+      - name: "Build or restore Whisper XCFramework"
+        run: |
+          export CM_ENV="$GITHUB_ENV"
+          #!/bin/bash
+          export RUNNER_TEMP="$CM_BUILD_DIR/.lam-run"
+          mkdir -p "$RUNNER_TEMP"
+          bash .github/scripts/build-whisper-cached.sh "$RUNNER_TEMP/whisper.cpp" "$RUNNER_TEMP/lam-whisper-cache-v1"
+      - name: "Integrate CocoaPods dependencies (Google ML Kit, minimum iOS 15.5)"
+        run: |
+          export CM_ENV="$GITHUB_ENV"
+          #!/bin/bash
+          export RUNNER_TEMP="$CM_BUILD_DIR/.lam-run"
+          mkdir -p "$RUNNER_TEMP"
+          cd "$CM_BUILD_DIR/SarahIA"
+          bash ../.github/scripts/install-cached-cocoapods.sh
+      - name: "Numéro de build"
+        run: |
+          export CM_ENV="$GITHUB_ENV"
+          #!/bin/bash
+          export RUNNER_TEMP="$CM_BUILD_DIR/.lam-run"
+          mkdir -p "$RUNNER_TEMP"
+          set -euo pipefail
+          PLIST=SarahIA/SarahIA/Info.plist
+          test "$(plutil -extract MinimumOSVersion raw "$PLIST")" = "$LAM_IOS_FRAMEWORK_MIN"
+          grep -Fxq "platform :ios, '$LAM_IOS_FRAMEWORK_MIN'" SarahIA/Podfile
+          plutil -replace CFBundleVersion -string "$LAM_BUILD_NUMBER" "$PLIST"
+          echo "LAM_BUILD_NUMBER=$LAM_BUILD_NUMBER" >> "$CM_ENV"
+          plutil -replace CFBundleShortVersionString -string "$LAM_APP_VERSION" "$PLIST"
+          plutil -insert LAMStaffPilotEndpoint -string 'https://lam-bug-relay.yoelcohen069.workers.dev' "$PLIST"
+          echo "LAM_APP_VERSION=$LAM_APP_VERSION" >> "$CM_ENV"
+          echo "Build $LAM_BUILD_NUMBER"
+      - name: "Archiver l’app iPhone, Watch et widget avec le pilote"
+        run: |
+          export CM_ENV="$GITHUB_ENV"
+          #!/bin/bash
+          export RUNNER_TEMP="$CM_BUILD_DIR/.lam-run"
+          mkdir -p "$RUNNER_TEMP"
+          set -euo pipefail
+          WORK="$RUNNER_TEMP"
+          WHISPER_FRAMEWORK=$(find "$WORK/whisper.cpp/build-apple/whisper.xcframework" -path '*/ios-arm64/whisper.framework' -type d -print -quit)
+          LLAMA_FRAMEWORK=$(find "$WORK/llama.cpp/build-apple/llama.xcframework" -path '*/ios-arm64/llama.framework' -type d -print -quit)
+          test -n "$WHISPER_FRAMEWORK" && test -n "$LLAMA_FRAMEWORK"
+          # Only this pinned CI invocation modifies the host target's Release condition.
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("SarahIA/SarahIA.xcodeproj/project.pbxproj")
+          text = path.read_text()
+          target = "A1B2C3D40007000100000002 /* Release */ = {"
+          assert text.count(target) == 1 and "LAM_BUG_RELAY_PILOT" not in text
+          assert 'A1B2C3D40007000100000002 /* Release */,' in text.split('Build configuration list for PBXNativeTarget "SarahIA" */ = {',1)[1].split('};',1)[0]
+          start = text.index(target)
+          end = text.index("\t\t\t};", start)
+          chunk = text[start:end]
+          assert "SWIFT_ACTIVE_COMPILATION_CONDITIONS" not in chunk
+          old = "buildSettings = {"
+          assert chunk.count(old) == 1
+          new = old + '\n\t\t\t\tSWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) LAM_BUG_RELAY_PILOT LAM_STAFF_PILOT";'
+          path.write_text(text[:start] + chunk.replace(old,new,1) + text[end:])
+          PY
+          cd SarahIA
+          ARCHIVE="$CM_BUILD_DIR/.lam-run/LocalAgentLLM.xcarchive"
+          xcodebuild \
+            -workspace SarahIA.xcworkspace \
+            -scheme SarahIA \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$ARCHIVE" \
+            -derivedDataPath "$CM_BUILD_DIR/DerivedData" \
+            CURRENT_PROJECT_VERSION="$LAM_BUILD_NUMBER" \
+            MARKETING_VERSION="$LAM_APP_VERSION" \
+            ENABLE_USER_SCRIPT_SANDBOXING=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY='' \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            SWIFT_TREAT_WARNINGS_AS_ERRORS=NO \
+            CLANG_ENABLE_MODULES=YES \
+            FRAMEWORK_SEARCH_PATHS="\$(inherited) $(dirname "$WHISPER_FRAMEWORK") $(dirname "$LLAMA_FRAMEWORK")" \
+            LD_RUNPATH_SEARCH_PATHS='$(inherited) @executable_path/Frameworks' \
+            archive 2>&1 | tee "$CM_BUILD_DIR/xcodebuild.log"
+          grep -q '\*\* ARCHIVE SUCCEEDED \*\*' "$CM_BUILD_DIR/xcodebuild.log"
+          test -f "$ARCHIVE/Info.plist"
+          test -s "$ARCHIVE/Products/Applications/SarahIA.app/SarahIA"
+          test "$(plutil -extract LAMStaffPilotEndpoint raw "$ARCHIVE/Products/Applications/SarahIA.app/Info.plist")" = 'https://lam-bug-relay.yoelcohen069.workers.dev'
+          if strings "$ARCHIVE/Products/Applications/SarahIA.app/SarahIA" | grep -Fx 'https://lam-1252-test.yoelcohen069.workers.dev' > /dev/null; then
+            echo "Le relais de test obsolète apparaît dans la bêta Staff; archivage refusé."
+            exit 1
+          fi
+          APP="$ARCHIVE/Products/Applications/SarahIA.app"
+          test -d "$APP/Metadata.appintents"
+          shopt -s nullglob
+          watches=("$APP"/Watch/*.app)
+          test "${#watches[@]}" -eq 1
+          test -d "${watches[0]}/Metadata.appintents"

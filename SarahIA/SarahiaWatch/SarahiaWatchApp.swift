@@ -130,6 +130,7 @@ struct WatchHomeView: View {
     @AppStorage("lam.watch.carousel.usage.voice") private var voiceUses = 0
     @AppStorage("lam.watch.carousel.usage.piano") private var pianoUses = 0
     @FocusState private var crownFocused: Bool
+    @ObservedObject private var siriNavigation = LAMSiriNavigation.shared
 
     @State private var path: [WatchHomeRoute] = []
     @State private var cards = WatchHomeCard.allCases
@@ -190,6 +191,9 @@ struct WatchHomeView: View {
                 }
                 crownFocused = path.isEmpty && !editing
             }
+            .onAppear(perform: openSiriDestination)
+            .onChange(of: siriNavigation.pending) { _, _ in openSiriDestination() }
+            .onChange(of: scenePhase) { _, _ in openSiriDestination() }
             .onChange(of: scenePhase) { _, phase in
                 guard phase == .active, path.isEmpty, !editing else { return }
                 // Respect the current card when returning from another screen. A fresh launch
@@ -198,7 +202,7 @@ struct WatchHomeView: View {
                 crownFocused = true
             }
             .onChange(of: path) { _, routes in crownFocused = routes.isEmpty && !editing }
-            .sheet(isPresented: $editing, onDismiss: { crownFocused = path.isEmpty }) {
+            .sheet(isPresented: $editing, onDismiss: { crownFocused = path.isEmpty; openSiriDestination() }) {
                 WatchHomeOrderEditor(cards: cards) { order in
                     let selected = cards[selectedIndex]
                     savedOrder = WatchHomeCard.encode(order)
@@ -294,14 +298,30 @@ struct WatchHomeView: View {
         crownPosition = Double(selection.flatMap { cards.firstIndex(of: $0) } ?? 0)
     }
 
-    private func open(_ card: WatchHomeCard) {
+    private func openSiriDestination() {
+        guard scenePhase == .active, siriNavigation.pending != nil else { return }
+        if editing { editing = false; return }
+        guard let route = siriNavigation.take() else { return }
+        let card: WatchHomeCard
+        switch route {
+        case .translate: card = .translate
+        case .piano: card = .piano
+        case .voice: card = .voice
+        }
+        let destination = [WatchHomeRoute.card(card)]
+        guard path != destination else { return }
+        // Replace, rather than stack, routes issued by Siri.
+        open(card, replace: true)
+    }
+
+    private func open(_ card: WatchHomeCard, replace: Bool = false) {
         // Count launches only, not Crown movement, finger swipes, or menu previews.
         switch card {
         case .translate: if translateUses < Int.max { translateUses += 1 }
         case .voice: if voiceUses < Int.max { voiceUses += 1 }
         case .piano: if pianoUses < Int.max { pianoUses += 1 }
         }
-        path.append(.card(card))
+        if replace { path = [.card(card)] } else { path.append(.card(card)) }
     }
 }
 

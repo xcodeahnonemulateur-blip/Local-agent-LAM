@@ -10,7 +10,7 @@ import UIKit
 struct LAMLegacyHomeView: View {
     private enum Tab { case studio, chat, translate }
     private enum MenuSheet: String, Identifiable {
-        case apps, connections, skills, settings, engine
+        case apps, connections, skills, settings, engine, piano, photoText
         var id: String { rawValue }
     }
     @Environment(\.colorScheme) private var colorScheme
@@ -41,6 +41,8 @@ struct LAMLegacyHomeView: View {
     @State private var showingArchives = false
     @State private var pendingDeletion: UUID?
     @State private var confirmDeletion = false
+    @ObservedObject private var siriNavigation = LAMSiriNavigation.shared
+    @State private var siriLegacyVoice = false
 
     var body: some View {
         GeometryReader { geometry in
@@ -60,7 +62,7 @@ struct LAMLegacyHomeView: View {
                         history: history, conversationID: chatIdentity, activeAgent: $chatAgent,
                         showsHistory: tab == .chat, useVisionPalette: tab == .studio,
                         isVisible: tab != .translate && !drawerOpen && presentedSheet == nil,
-                        openTools: { present(.skills) }
+                        openTools: { present(.skills) }, siriVoiceRequested: $siriLegacyVoice
                     )
                     .id(chatIdentity)
                     .opacity(tab == .translate ? 0 : 1)
@@ -92,7 +94,7 @@ struct LAMLegacyHomeView: View {
             }
         }
         .lamAppearancePrompt(isPresented: $showAppearancePrompt)
-        .fullScreenCover(item: $presentedSheet) { item in
+        .fullScreenCover(item: $presentedSheet, onDismiss: openSiriDestination) { item in
             LAMAppearancePresentation { menuSheet(item) }
         }
         .confirmationDialog("Supprimer cette discussion ?", isPresented: $confirmDeletion, titleVisibility: .visible) {
@@ -108,6 +110,7 @@ struct LAMLegacyHomeView: View {
             presentPendingEngineProgress()
             presentPinnedStudioAttachment()
             guard !didResolveAppearanceLaunch else { return }
+            openSiriDestination()
             didResolveAppearanceLaunch = true
             DispatchQueue.main.async {
                 guard showsAppearanceOnLaunch && !interruptedAppearanceLaunch &&
@@ -119,6 +122,8 @@ struct LAMLegacyHomeView: View {
                 }
             }
         }
+        .onChange(of: siriNavigation.pending) { _ in openSiriDestination() }
+        .onChange(of: scenePhase) { _ in openSiriDestination() }
         .onReceive(NotificationCenter.default.publisher(for: .lamStudioChatAttachmentQueued)) { _ in
             interruptedAppearanceLaunch = true
             showAppearancePrompt = false
@@ -142,6 +147,37 @@ struct LAMLegacyHomeView: View {
             showAppearancePrompt = false
             if presentedSheet == .engine { presentedSheet = nil }
             open(.translate)
+        }
+    }
+
+    @MainActor
+    private func openSiriDestination() {
+        guard scenePhase == .active, siriNavigation.pending != nil else { return }
+        if presentedSheet != nil { presentedSheet = nil; return }
+        guard let route = siriNavigation.take() else { return }
+        interruptedAppearanceLaunch = true
+        showAppearancePrompt = false
+        switch route {
+        case .translate: self.open(.translate)
+        case .piano: present(.piano)
+        case .voice:
+            chatAgent = .sarah
+            self.open(.chat)
+            siriLegacyVoice = true
+        case .agent(let selection):
+            chatAgent = selection.agentType
+            self.open(.chat)
+        case .tool(let tool):
+            switch tool {
+            case .vision: self.open(.studio)
+            case .studio: present(.apps)
+            case .chat, .image, .music: self.open(.chat)
+            case .photoText: present(.photoText)
+            case .connections: present(.connections)
+            case .skills: present(.skills)
+            case .settings: present(.settings)
+            case .engine: present(.engine)
+            }
         }
     }
 
@@ -348,6 +384,11 @@ struct LAMLegacyHomeView: View {
     @ViewBuilder
     private func menuSheet(_ sheet: MenuSheet) -> some View {
         switch sheet {
+        case .piano:
+            NavigationView { LAMSiriPhonePianoView().toolbar { closeCatalogToolbar } }
+                .navigationViewStyle(.stack)
+        case .photoText:
+            LAMPhotoTextTool()
         case .apps:
             NavigationView { LAMAppsHubView().toolbar { closeCatalogToolbar } }
                 .navigationViewStyle(.stack)
@@ -1080,6 +1121,7 @@ private struct LegacyBundledChatView: View {
     let useVisionPalette: Bool
     let isVisible: Bool
     let openTools: () -> Void
+    @Binding var siriVoiceRequested: Bool
     private var turns: [LegacyChatTurn] { history.turns(for: conversationID) }
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var whisper = WhisperService.shared
@@ -1100,7 +1142,8 @@ private struct LegacyBundledChatView: View {
     private var busy: Bool { activeTurn != nil }
 
     init(history: LegacyConversationHistory, conversationID: UUID, activeAgent: Binding<AgentType>,
-         showsHistory: Bool, useVisionPalette: Bool, isVisible: Bool, openTools: @escaping () -> Void) {
+         showsHistory: Bool, useVisionPalette: Bool, isVisible: Bool, openTools: @escaping () -> Void,
+         siriVoiceRequested: Binding<Bool>) {
         self.history = history
         self.conversationID = conversationID
         self._activeAgent = activeAgent
@@ -1108,6 +1151,7 @@ private struct LegacyBundledChatView: View {
         self.useVisionPalette = useVisionPalette
         self.isVisible = isVisible
         self.openTools = openTools
+        self._siriVoiceRequested = siriVoiceRequested
     }
 
     var body: some View {
@@ -1148,6 +1192,9 @@ private struct LegacyBundledChatView: View {
             voiceStarted = false
             voiceNotice = message
         }
+        .onChange(of: siriVoiceRequested) { _ in openSiriVoiceIfVisible() }
+        .onChange(of: isVisible) { _ in openSiriVoiceIfVisible() }
+        .onAppear(perform: openSiriVoiceIfVisible)
         .sheet(isPresented: $showsPhotoText) { LAMPhotoTextTool() }
         .fullScreenCover(isPresented: $showsVoice, onDismiss: stopVoice) {
             voicePanel.preferredColorScheme(colorScheme)
@@ -1272,6 +1319,12 @@ private struct LegacyBundledChatView: View {
         if busy { return "Préparation de la réponse…" }
         if voiceStarted { return "Préparation du microphone…" }
         return voiceNotice.isEmpty ? "Touche Parler pour activer le micro." : voiceNotice
+    }
+
+    private func openSiriVoiceIfVisible() {
+        guard siriVoiceRequested, isVisible else { return }
+        siriVoiceRequested = false
+        beginVoice()
     }
 
     private func beginVoice() {
