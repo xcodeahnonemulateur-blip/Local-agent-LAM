@@ -200,7 +200,7 @@
 "lam.settings.dark_mode" = "Dark theme";
 "Décris le problème…" = "Describe the problem…";
 
-"Tu veux que je t’appelle par un prénom ou un pseudo ?" = "Would you like me to call you by a first name or nickname?";
+"Comment je t’appelle ?" = "What should I call you?";
 "Oui" = "Yes";
 "Non, merci" = "No, thanks";
 "Bonjour, %@ !" = "Hi, %@!";

@@ -14,18 +14,20 @@ MESSAGE = (APP / "Views/MessageList.swift").read_text()
 class NicknameTests(unittest.TestCase):
     def test_onboarding_is_once_and_independent_from_guide(self):
         welcome = MESSAGE.split("struct LAMChatWelcomeView:", 1)[1].split("enum LAMLocalNickname", 1)[0]
-        self.assertIn("nickname.offerOnce()", welcome)
-        self.assertIn("editingNickname || (!isKeyboardVisible", welcome)
+        self.assertIn("if nickname.shouldAsk", welcome)
+        self.assertIn('Text("Comment je t’appelle ?")', welcome)
+        self.assertIn("LAMNicknameEditor(onSave:", welcome)
+        self.assertIn("onCancel: { nickname.skip() }", welcome)
+        self.assertIn('"lam.nickname.skip"', welcome)
         self.assertIn("Text(verbatim:", welcome)
-        self.assertIn(".accessibilityIdentifier(\"lam.nickname.skip\")", welcome)
-        self.assertIn("Button { nicknameOfferedHere = false }", welcome)
         self.assertIn("onAskAboutAgents()", welcome)
         self.assertIn("guideResolved = true", welcome)
-        self.assertNotIn("onSelectSuggestion(nickname", MESSAGE)
+        self.assertNotIn(".onAppear", welcome.split("private var nicknameCard", 1)[0])
         session = MESSAGE.split("private final class LAMLocalNicknameStore:", 1)[1]
-        offer = session.split("func offerOnce()",1)[1].split("func update",1)[0]
-        self.assertLess(offer.index("bool(forKey:"), offer.index("set(true, forKey:"))
-        self.assertLess(offer.index("set(true, forKey:"), offer.index("return true"))
+        self.assertIn("value == nil && !resolved", session)
+        self.assertIn("lam.nickname.resolved.v2", session)
+        update = session.split("func update(_ value:", 1)[1].split("struct LAMNicknameEditor", 1)[0]
+        self.assertLess(update.index("LAMLocalNickname.store(value)"), update.index("skip()"))
 
     def test_local_store_and_both_settings_routes(self):
         self.assertIn("kSecAttrAccessibleWhenUnlockedThisDeviceOnly", MESSAGE)
@@ -42,6 +44,7 @@ class NicknameTests(unittest.TestCase):
         for locale in ("en", "es", "fr", "he", "ur"):
             text = (APP / (locale + ".lproj") / "Localizable.strings").read_text()
             self.assertEqual(len(re.findall(r'^"Prénom ou pseudo" = "', text, re.M)), 1, locale)
+            self.assertIn('"Comment je t’appelle ?" = "', text, locale)
             greeting = re.search(r'^"Bonjour, %@ !" = "([^"]+)"', text, re.M)
             self.assertIsNotNone(greeting, locale)
             self.assertEqual(greeting[1].count("%@"), 1, locale)

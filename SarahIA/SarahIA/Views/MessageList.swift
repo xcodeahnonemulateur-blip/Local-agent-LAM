@@ -127,24 +127,19 @@ struct LAMChatWelcomeView: View {
     @AppStorage(LAMShakeReportPreference.key) private var shakeEnabled = true
     @AppStorage(LAMChatQuickStart.pickerResolvedKey) private var guideResolved = false
     @ObservedObject private var nickname = LAMLocalNicknameStore.shared
-    @State private var nicknameOfferedHere = false
-    @State private var editingNickname = false
     let onAskAboutAgents: () -> Void
     var isKeyboardVisible = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if editingNickname || (!isKeyboardVisible && (nicknameOfferedHere || nickname.value != nil)) {
+            if nickname.shouldAsk || (!isKeyboardVisible && nickname.value != nil) {
                 nicknameCard
             }
             if !isKeyboardVisible {
                 quickStart
-            } else if !editingNickname {
+            } else if !nickname.shouldAsk {
                 Spacer().frame(height: 40)
             }
-        }
-        .onAppear {
-            if !nicknameOfferedHere { nicknameOfferedHere = nickname.offerOnce() }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -158,23 +153,11 @@ struct LAMChatWelcomeView: View {
             if let value = nickname.value {
                 Text(verbatim: String(format: NSLocalizedString("Bonjour, %@ !", comment: "Local nickname greeting"), value))
                     .accessibilityIdentifier("lam.nickname.greeting")
-            } else if editingNickname {
-                LAMNicknameEditor(
-                    onSave: {
-                        editingNickname = false
-                        nicknameOfferedHere = false
-                    },
-                    onCancel: { editingNickname = false; nicknameOfferedHere = false }
-                )
             } else {
-                Text("Tu veux que je t’appelle par un prénom ou un pseudo ?")
+                Text("Comment je t’appelle ?")
                     .accessibilityIdentifier("lam.nickname.question")
-                Button { editingNickname = true } label: { choice("Oui", accent: true) }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("lam.nickname.yes")
-                Button { nicknameOfferedHere = false } label: { choice("Non, merci", accent: false) }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("lam.nickname.skip")
+                LAMNicknameEditor(onSave: {}, onCancel: { nickname.skip() },
+                                  cancelTitle: "Non, merci", cancelAccessibilityID: "lam.nickname.skip")
             }
         }
         .font(.subheadline)
@@ -344,21 +327,25 @@ enum LAMLocalNickname {
 @MainActor
 private final class LAMLocalNicknameStore: ObservableObject {
     static let shared = LAMLocalNicknameStore()
-    private static let offeredKey = "lam.nickname.offered.v1"
+    private static let resolvedKey = "lam.nickname.resolved.v2"
     @Published private(set) var value = LAMLocalNickname.current
+    @Published private var resolved: Bool
 
-    private init() {}
+    private init() {
+        resolved = UserDefaults.standard.bool(forKey: Self.resolvedKey)
+    }
 
-    func offerOnce() -> Bool {
-        guard value == nil, !UserDefaults.standard.bool(forKey: Self.offeredKey) else { return false }
-        UserDefaults.standard.set(true, forKey: Self.offeredKey)
-        return true
+    var shouldAsk: Bool { value == nil && !resolved }
+
+    func skip() {
+        UserDefaults.standard.set(true, forKey: Self.resolvedKey)
+        resolved = true
     }
 
     func update(_ value: String?) -> Bool {
         guard LAMLocalNickname.store(value) else { return false }
-        UserDefaults.standard.set(true, forKey: Self.offeredKey)
         self.value = value
+        skip()
         return true
     }
 }
@@ -370,6 +357,8 @@ private struct LAMNicknameEditor: View {
     @State private var failed = false
     let onSave: () -> Void
     let onCancel: () -> Void
+    var cancelTitle: LocalizedStringKey = "Annuler"
+    var cancelAccessibilityID = "lam.nickname.cancel"
 
     private var validated: String? { LAMLocalNickname.sanitize(draft) }
 
@@ -403,8 +392,8 @@ private struct LAMNicknameEditor: View {
             .disabled(validated == nil)
             .accessibilityIdentifier("lam.nickname.save")
 
-            Button("Annuler", action: onCancel)
-                .accessibilityIdentifier("lam.nickname.cancel")
+            Button(cancelTitle, action: onCancel)
+                .accessibilityIdentifier(cancelAccessibilityID)
         }
         .onAppear { draft = nickname.value ?? "" }
     }
