@@ -595,7 +595,7 @@ private enum StudioAgentContext {
         }.joined(separator: "\n")
         return """
         Projet : \(project.name.prefix(compact ? 22 : 80)). Écrans : \(directory.prefix(compact ? 75 : 320))
-        Actif : \(active + 1) (\(Int(board.w))×\(Int(board.h))).
+        Actif : \(active + 1) (\(Int(board.w))×\(Int(board.h))).\(StudioDuoPose.agentHint(for: board))
         \(detail.prefix(compact ? 110 : 1300))
         \(compact ? "" : String(recent.joined(separator: " | ").suffix(340)))
         Demande : \(instruction)
@@ -1015,6 +1015,40 @@ private enum StudioImage {
     }
 }
 
+/// Studio design viewports, not simulator points, safe areas, or App Store image sizes.
+private enum StudioDuoPose: String, CaseIterable, Identifiable {
+    case folded, unfolded
+
+    var id: String { rawValue }
+    var title: LocalizedStringKey { self == .folded ? "Plié" : "Déplié" }
+
+    // https://www.apple.com/iphone-duo/specs/
+    // The inside display is presented in its natural open landscape posture.
+    var displayPixels: CGSize {
+        self == .folded ? CGSize(width: 1398, height: 2034) : CGSize(width: 2670, height: 1878)
+    }
+
+    /// Integer board units at one-third of the physical resolution; not UIKit points.
+    var boardSize: CGSize {
+        CGSize(width: displayPixels.width / 3, height: displayPixels.height / 3)
+    }
+
+    static func agentHint(for board: StudioScreen) -> String {
+        guard let pose = allCases.first(where: {
+            Double($0.boardSize.width) == board.w && Double($0.boardSize.height) == board.h
+        }) else { return "" }
+        let name = pose == .folded ? "plié" : "déplié (paysage)"
+        return " iPhone Duo \(name). Garde ce format sauf demande explicite ; adapte les commandes à cet espace."
+    }
+
+    static func aspectFit(_ content: CGSize, in bounds: CGSize) -> CGSize {
+        guard content.width > 0, content.height > 0,
+              bounds.width > 0, bounds.height > 0 else { return .zero }
+        let scale = min(bounds.width / content.width, bounds.height / content.height)
+        return CGSize(width: content.width * scale, height: content.height * scale)
+    }
+}
+
 @available(iOS 15.0, *)
 @MainActor
 private struct StudioNativeEditor: View {
@@ -1032,6 +1066,8 @@ private struct StudioNativeEditor: View {
     @State private var testingPrototype = false
     @State private var phoneShowsPrototype = true
     @State private var previewScreenID: String?
+    @State private var showsDuoPreview = false
+    @State private var duoPose: StudioDuoPose = .folded
     @State private var exportOpen = false
     @State private var exportDocument: StudioJSONDocument?
     @State private var exportType: UTType = .json
@@ -1227,6 +1263,17 @@ private struct StudioNativeEditor: View {
                     Label("Tester la maquette", systemImage: "play.fill")
                 }
                 .accessibilityIdentifier("lam.app-studio.preview")
+                Button {
+                    if showsDuoPreview {
+                        showsDuoPreview = false
+                    } else {
+                        showsDuoPreview = true
+                    }
+                } label: {
+                    Label(showsDuoPreview ? "Revenir à l’aperçu standard" : "Aperçu iPhone Duo",
+                          systemImage: showsDuoPreview ? "iphone" : "rectangle.on.rectangle")
+                }
+                .accessibilityIdentifier("lam.app-studio.duo-preview")
                 Button { onSimulator(phoneScreen.id) } label: {
                     Label("Simulateur iPhone", systemImage: "iphone")
                 }
@@ -1332,7 +1379,17 @@ private struct StudioNativeEditor: View {
         phoneShowsPrototype = true
     }
 
-    private var phoneWorkspace: some View {
+    @ViewBuilder private var phoneWorkspace: some View {
+        if showsDuoPreview {
+            StudioDuoPreview(project: project, board: phoneScreen, screenID: $previewScreenID,
+                             pose: $duoPose, selectedID: layerID, editing: canEditPrototype,
+                             onSelect: { layerID = $0 }, onDrag: move)
+        } else {
+            standardPhoneWorkspace
+        }
+    }
+
+    private var standardPhoneWorkspace: some View {
         ZStack(alignment: .bottomTrailing) {
             StudioTheme.grid
             if let file = StudioHTMLPhone.bundledFile {
@@ -1462,6 +1519,8 @@ private struct StudioNativeEditor: View {
                         Button("iPhone compact · 375 × 667") { resize(375, 667) }
                         Button("iPhone standard · 390 × 844") { resize(390, 844) }
                         Button("iPhone grand · 430 × 932") { resize(430, 932) }
+                        Button("iPhone Duo plié · 466 × 678") { resizeForDuo(.folded) }
+                        Button("iPhone Duo déplié · 890 × 626") { resizeForDuo(.unfolded) }
                     }
                     Button("Dupliquer l’écran", action: duplicateScreen)
                     Button("Supprimer l’écran", role: .destructive) { confirmScreenDeletion = true }.disabled(project.screens.count <= 1)
@@ -1524,6 +1583,11 @@ private struct StudioNativeEditor: View {
         var next = StudioScreen(); next.name = "Écran \(project.screens.count + 1)"
         project.screens.append(next); screenID = next.id; layerID = nil
     }
+    private func resizeForDuo(_ pose: StudioDuoPose) {
+        // Explicit editor action only. Folding the preview does not edit or save the board.
+        resize(Double(pose.boardSize.width), Double(pose.boardSize.height))
+    }
+
     private func resize(_ width: Double, _ height: Double) {
         var next = screen
         next.w = width; next.h = height
@@ -1577,6 +1641,70 @@ private struct StudioNativeEditor: View {
 }
 
 /// The same live project canvas used by the editor, scaled to the simulated phone.
+@available(iOS 15.0, *)
+private struct StudioDuoPreview: View {
+    let project: StudioProject
+    let board: StudioScreen
+    @Binding var screenID: String?
+    @Binding var pose: StudioDuoPose
+    let selectedID: String?
+    let editing: Bool
+    var onSelect: (String?) -> Void
+    var onDrag: (String, Double, Double) -> Void
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Picker("Position de l’iPhone Duo", selection: $pose) {
+                ForEach(StudioDuoPose.allCases) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("lam.app-studio.duo-pose")
+            GeometryReader { geo in
+                let display = StudioDuoPose.aspectFit(pose.displayPixels, in: CGSize(
+                    width: max(0, geo.size.width - 16), height: max(0, geo.size.height - 16)
+                ))
+                let artwork = StudioDuoPose.aspectFit(
+                    CGSize(width: CGFloat(board.w), height: CGFloat(board.h)), in: display
+                )
+                StudioCanvas(board: board,
+                             selectedID: editing ? selectedID : nil,
+                             onSelect: editing ? onSelect : nil,
+                             onDrag: editing ? onDrag : nil,
+                             onLink: editing ? nil : openLinkedScreen)
+                .frame(width: artwork.width, height: artwork.height)
+                .frame(width: display.width, height: display.height)
+                .background(Color.black, in: RoundedRectangle(cornerRadius: 12))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12)
+                        .strokeBorder(.white.opacity(0.35), lineWidth: 1)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+                .padding(3)
+                .background(Color.black, in: RoundedRectangle(cornerRadius: 15))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityIdentifier("lam.app-studio.duo-display")
+            }
+            Text("Cadre iPhone Duo · aperçu de la maquette")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(StudioTheme.grid)
+        .frame(minHeight: 155)
+    }
+
+    private func openLinkedScreen(_ destination: String) {
+        guard project.screens.contains(where: { $0.id == destination }) else { return }
+        screenID = destination
+    }
+}
+
 @available(iOS 15.0, *)
 private struct StudioSimulatorProjectPreview: View {
     let project: StudioProject
