@@ -149,9 +149,12 @@ struct WatchHomeView: View {
                 let compact = geometry.size.height < 172
                 VStack(spacing: compact ? 3 : 6) {
                     HStack(spacing: 5) {
-                        Image(systemName: "infinity").foregroundStyle(WatchPalette.violet)
-                        Text("Sarahia").foregroundStyle(.white)
+                        Text("LAM").fontWeight(.heavy).foregroundStyle(.white)
                         Spacer(minLength: 2)
+                        Text("\(selectedIndex + 1)/\(cards.count)")
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
                         if !link.reachable {
                             Image(systemName: "iphone.slash")
                                 .foregroundStyle(.orange)
@@ -240,11 +243,10 @@ struct WatchHomeView: View {
                 ForEach(cards) { card in
                     let index = cards.firstIndex(of: card) ?? 0
                     Button { select(index) } label: {
-                        Circle()
-                            .fill(index == selectedIndex ? card.accent : .white.opacity(0.34))
-                            .frame(width: index == selectedIndex ? 7 : 5,
-                                   height: index == selectedIndex ? 7 : 5)
-                            .frame(width: 15, height: 24)
+                        Capsule()
+                            .fill(index == selectedIndex ? cards[selectedIndex].accent : .white.opacity(0.26))
+                            .frame(width: 13, height: 3)
+                            .frame(width: 17, height: 24)
                             .contentShape(Rectangle())
                     }
                     .accessibilityLabel(card.title)
@@ -335,9 +337,14 @@ private struct WatchHomePanel: View {
         .padding(.horizontal, 7)
         .padding(.vertical, compact ? 4 : 7)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(card.panel, in: RoundedRectangle(cornerRadius: 19))
+        .background {
+            RoundedRectangle(cornerRadius: 21).fill(
+                LinearGradient(colors: [card.accent.opacity(0.20), card.panel, .black],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+            )
+        }
         .overlay {
-            RoundedRectangle(cornerRadius: 19).strokeBorder(card.accent.opacity(0.29), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 21).strokeBorder(card.accent.opacity(0.35), lineWidth: 1)
                 .allowsHitTesting(false)
         }
         .contentShape(Rectangle())
@@ -366,8 +373,7 @@ private struct WatchHomePanel: View {
                 Text("Démarrer")
                     .font(.caption.weight(.bold))
                     .foregroundStyle(Color.black.opacity(0.86))
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 34)
+                    .frame(maxWidth: .infinity, minHeight: 39)
                     .background(card.accent, in: Capsule())
             }
             .buttonStyle(.plain)
@@ -886,10 +892,10 @@ private struct WatchPianoLesson {
 private struct WatchAgentsView: View {
     var body: some View {
         List {
-            Text("Sarah · conversation")
-            Text("Yohan · traduction")
-            Text("Tom · vision")
-            Text("Raphaël · code")
+            Label("Sarah · conversation", systemImage: "waveform")
+            Label("Yohan · traduction", systemImage: "character.bubble")
+            Label("Tom · vision", systemImage: "eye")
+            Label("Raphaël · code", systemImage: "chevron.left.forwardslash.chevron.right")
             Text("Connexion avec l’iPhone requise pour les agents.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
