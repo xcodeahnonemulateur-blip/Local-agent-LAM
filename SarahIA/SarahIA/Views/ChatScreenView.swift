@@ -150,7 +150,6 @@ public struct ChatScreenView: View {
             VStack(spacing: 0) {
                 topBar
                     .padding(.top, 6)
-                    .padding(.horizontal, 12)
                     .padding(.bottom, 8)
 
                 if viewModel.isCodingHandoffActive && !viewModel.isShowingBureau {
@@ -541,21 +540,14 @@ public struct ChatScreenView: View {
 
     private var topBar: some View {
         VStack(spacing: 5) {
-        ZStack {
-            HStack {
+            LAMHomeChrome.centeredHeader {
                 LAMHomeChrome.menu(onDarkCanvas: viewModel.isShowingBureau) {
                     HapticService.shared.buttonTap()
                     keyboard.dismiss()
                     viewModel.openDrawer()
                 }
                 .accessibilityIdentifier("sarah.menu.button")
-                Spacer()
-                Color.clear
-                    .frame(width: 44, height: 44)
-                    .accessibilityHidden(true)
-            }
-
-            HStack(spacing: 8) {
+            } modes: {
                 LAMHomeChrome.mode(
                     "Vision",
                     icon: "eye.fill",
@@ -578,16 +570,15 @@ public struct ChatScreenView: View {
                 }
                 .accessibilityIdentifier("sarah.mode.chat")
             }
-        }
             if viewModel.isContinuousConversationActive &&
                !viewModel.isShowingVoiceOrbModal &&
                !isShowingLiveTranslation &&
                !viewModel.isDrawerOpen {
                 compactVoiceBubble
                     .padding(.top, 2)
+                    .padding(.horizontal, 12)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
-
         }
     }
 

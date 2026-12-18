@@ -30,6 +30,30 @@ enum LAMHomeChrome {
     private static let darkInk = Color(red: 0.965, green: 0.925, blue: 0.954)
     private static let darkSurface = Color(red: 0.188, green: 0.165, blue: 0.204)
     private static let darkSelection = Color(red: 0.306, green: 0.188, blue: 0.270)
+    private static let menuRail: CGFloat = 44
+    private static let railGap: CGFloat = 8
+    private static let headerInset: CGFloat = 12
+
+    /// Keep the mode group on the safe-area midpoint, independently of the menu.
+    /// The matching fixed rails prevent the leading control from skewing the center
+    /// or overlapping either mode when the available width changes.
+    static func centeredHeader<Menu: View, Modes: View>(
+        @ViewBuilder _ menu: () -> Menu,
+        @ViewBuilder modes: () -> Modes
+    ) -> some View {
+        HStack(spacing: railGap) {
+            menu()
+                .frame(width: menuRail, height: menuRail)
+            HStack(spacing: 8) { modes() }
+                .frame(maxWidth: .infinity, alignment: .center)
+            Color.clear
+                .frame(width: menuRail, height: menuRail)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, headerInset)
+    }
 
     static func mode(_ title: String, icon: String, selected: Bool, onDarkCanvas: Bool = false,
                      action: @escaping () -> Void) -> some View {
@@ -57,7 +81,7 @@ enum LAMHomeChrome {
             Image(systemName: "line.3.horizontal")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundColor(color)
-                .frame(width: 44, height: 44)
+                .frame(width: menuRail, height: menuRail)
                 .background(Circle().fill(onDarkCanvas ? darkSurface : LAMInterfaceColors.surface))
                 .overlay(Circle().strokeBorder(color.opacity(onDarkCanvas ? 0.26 : 0.10)).allowsHitTesting(false))
                 .contentShape(Rectangle())
