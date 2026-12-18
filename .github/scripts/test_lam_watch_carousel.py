@@ -51,6 +51,14 @@ class WatchCarouselContracts(unittest.TestCase):
         self.assertEqual(launch.count("Uses += 1"), 3)
         self.assertIn("path.append(.card(card))", launch)
 
+    def test_crown_reaches_a_hard_stop_without_reordering_on_wake(self):
+        self.assertIn("isContinuous: false", WATCH)
+        self.assertIn("max(0, min(index, cards.count - 1))", WATCH)
+        self.assertIn("select(selectedIndex + offset)", WATCH)
+        wake = WATCH.split(".onChange(of: scenePhase) { _, phase in")[-1].split(".onChange(of: path)")[0]
+        self.assertIn("crownFocused = true", wake)
+        self.assertNotIn("refreshOrder", wake)
+
     @unittest.skipUnless(shutil.which("swift"), "Swift command line tool not installed")
     def test_swift_ordering_and_drag(self):
         model = WATCH[WATCH.index(MODEL_MARKER):WATCH.index(PRESENTATION_MARKER)]
