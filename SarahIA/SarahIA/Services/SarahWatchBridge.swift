@@ -24,9 +24,13 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
     }
     private var activeWatchRequestAt: TimeInterval? {
         didSet {
-            if activeWatchRequestAt != oldValue { latestWatchTranscript = nil }
+            if activeWatchRequestAt != oldValue {
+                latestWatchTranscript = nil
+                latestLanguageRequestAt = 0
+            }
         }
     }
+    private var latestLanguageRequestAt: TimeInterval = 0
     private var latestWatchTranscript: [String: String]?
     private var lastNotificationTapAt: TimeInterval = 0
     private let watchLaunchNoticeID = "watch-translation-start"
@@ -176,6 +180,12 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
             }
             return
         }
+        if type == "watch.languages" {
+            DispatchQueue.main.async {
+                replyHandler(self.changeWatchLanguages(message, session: session))
+            }
+            return
+        }
         if type == "watch.voice", let enabled = message["enabled"] as? Bool {
             DispatchQueue.main.async {
                 let live = LiveTranslationSession.shared
@@ -190,6 +200,35 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
         }
         if type == "watch.stop" { handleStop(message) }
         replyHandler(["text": "iPhone connecté"])
+    }
+
+    private func changeWatchLanguages(_ message: [String: Any], session: WCSession) -> [String: Any] {
+        let supported = ["he", "fr", "en"]
+        let live = LiveTranslationSession.shared
+        guard session.isPaired, session.isWatchAppInstalled, session.isReachable,
+              live.isActive, live.microphoneSource == .watch,
+              let id = message["id"] as? String, UUID(uuidString: id) != nil,
+              let requestedAt = message["requestedAt"] as? Double,
+              let sessionAt = message["sessionStartedAt"] as? Double,
+              sessionAt == activeWatchRequestAt, sessionAt > suppressedLaunchAt,
+              isFreshRequest(requestedAt), requestedAt >= sessionAt,
+              requestedAt > latestLanguageRequestAt,
+              let source = message["source"] as? String, supported.contains(source),
+              let target = message["target"] as? String, supported.contains(target), source != target,
+              message["previousSource"] as? String == live.languagePair.sourceLanguage,
+              message["previousTarget"] as? String == live.languagePair.targetLanguage else {
+            return ["accepted": false]
+        }
+        latestLanguageRequestAt = requestedAt
+        latestWatchTranscript = nil
+        var pair = live.languagePair
+        pair.sourceLanguage = source
+        pair.targetLanguage = target
+        // Reconfigure the iPhone recognition pipeline, not the Watch capture or its session.
+        live.setLanguages(pair)
+        return ["accepted": true, "id": id, "sessionStartedAt": sessionAt,
+                "changedAt": Date().timeIntervalSince1970,
+                "sourceLanguage": pair.sourceLanguage, "targetLanguage": pair.targetLanguage]
     }
 
     private func handlePianoStop(_ message: [String: Any]) {
@@ -366,7 +405,8 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
             return ["ready": false, "text": "Reconnaissance vocale en préparation sur l’iPhone…"]
         }
         let pair = live.languagePair
-        return ["ready": true, "sourceLanguage": pair.sourceLanguage, "targetLanguage": pair.targetLanguage]
+        return ["ready": true, "sourceLanguage": pair.sourceLanguage, "targetLanguage": pair.targetLanguage,
+                "languageSnapshotAt": Date().timeIntervalSince1970]
     }
 
     private func prepareTranslation(_ message: [String: Any], isResume: Bool) -> [String: Any] {

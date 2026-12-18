@@ -611,6 +611,9 @@ private struct WatchListeningView: View {
     }
 
     @State private var showTranscript = false
+    @State private var showLanguagePicker = false
+    @State private var selectedSource = "he"
+    @State private var selectedTarget = "fr"
 
     private func languageLabel(_ code: String) -> (flag: String, name: String) {
         switch code {
@@ -626,16 +629,35 @@ private struct WatchListeningView: View {
             ScrollView {
                 VStack(spacing: 5) {
                     sessionTitle("Translate Live", symbol: "globe", accent: accent)
-                    HStack(spacing: 3) {
-                        languagePill(languageLabel(link.sourceLanguage).flag, languageLabel(link.sourceLanguage).name)
-                        Image(systemName: "arrow.right")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(accent)
-                            .accessibilityHidden(true)
-                        languagePill(languageLabel(link.targetLanguage).flag, languageLabel(link.targetLanguage).name)
+                    HStack(spacing: 4) {
+                        Button {
+                            selectedSource = link.sourceLanguage
+                            selectedTarget = link.targetLanguage
+                            showLanguagePicker = true
+                        } label: {
+                            Text("\(languageLabel(link.sourceLanguage).name) → \(languageLabel(link.targetLanguage).name)")
+                                .font(.caption.weight(.semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                                .padding(.horizontal, 4)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .background(WatchHomeCard.translate.panel, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Langues : \(languageLabel(link.sourceLanguage).name) vers \(languageLabel(link.targetLanguage).name)")
+                        Button {
+                            link.setTranslationLanguages(source: link.targetLanguage, target: link.sourceLanguage)
+                        } label: {
+                            Image(systemName: "arrow.left.arrow.right")
+                                .font(.caption.weight(.bold))
+                                .frame(width: 44, height: 44)
+                                .background(WatchHomeCard.translate.panel, in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Inverser les langues")
                     }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(languageLabel(link.sourceLanguage).name) vers \(languageLabel(link.targetLanguage).name)")
+                    .foregroundStyle(accent)
+                    .disabled(!link.canChangeTranslationLanguages)
                     statusLine
                     VStack(alignment: .leading, spacing: 4) {
                         Text(link.frenchText.isEmpty ? "La traduction apparaît ici" : link.frenchText)
@@ -681,6 +703,7 @@ private struct WatchListeningView: View {
         }
         .padding(.horizontal, 3)
         .background(.black)
+        .sheet(isPresented: $showLanguagePicker) { languagePicker }
         .sheet(isPresented: $showTranscript) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
@@ -699,16 +722,27 @@ private struct WatchListeningView: View {
         }
     }
 
-    private func languagePill(_ flag: String, _ language: String) -> some View {
-        HStack(spacing: 2) {
-            Text(flag).font(.system(size: 11))
-            Text(language).font(.system(size: 11, weight: .semibold))
-                .lineLimit(1).minimumScaleFactor(0.7)
+    private var languagePicker: some View {
+        List {
+            Picker("Parler en", selection: $selectedSource) {
+                ForEach(SarahiaWatchLink.translationLanguages, id: \.self) { code in
+                    Text(languageLabel(code).name).tag(code)
+                }
+            }
+            Picker("Traduire en", selection: $selectedTarget) {
+                ForEach(SarahiaWatchLink.translationLanguages, id: \.self) { code in
+                    Text(languageLabel(code).name).tag(code)
+                }
+            }
+            Button("Appliquer") {
+                link.setTranslationLanguages(source: selectedSource, target: selectedTarget)
+                showLanguagePicker = false
+            }
+            .disabled(!link.canChangeTranslationLanguages || selectedSource == selectedTarget)
         }
-        .padding(.horizontal, 5).padding(.vertical, 4)
-        .frame(maxWidth: .infinity)
-        .background(Color(red: 0.06, green: 0.12, blue: 0.25), in: Capsule())
+        .navigationTitle("Langues")
     }
+
 }
 
 struct WatchPianoExercise: Equatable {
@@ -900,6 +934,14 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
     private let pendingAudio = DispatchSemaphore(value: 4)
     @Published private var pendingStartMode: String?
     var isWaitingForStart: Bool { pendingStartMode != nil }
+    static let translationLanguages = ["he", "fr", "en"]
+    @Published private var pendingLanguageChange: UUID?
+    private var languageChangeFloor: TimeInterval = 0
+
+    var canChangeTranslationLanguages: Bool {
+        reachable && isRecording && isPhoneReceiving && mode == "translate" && pendingLanguageChange == nil
+    }
+
     @Published private(set) var sourceLanguage = "he"
     @Published private(set) var targetLanguage = "fr"
     @Published private(set) var isStarting = false
@@ -1165,6 +1207,8 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
         recognizedText = ""
         frenchText = ""
         lastTranscriptAt = 0
+        languageChangeFloor = 0
+        pendingLanguageChange = nil
         guard WCSession.isSupported() else {
             message = "WatchConnectivity indisponible."
             return
@@ -1630,7 +1674,9 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
                     self.message = reply["text"] as? String ?? "La session iPhone est arrêtée."
                     return
                 }
-                self.updateLanguages(from: reply)
+                if self.languageChangeFloor == 0 || (reply["languageSnapshotAt"] as? Double ?? 0) > max(self.languageChangeFloor, self.lastTranscriptAt) {
+                    self.updateLanguages(from: reply)
+                }
                 if reply["ready"] as? Bool == true || reply["ready"] == nil {
                     self.phoneHasAcceptedStart = true
                     self.queuedStartTransfer?.cancel()
@@ -1716,6 +1762,49 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
             }
         }
         message = "Micro arrêté"
+    }
+
+    func setTranslationLanguages(source: String, target: String) {
+        guard canChangeTranslationLanguages, source != target,
+              Self.translationLanguages.contains(source), Self.translationLanguages.contains(target),
+              WCSession.isSupported(), WCSession.default.isReachable else { return }
+        guard source != sourceLanguage || target != targetLanguage else { return }
+        let id = UUID()
+        let epoch = startEpoch
+        let sessionAt = sessionStartedAt.timeIntervalSince1970
+        pendingLanguageChange = id
+        let request: [String: Any] = [
+            "type": "watch.languages", "id": id.uuidString,
+            "source": source, "target": target,
+            "previousSource": sourceLanguage, "previousTarget": targetLanguage,
+            "requestedAt": Date().timeIntervalSince1970, "sessionStartedAt": sessionAt
+        ]
+        WCSession.default.sendMessage(request, replyHandler: { [weak self] reply in
+            DispatchQueue.main.async {
+                guard let self, self.pendingLanguageChange == id, self.startEpoch == epoch else { return }
+                self.pendingLanguageChange = nil
+                guard self.isRecording, self.mode == "translate" else { return }
+                guard reply["id"] as? String == id.uuidString,
+                      reply["sessionStartedAt"] as? Double == sessionAt,
+                      reply["accepted"] as? Bool == true,
+                      let changedAt = reply["changedAt"] as? Double, changedAt.isFinite else {
+                    self.message = "Langues inchangées. Réessaie."
+                    return
+                }
+                self.languageChangeFloor = max(self.languageChangeFloor, changedAt)
+                if self.lastTranscriptAt <= changedAt {
+                    self.updateLanguages(from: reply)
+                    self.recognizedText = ""
+                    self.frenchText = ""
+                }
+            }
+        }, errorHandler: { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self, self.pendingLanguageChange == id, self.startEpoch == epoch else { return }
+                self.pendingLanguageChange = nil
+                if self.isRecording { self.message = "Changement non confirmé par l’iPhone." }
+            }
+        })
     }
 
     func togglePhoneVoice() {
@@ -1811,7 +1900,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     private func updateLanguages(from payload: [String: Any]) {
-        let supported = ["he", "fr", "en"]
+        let supported = Self.translationLanguages
         if let source = payload["sourceLanguage"] as? String, supported.contains(source) {
             sourceLanguage = source
         }
@@ -1823,8 +1912,10 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
     private func applyPhoneTranscript(_ payload: [String: Any]) {
         guard isRecording, mode == "translate" else { return }
         if let timestamp = payload["updatedAt"] as? String, let updatedAt = Double(timestamp) {
-            guard updatedAt.isFinite, updatedAt > lastTranscriptAt else { return }
+            guard updatedAt.isFinite, updatedAt > max(lastTranscriptAt, languageChangeFloor) else { return }
             lastTranscriptAt = updatedAt
+        } else if languageChangeFloor > 0 {
+            return
         }
         updateLanguages(from: payload)
         recognizedText = payload["he"] as? String ?? ""

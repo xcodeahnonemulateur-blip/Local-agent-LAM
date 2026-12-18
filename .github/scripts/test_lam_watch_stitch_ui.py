@@ -30,8 +30,6 @@ class WatchStitchSourceTests(unittest.TestCase):
 
     def test_connected_mic_and_honest_language_and_agent_controls(self):
         self.assertIn('link.activeMode == mode.rawValue && link.isMicCapturing && link.reachable', SOURCE)
-        pills = section("private func languagePill", "struct WatchPianoExercise")
-        self.assertNotIn("Button", pills)
         agents = section("private struct WatchAgentsView", "/// WatchConnectivity")
         for agent in ("Sarah", "Yohan", "Tom", "Raphaël"):
             self.assertIn(f'agent("{agent}"', agents)
