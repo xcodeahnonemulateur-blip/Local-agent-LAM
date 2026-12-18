@@ -27,8 +27,6 @@ struct SarahiaWatchApp: App {
 
 private enum WatchPalette {
     static let violet = Color(red: 0.57, green: 0.25, blue: 0.98)
-    static let blue = Color(red: 0.09, green: 0.47, blue: 1.0)
-    static let panel = Color(red: 0.12, green: 0.10, blue: 0.23)
 }
 
 // MARK: - Watch home carousel model (Foundation-only helpers)
@@ -103,7 +101,7 @@ private extension WatchHomeCard {
         switch self {
         case .translate: Color(red: 0.19, green: 0.125, blue: 0.25)
         case .voice: Color(red: 0.22, green: 0.125, blue: 0.21)
-        case .piano: Color(red: 0.14, green: 0.145, blue: 0.255)
+        case .piano: Color(red: 0.07, green: 0.20, blue: 0.17)
         }
     }
 
@@ -111,7 +109,7 @@ private extension WatchHomeCard {
         switch self {
         case .translate: Color(red: 0.86, green: 0.66, blue: 1.0)
         case .voice: Color(red: 1.0, green: 0.66, blue: 0.85)
-        case .piano: Color(red: 0.76, green: 0.73, blue: 1.0)
+        case .piano: Color(red: 0.54, green: 0.94, blue: 0.77)
         }
     }
 }
@@ -403,13 +401,16 @@ private struct WatchHomeOrderEditor: View {
     var body: some View {
         GeometryReader { geometry in
             let gap = CGFloat(3)
-            let row = max(29, min(43, (geometry.size.height - 65 - 2 * gap) / 3))
+            let row = max(29, min(43, (geometry.size.height - 79 - 2 * gap) / 3))
             let stride = row + gap
 
             VStack(spacing: gap) {
                 Text("Réorganiser")
                     .font(.headline.weight(.bold))
                     .accessibilityAddTraits(.isHeader)
+                Text("Glisse les cartes")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
                 ZStack(alignment: .top) {
                     ForEach(cards) { card in
                         let index = cards.firstIndex(of: card) ?? 0
@@ -514,69 +515,99 @@ private struct WatchListeningView: View {
         if mode == .translate {
             translatePanel
         } else {
-        ScrollView {
-            VStack(spacing: 12) {
-                Text(mode == .translate ? "Translate Live" : "Conversation vocale")
-                    .font(.system(size: 14, weight: .bold))
-                ZStack {
-                    Circle().strokeBorder(
-                        AngularGradient(colors: [WatchPalette.blue, WatchPalette.violet, WatchPalette.blue],
-                                        center: .center), lineWidth: 4)
-                    Circle().fill(WatchPalette.violet.opacity(0.12)).padding(5)
-                    Image(systemName: "mic.fill")
-                        .font(.system(size: 39))
-                        .foregroundStyle(.white)
+            VStack(spacing: 4) {
+                ScrollView {
+                    VStack(spacing: 6) {
+                        sessionTitle("Parler à Sarah", symbol: "waveform", accent: WatchHomeCard.voice.accent)
+                        Image(systemName: capturing ? "mic.fill" : "mic.slash")
+                            .font(.system(size: 26, weight: .semibold))
+                            .foregroundStyle(WatchHomeCard.voice.accent)
+                            .frame(width: 50, height: 50)
+                            .background(WatchHomeCard.voice.panel, in: Circle())
+                            .accessibilityHidden(true)
+                        statusLine
+                        if capturing {
+                            ProgressView(value: link.inputLevel)
+                                .tint(WatchHomeCard.voice.accent)
+                                .accessibilityLabel("Niveau du microphone")
+                        }
+                        if !link.recognizedText.isEmpty {
+                            Text(link.recognizedText)
+                                .font(.caption)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .padding(.horizontal, 4)
                 }
-                .frame(width: 100, height: 100)
-                .accessibilityLabel("Microphone de l’Apple Watch")
-
-                Text(link.isRecording ? "J’écoute…" : "Micro arrêté")
-                    .font(.headline)
-                Image(systemName: "waveform")
-                    .foregroundStyle(WatchPalette.blue)
-                    .font(.title2)
-                if link.isRecording {
-                    ProgressView(value: link.inputLevel)
-                        .tint(WatchPalette.violet)
-                        .accessibilityLabel("Niveau du microphone")
-                }
-                Text(link.message)
-                    .font(.system(size: 11))
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(link.reachable ? Color.secondary : Color.orange)
-                if !link.recognizedText.isEmpty {
-                    Text(link.recognizedText)
-                        .font(.system(size: 11))
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .foregroundStyle(.secondary)
-                }
-                if mode == .translate, !link.frenchText.isEmpty {
-                    Text(link.frenchText)
-                        .font(.system(size: 13, weight: .medium))
-                        .multilineTextAlignment(.center)
-                        .lineLimit(3)
-                }
-
-                Button {
-                    if link.isRecording { link.stop() }
-                    else { link.start(mode: mode.rawValue) }
-                } label: {
-                    Label(link.isRecording ? "Arrêter" : "Démarrer",
-                          systemImage: link.isRecording ? "stop.fill" : "mic.fill")
-                        .frame(maxWidth: .infinity)
-                }
-                .tint(link.isRecording ? .red : WatchPalette.violet)
+                recordingControl(accent: WatchHomeCard.voice.accent)
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 3)
+            .background(.black)
+            .onAppear {
+                guard !started else { return }
+                started = true
+                link.start(mode: mode.rawValue)
+            }
+            .onDisappear { if link.activeMode == "voice" { link.stop() } }
         }
-        .onAppear {
-            guard !started else { return }
-            started = true
-            link.start(mode: mode.rawValue)
+    }
+
+    private var capturing: Bool {
+        link.activeMode == mode.rawValue && link.isMicCapturing && link.reachable
+    }
+
+    private var canStop: Bool {
+        link.isRecording || link.isWaitingForStart || link.isStarting
+    }
+
+    private var sessionStatus: String {
+        if !link.reachable {
+            // Preserve a specific error or recovery instruction, never a stale success.
+            let neutral = ["", "Micro Apple Watch actif", "Prêt à écouter", "Micro arrêté"]
+            return neutral.contains(link.message) ? "iPhone indisponible" : link.message
         }
-        .onDisappear { if link.activeMode == "voice" { link.stop() } }
+        let neutral = ["", "Micro Apple Watch actif", "Prêt à écouter", "Micro arrêté"]
+        if !neutral.contains(link.message) { return link.message }
+        if link.isWaitingForStart || link.isStarting { return "Connexion en cours…" }
+        if mode == .translate { return link.translationStatus }
+        if capturing { return "Micro actif" }
+        return canStop ? "Micro en pause" : link.message.isEmpty ? "Prêt à écouter" : link.message
+    }
+
+    private var statusLine: some View {
+        Text(sessionStatus)
+            .font(.caption2.weight(.medium))
+            .foregroundStyle(link.reachable ? Color.white.opacity(0.82) : Color.orange)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .accessibilityIdentifier("watch.session.status")
+    }
+
+    private func sessionTitle(_ title: String, symbol: String, accent: Color) -> some View {
+        Label(title, systemImage: symbol)
+            .font(.headline.weight(.bold))
+            .foregroundStyle(accent)
+            .minimumScaleFactor(0.75)
+            .lineLimit(1)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func recordingControl(accent: Color) -> some View {
+        Button {
+            if canStop { link.stop() }
+            else { link.start(mode: mode.rawValue) }
+        } label: {
+            Label(canStop ? "Arrêter" : "Démarrer", systemImage: canStop ? "stop.fill" : "mic.fill")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(canStop ? Color.white : Color.black)
+                .minimumScaleFactor(0.75)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(canStop ? Color(red: 0.67, green: 0.09, blue: 0.18) : accent, in: Capsule())
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("watch.session.recording-control")
     }
 
     @State private var showTranscript = false
@@ -590,127 +621,80 @@ private struct WatchListeningView: View {
     }
 
     private var translatePanel: some View {
-        GeometryReader { geo in
-            let compact = geo.size.width < 170 || geo.size.height < 210
-            let diameter = min(92.0, max(54.0, min(geo.size.width * 0.46, geo.size.height * 0.37)))
+        let accent = WatchHomeCard.translate.accent
+        return VStack(spacing: 4) {
             ScrollView {
-                VStack(spacing: compact ? 4 : 6) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "globe").foregroundStyle(.cyan)
-                        Text("Translate").foregroundColor(.white) + Text(" Live").foregroundColor(.cyan)
-                    }
-                    .font(.system(size: compact ? 14 : 16, weight: .bold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                    HStack(spacing: 4) {
+                VStack(spacing: 5) {
+                    sessionTitle("Translate Live", symbol: "globe", accent: accent)
+                    HStack(spacing: 3) {
                         languagePill(languageLabel(link.sourceLanguage).flag, languageLabel(link.sourceLanguage).name)
                         Image(systemName: "arrow.right")
-                            .font(.system(size: 10, weight: .semibold)).foregroundStyle(.cyan)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(accent)
+                            .accessibilityHidden(true)
                         languagePill(languageLabel(link.targetLanguage).flag, languageLabel(link.targetLanguage).name)
                     }
-                    ReactiveListeningOrb(level: link.inputLevel,
-                                         listening: link.isMicCapturing && link.activeMode == "translate")
-                        .frame(width: diameter, height: diameter)
-                        .padding(.vertical, 3)
-                    HStack(spacing: 4) {
-                        Image(systemName: "waveform").foregroundStyle(.cyan)
-                        Text(link.translationStatus)
-                            .foregroundStyle(link.isPhoneReceiving ? Color.white : Color.orange)
-                        Image(systemName: "waveform").foregroundStyle(.cyan)
-                    }
-                    .font(.system(size: compact ? 10 : 12, weight: .medium))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    VStack(spacing: 4) {
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(languageLabel(link.sourceLanguage).name) vers \(languageLabel(link.targetLanguage).name)")
+                    statusLine
+                    VStack(alignment: .leading, spacing: 4) {
                         Text(link.frenchText.isEmpty ? "La traduction apparaît ici" : link.frenchText)
-                            .font(.system(size: compact ? 12 : 14, weight: .semibold))
+                            .font(.subheadline.weight(.semibold))
                             .environment(\.layoutDirection, link.targetLanguage == "he" ? .rightToLeft : .leftToRight)
                             .foregroundStyle(link.frenchText.isEmpty ? Color.secondary : Color.white)
-                            .lineLimit(2)
-                            .frame(maxWidth: .infinity)
+                            .lineLimit(3)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         if !link.recognizedText.isEmpty {
-                            Divider().overlay(Color.cyan.opacity(0.25))
+                            Divider()
                             Text(link.recognizedText)
-                                .font(.system(size: compact ? 11 : 13))
-                                .foregroundStyle(.cyan)
+                                .font(.caption)
+                                .foregroundStyle(accent)
                                 .lineLimit(2)
                                 .environment(\.layoutDirection, link.sourceLanguage == "he" ? .rightToLeft : .leftToRight)
-                                .frame(maxWidth: .infinity)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
-                    .multilineTextAlignment(.center)
                     .padding(6)
-                    .background {
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(LinearGradient(colors: [Color(red: 0.06, green: 0.16, blue: 0.34), Color(red: 0.02, green: 0.04, blue: 0.12)], startPoint: .top, endPoint: .bottom))
-                            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.cyan.opacity(0.45), lineWidth: 0.8) }
-                    }
-                    if link.message != "Prêt à écouter" && link.message != "Micro arrêté" && link.message != "Micro Apple Watch actif" {
-                        Text(link.message).font(.system(size: 10)).foregroundStyle(.orange).multilineTextAlignment(.center)
-                    }
-                    HStack(spacing: 2) {
+                    .background(WatchHomeCard.translate.panel, in: RoundedRectangle(cornerRadius: 12))
+                    HStack(spacing: 4) {
                         Button { showTranscript = true } label: {
-                            Image(systemName: "text.alignleft").font(.system(size: 15, weight: .medium))
-                                .frame(width: 34, height: 34)
-                                .background(Color(red: 0.06, green: 0.12, blue: 0.25), in: Circle())
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
+                            Image(systemName: "text.alignleft")
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .background(WatchHomeCard.translate.panel, in: Capsule())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Afficher la traduction complète")
-                        Spacer(minLength: 0)
-                        Button {
-                            if link.isRecording || link.isWaitingForStart { link.stop() }
-                            else { link.start(mode: "translate") }
-                        } label: {
-                            VStack(spacing: 1) {
-                                Image(systemName: (link.isRecording || link.isWaitingForStart) ? "stop.fill" : "mic.fill")
-                                    .font(.system(size: link.isRecording ? 18 : 15, weight: .semibold))
-                                if !link.isRecording && !link.isWaitingForStart {
-                                    Text("LIVE").font(.system(size: 8, weight: .bold))
-                                }
-                            }
-                                .frame(width: 46, height: 46)
-                                .background {
-                                    Circle().fill(LinearGradient(colors: link.isRecording ? [.red, Color(red: 0.62, green: 0.02, blue: 0.1)] : [.cyan, .blue], startPoint: .topLeading, endPoint: .bottomTrailing))
-                                        .overlay { Circle().strokeBorder(.white.opacity(0.7), lineWidth: 1.5) }
-                                        .shadow(color: .cyan.opacity(0.6), radius: 5)
-                                }
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel((link.isRecording || link.isWaitingForStart) ? "STOP" : "LIVE : démarrer le micro")
-                        Spacer(minLength: 0)
                         Button { link.togglePhoneVoice() } label: {
                             Image(systemName: link.phoneVoiceEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
-                                .font(.system(size: 15, weight: .medium))
-                                .frame(width: 34, height: 34)
-                                .background(Color(red: 0.06, green: 0.12, blue: 0.25), in: Circle())
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .background(WatchHomeCard.translate.panel, in: Capsule())
                         }
                         .buttonStyle(.plain)
                         .disabled(!link.reachable)
                         .accessibilityLabel(link.phoneVoiceEnabled ? "Couper la voix sur iPhone" : "Activer la voix sur iPhone")
                     }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 4)
+                    .foregroundStyle(accent)
                 }
                 .padding(.horizontal, 3)
-                .padding(.bottom, 3)
             }
+            recordingControl(accent: accent)
         }
+        .padding(.horizontal, 3)
         .background(.black)
         .sheet(isPresented: $showTranscript) {
             ScrollView {
-                VStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 8) {
                     Text("Traduction").font(.headline)
                     Text(link.frenchText.isEmpty ? "Aucune traduction" : link.frenchText)
+                        .environment(\.layoutDirection, link.targetLanguage == "he" ? .rightToLeft : .leftToRight)
                     if !link.recognizedText.isEmpty {
                         Divider()
-                        Text(link.recognizedText).foregroundStyle(.cyan)
+                        Text(link.recognizedText).foregroundStyle(accent)
                             .environment(\.layoutDirection, link.sourceLanguage == "he" ? .rightToLeft : .leftToRight)
                     }
-                }.frame(maxWidth: .infinity).padding(5)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(5)
             }
         }
     }
@@ -727,54 +711,6 @@ private struct WatchListeningView: View {
     }
 }
 
-/// Native vector rendering, scaled from actual microphone RMS. No prerecorded animation.
-private struct ReactiveListeningOrb: View {
-    let level: Double
-    let listening: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: !listening || reduceMotion)) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 120)
-            let energy = listening ? max(0, min(1, level)) : 0
-            ZStack {
-                Circle().fill(Color.blue.opacity(listening ? 0.35 : 0.12))
-                    .scaleEffect(CGFloat(1.13 + energy * 0.16))
-                    .blur(radius: 7)
-                Circle().fill(RadialGradient(colors: [Color(red: 0.11, green: 0.13, blue: 0.35), Color(red: 0.015, green: 0.02, blue: 0.1)], center: .topLeading, startRadius: 1, endRadius: 85))
-                Canvas { context, size in
-                    let w = size.width, h = size.height
-                    let phase = listening && !reduceMotion ? t * 2.3 : 0
-                    let amplitude = h * CGFloat(0.09 + 0.15 * energy)
-                    for i in 0..<3 {
-                        var wave = Path()
-                        wave.move(to: CGPoint(x: 0, y: h))
-                        for step in 0...48 {
-                            let x = CGFloat(step) / 48
-                            let y = h * (0.48 + CGFloat(i) * 0.08) + amplitude * CGFloat(sin(Double(x) * 6.28 + phase + Double(i) * 1.9))
-                            wave.addLine(to: CGPoint(x: x * w, y: y))
-                        }
-                        wave.addLine(to: CGPoint(x: w, y: h))
-                        wave.closeSubpath()
-                        let colors: [Color] = i == 0 ? [.blue.opacity(0.8), .purple.opacity(0.8)] : (i == 1 ? [.cyan.opacity(0.85), .pink.opacity(0.75)] : [.blue.opacity(0.65), .cyan.opacity(0.65)])
-                        context.fill(wave, with: .linearGradient(Gradient(colors: colors), startPoint: .zero, endPoint: CGPoint(x: w, y: h * 0.75)))
-                    }
-                }
-                .clipShape(Circle())
-                Circle().strokeBorder(AngularGradient(colors: [.cyan, .blue, .purple, .pink, .cyan], center: .center), lineWidth: 2.5)
-                    .shadow(color: .cyan.opacity(listening ? 0.8 : 0.3), radius: 4)
-                Circle().strokeBorder(.white.opacity(0.55), lineWidth: 0.65).padding(1)
-                if !listening {
-                    Image(systemName: "mic.fill").font(.system(size: 19, weight: .medium)).foregroundStyle(.white)
-                }
-            }
-            .scaleEffect(CGFloat(1 + energy * 0.035))
-            .opacity(listening ? 1 : 0.72)
-        }
-        .accessibilityHidden(true)
-    }
-}
-
 struct WatchPianoExercise: Equatable {
     let title: String
     let pitches: [Int]
@@ -787,16 +723,22 @@ private struct WatchPianoView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 9) {
-                Text("∞ Sarahia  ·  Piano Live")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(WatchPalette.violet)
+                Label("Piano Live", systemImage: "pianokeys")
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(WatchHomeCard.piano.accent)
+                    .accessibilityAddTraits(.isHeader)
                 Text(lesson.finished ? "Partition terminée" : "Note actuelle").font(.caption2).foregroundStyle(.secondary)
                 Text(lesson.finished ? "Bravo !" : WatchPianoLesson.name(lesson.target))
                     .font(.system(size: 31, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
                     .padding(6)
-                    .background(WatchPalette.panel, in: RoundedRectangle(cornerRadius: 13))
+                    .background(WatchHomeCard.piano.panel, in: RoundedRectangle(cornerRadius: 13))
+                let step = lesson.finished ? lesson.pitches.count : lesson.index + 1
+                ProgressView(value: Double(step), total: Double(lesson.pitches.count))
+                    .tint(WatchHomeCard.piano.accent)
+                    .accessibilityLabel("Progression")
+                    .accessibilityValue("\(step) sur \(lesson.pitches.count)")
                 if lesson.isSample {
                     HStack(spacing: 3) {
                         ForEach(0..<3) { n in
@@ -804,8 +746,8 @@ private struct WatchPianoView: View {
                                 .font(.system(size: 16, weight: .bold))
                                 .foregroundStyle(.black)
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 69)
-                                .background(n == lesson.index ? Color.red : Color.white,
+                                .frame(height: 33)
+                                .background(n == lesson.index ? WatchHomeCard.piano.accent : Color.white,
                                             in: RoundedRectangle(cornerRadius: 5))
                         }
                     }
@@ -818,7 +760,7 @@ private struct WatchPianoView: View {
                         .font(.caption2)
                         .lineLimit(2)
                         .multilineTextAlignment(.center)
-                    Text(String(lesson.finished ? lesson.pitches.count : lesson.index + 1) + " / " + String(lesson.pitches.count))
+                    Text("\(step) / \(lesson.pitches.count)")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -836,7 +778,7 @@ private struct WatchPianoView: View {
                     if link.pianoRunning { link.stopPiano() }
                     else { lesson = WatchPianoLesson(); link.beginPiano() }
                 }
-                .tint(WatchPalette.violet)
+                .tint(link.pianoRunning ? Color.red : WatchHomeCard.piano.accent)
                 if link.pianoRunning && !link.pianoReady {
                     Button("Reconnecter") { link.connectPiano() }.font(.caption2)
                 }
@@ -892,15 +834,30 @@ private struct WatchPianoLesson {
 private struct WatchAgentsView: View {
     var body: some View {
         List {
-            Label("Sarah · conversation", systemImage: "waveform")
-            Label("Yohan · traduction", systemImage: "character.bubble")
-            Label("Tom · vision", systemImage: "eye")
-            Label("Raphaël · code", systemImage: "chevron.left.forwardslash.chevron.right")
+            agent("Sarah", role: "Conversation", symbol: "waveform", accent: WatchHomeCard.voice.accent)
+            agent("Yohan", role: "Traduction", symbol: "character.bubble", accent: WatchHomeCard.translate.accent)
+            agent("Tom", role: "Vision", symbol: "eye", accent: .cyan)
+            agent("Raphaël", role: "Code", symbol: "chevron.left.forwardslash.chevron.right", accent: WatchHomeCard.piano.accent)
             Text("Connexion avec l’iPhone requise pour les agents.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
         .navigationTitle("Autres agents")
+    }
+
+    private func agent(_ name: String, role: String, symbol: String, accent: Color) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(accent)
+                .frame(width: 22)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name).font(.subheadline.weight(.semibold))
+                Text(role).font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
