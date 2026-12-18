@@ -149,9 +149,12 @@ struct WatchHomeView: View {
                 let compact = geometry.size.height < 172
                 VStack(spacing: compact ? 3 : 6) {
                     HStack(spacing: 5) {
-                        Image(systemName: "infinity").foregroundStyle(WatchPalette.violet)
-                        Text("Sarahia").foregroundStyle(.white)
+                        Text("LAM").fontWeight(.heavy).foregroundStyle(.white)
                         Spacer(minLength: 2)
+                        Text("\(selectedIndex + 1)/\(cards.count)")
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
                         if !link.reachable {
                             Image(systemName: "iphone.slash")
                                 .foregroundStyle(.orange)
@@ -165,6 +168,7 @@ struct WatchHomeView: View {
                         open(cards[selectedIndex])
                     }
                     .frame(maxHeight: .infinity)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: selectedIndex)
                     .simultaneousGesture(DragGesture(minimumDistance: 19).onEnded { value in
                         guard abs(value.translation.width) > abs(value.translation.height),
                               abs(value.translation.width) > 24 else { return }
@@ -181,7 +185,7 @@ struct WatchHomeView: View {
             .focused($crownFocused)
             .digitalCrownRotation(
                 $crownPosition, from: 0.0, through: Double(WatchHomeCard.allCases.count - 1), by: 1.0,
-                sensitivity: .medium, isContinuous: true, isHapticFeedbackEnabled: true
+                sensitivity: .medium, isContinuous: false, isHapticFeedbackEnabled: true
             )
             .navigationBarHidden(true)
             .onAppear {
@@ -196,9 +200,7 @@ struct WatchHomeView: View {
             .onChange(of: scenePhase) { _, _ in openSiriDestination() }
             .onChange(of: scenePhase) { _, phase in
                 guard phase == .active, path.isEmpty, !editing else { return }
-                // Respect the current card when returning from another screen. A fresh launch
-                // already starts at index zero and restores the preferred ordering.
-                refreshOrder(keepingSelection: true)
+                // Restore focus only. A wrist raise must not reorder the visible deck.
                 crownFocused = true
             }
             .onChange(of: path) { _, routes in crownFocused = routes.isEmpty && !editing }
@@ -241,11 +243,10 @@ struct WatchHomeView: View {
                 ForEach(cards) { card in
                     let index = cards.firstIndex(of: card) ?? 0
                     Button { select(index) } label: {
-                        Circle()
-                            .fill(index == selectedIndex ? card.accent : .white.opacity(0.34))
-                            .frame(width: index == selectedIndex ? 7 : 5,
-                                   height: index == selectedIndex ? 7 : 5)
-                            .frame(width: 15, height: 24)
+                        Capsule()
+                            .fill(index == selectedIndex ? cards[selectedIndex].accent : .white.opacity(0.26))
+                            .frame(width: 13, height: 3)
+                            .frame(width: 17, height: 24)
                             .contentShape(Rectangle())
                     }
                     .accessibilityLabel(card.title)
@@ -280,22 +281,20 @@ struct WatchHomeView: View {
     }
 
     private func select(_ index: Int) {
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.17)) {
-            crownPosition = Double(index)
-        }
+        let bounded = max(0, min(index, cards.count - 1))
+        if bounded != selectedIndex { crownPosition = Double(bounded) }
         crownFocused = true
     }
 
     private func moveSelection(by offset: Int) {
-        select((selectedIndex + offset + cards.count) % cards.count)
+        select(selectedIndex + offset)
     }
 
-    private func refreshOrder(keepingSelection: Bool = false) {
-        let selection = keepingSelection ? cards[selectedIndex] : nil
+    private func refreshOrder() {
         cards = WatchHomeCard.ordered(manual: savedOrder, usage: [
             .translate: translateUses, .voice: voiceUses, .piano: pianoUses
         ])
-        crownPosition = Double(selection.flatMap { cards.firstIndex(of: $0) } ?? 0)
+        crownPosition = 0
     }
 
     private func openSiriDestination() {
@@ -338,9 +337,14 @@ private struct WatchHomePanel: View {
         .padding(.horizontal, 7)
         .padding(.vertical, compact ? 4 : 7)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(card.panel, in: RoundedRectangle(cornerRadius: 19))
+        .background {
+            RoundedRectangle(cornerRadius: 21).fill(
+                LinearGradient(colors: [card.accent.opacity(0.20), card.panel, .black],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+            )
+        }
         .overlay {
-            RoundedRectangle(cornerRadius: 19).strokeBorder(card.accent.opacity(0.29), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 21).strokeBorder(card.accent.opacity(0.35), lineWidth: 1)
                 .allowsHitTesting(false)
         }
         .contentShape(Rectangle())
@@ -369,8 +373,7 @@ private struct WatchHomePanel: View {
                 Text("Démarrer")
                     .font(.caption.weight(.bold))
                     .foregroundStyle(Color.black.opacity(0.86))
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 34)
+                    .frame(maxWidth: .infinity, minHeight: 39)
                     .background(card.accent, in: Capsule())
             }
             .buttonStyle(.plain)
@@ -889,10 +892,10 @@ private struct WatchPianoLesson {
 private struct WatchAgentsView: View {
     var body: some View {
         List {
-            Text("Sarah · conversation")
-            Text("Yohan · traduction")
-            Text("Tom · vision")
-            Text("Raphaël · code")
+            Label("Sarah · conversation", systemImage: "waveform")
+            Label("Yohan · traduction", systemImage: "character.bubble")
+            Label("Tom · vision", systemImage: "eye")
+            Label("Raphaël · code", systemImage: "chevron.left.forwardslash.chevron.right")
             Text("Connexion avec l’iPhone requise pour les agents.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
