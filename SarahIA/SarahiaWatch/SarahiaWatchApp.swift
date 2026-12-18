@@ -1101,7 +1101,10 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
                     // watchOS peut ne jamais envoyer un deuxième événement .ended.
                     self.audioInterrupted = false
                     self.nextRecoveryAt = 0
-                    self.scheduleCaptureRecovery(after: 0.20, force: true)
+                    // A suspended notification can arrive after fresh PCM has resumed.
+                    // Keep a healthy capture running; the watchdog still restarts a stalled one.
+                    self.scheduleCaptureRecovery(after: 0.20)
+                    self.checkTranslationLink()
                     return
                 }
                 self.audioInterrupted = true
@@ -1771,10 +1774,12 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     func sceneChanged(_ phase: ScenePhase) {
+        let wasActive = sceneIsActive
         sceneIsActive = phase == .active
-        if phase == .background, isRecording, mode == "translate" {
-            // The screen can darken without an audio interruption. Only check the
-            // packet link here; a healthy audio engine doesn't need reactivation.
+        if wasActive, !sceneIsActive, isRecording, mode == "translate" {
+            // On wrist-down the scene can become inactive before entering background.
+            // Nudge the paired transport while we still have execution time. Do not
+            // stop or restart a running mic during this transition.
             checkTranslationLink()
         }
         guard phase == .active else { return }
