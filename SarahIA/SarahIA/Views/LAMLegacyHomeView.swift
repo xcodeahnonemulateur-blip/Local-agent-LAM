@@ -183,23 +183,15 @@ struct LAMLegacyHomeView: View {
     }
 
     private var topBar: some View {
-        HStack(spacing: 0) {
+        LAMHomeChrome.centeredHeader {
             LAMHomeChrome.menu(onDarkCanvas: colorScheme == .dark) { setDrawer(true) }
                 .accessibilityIdentifier("legacy.menu.button")
-            HStack(spacing: 8) {
-                LAMHomeChrome.mode("Vision", icon: "eye.fill", selected: tab == .studio, onDarkCanvas: colorScheme == .dark) { open(.studio) }
-                    .accessibilityIdentifier("legacy.mode.vision")
-                LAMHomeChrome.mode("Chat", icon: "bubble.left.and.bubble.right.fill", selected: tab == .chat, onDarkCanvas: colorScheme == .dark) { open(.chat) }
-                    .accessibilityIdentifier("legacy.mode.chat")
-            }
-            .frame(maxWidth: .infinity, alignment: .center)
-
-            // Mirror the menu's 44-pt rail to center the modes on the screen, not in the leftover space.
-            Color.clear.frame(width: 44, height: 44)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+        } modes: {
+            LAMHomeChrome.mode("Vision", icon: "eye.fill", selected: tab == .studio, onDarkCanvas: colorScheme == .dark) { open(.studio) }
+                .accessibilityIdentifier("legacy.mode.vision")
+            LAMHomeChrome.mode("Chat", icon: "bubble.left.and.bubble.right.fill", selected: tab == .chat, onDarkCanvas: colorScheme == .dark) { open(.chat) }
+                .accessibilityIdentifier("legacy.mode.chat")
         }
-        .padding(.horizontal, 12)
         .padding(.top, 6)
     }
 
