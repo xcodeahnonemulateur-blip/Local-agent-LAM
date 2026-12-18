@@ -1,0 +1,141 @@
+name: LAM - géométrie native de la barre iPhone
+on:
+  push:
+    branches: [qa/lam-home-header-native-1254]
+    paths: [.github/workflows/lam-home-header-native-trigger]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lam-testflight-single-provider
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Aucun autre pipeline en cours
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for state in in_progress queued waiting pending requested; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs?status=$state&per_page=100" --paginate |
+              jq -e --arg own "$GITHUB_RUN_ID" 'all(.workflow_runs[]; (.id | tostring) == $own)' >/dev/null ||
+              { echo "::error::Autre exécution active ou état GitHub non vérifié. Aucun Mac lancé."; exit 1; }
+          done
+
+  iphone:
+    needs: guard
+    runs-on: macos-15-intel
+    timeout-minutes: 120
+    env:
+      LAM_HEADER_ARTIFACTS: native-header-artifacts
+      MAESTRO_DRIVER_STARTUP_TIMEOUT: 150000
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Vérifier le candidat de mise en page exact
+        env:
+          LAY_OUT_SHA: d4730c4dfeec4537b99abc757295fed50c5180de
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$LAY_OUT_SHA" HEAD
+          git diff --exit-code "$LAY_OUT_SHA" HEAD -- SarahIA
+          python3 .github/scripts/test_lam_home_header.py
+          python3 .github/scripts/test_lam_home_header_native_parser.py
+      - name: Choisir Xcode
+        run: |
+          test -d /Applications/Xcode_26.3.app/Contents/Developer
+          echo "DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer" >> "$GITHUB_ENV"
+      - name: Construire l'app pour le simulateur (moteurs vocaux remplacés par des bouchons)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/lam_home_header_native.py patch
+          python3 .github/scripts/restore_website_voice_bridge.py
+          python3 .github/scripts/inject_ui_test_ids.py
+          git diff --exit-code -- SarahIA/SarahIA/Views/{ChatScreenView,LAMLegacyHomeView,SidebarView}.swift
+          cat > SarahIA/SarahIA/Services/WhisperService.swift <<'SWIFT'
+          import Foundation
+          import AVFoundation
+          import Combine
+          @available(iOS 13.0, *)
+          public final class WhisperService: ObservableObject {
+              public static let shared = WhisperService()
+              @Published public private(set) var isRecording = false
+              @Published public private(set) var isTranscribing = false
+              @Published public private(set) var currentText = ""
+              @Published public private(set) var micEnergyLevel: Float = 0
+              @Published public private(set) var isModelReady = true
+              @Published public private(set) var isModelLoading = false
+              @Published public private(set) var lastError: String? = nil
+              public var onPartialTranscription: ((String) -> Void)?
+              public var onFinalTranscription: ((String) -> Void)?
+              public var onVoiceActivity: (() -> Void)?
+              private init() {}
+              public func prepareModel() {}
+              public func requestAuthorization(completion: @escaping (Bool) -> Void) { completion(true) }
+              public func startRecording(autoFinalizeOnSilence: Bool = true) { isRecording = true }
+              public func stopRecordingAndTranscribe(completion: ((String?) -> Void)? = nil) { isRecording = false; completion?(nil) }
+              public func stopRecordingWithoutTranscription() { isRecording = false }
+              public func startTranscription() { startRecording() }
+              public func stopTranscription() { stopRecordingAndTranscribe() }
+              public func appendAudioBuffer(_ buffer: AVAudioPCMBuffer) {}
+              public func reset() { isRecording = false; isTranscribing = false; currentText = "" }
+          }
+          SWIFT
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("SarahIA/SarahIA.xcodeproj/project.pbxproj")
+          s = p.read_text()
+          s, a = re.subn(r'\s*"-framework",\s*whisper,', '', s)
+          s, b = re.subn(r'\s*"-framework",\s*llama,', '', s)
+          if a != 2 or b != 2: raise SystemExit(f"Unexpected simulator linker entries whisper={a} llama={b}")
+          p.write_text(s)
+          PY
+          (cd SarahIA && { pod install --repo-update > "$RUNNER_TEMP/pods.log" 2>&1 || pod install; })
+          TARGET=SarahIA/SarahIA.xcodeproj
+          [ -d SarahIA/SarahIA.xcworkspace ] && TARGET=SarahIA/SarahIA.xcworkspace
+          if [[ "$TARGET" == *.xcworkspace ]]; then FLAG=-workspace; else FLAG=-project; fi
+          xcodebuild $FLAG "$TARGET" -scheme SarahIA -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO \
+            SWIFT_TREAT_WARNINGS_AS_ERRORS=NO build > "$RUNNER_TEMP/build.log" 2>&1 || { tail -80 "$RUNNER_TEMP/build.log"; exit 1; }
+          IOS_APP=$(find "$RUNNER_TEMP/DerivedData" -name SarahIA.app -type d -path '*iphonesimulator*' -print -quit)
+          test -d "$IOS_APP"
+          echo "IOS_APP=$IOS_APP" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Installer le pilote de test local Maestro
+        run: |
+          set -euo pipefail
+          curl -fLsS --retry 3 https://get.maestro.mobile.dev -o "$RUNNER_TEMP/install-maestro"
+          bash "$RUNNER_TEMP/install-maestro"
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: Mesurer et toucher les boutons sur les simulateurs
+        run: |
+          set -euo pipefail
+          maestro --version
+          xcrun simctl list -j runtimes
+          python3 .github/scripts/lam_home_header_native.py test
+      - name: Conserver le relevé natif
+        if: always()
+        run: |
+          mkdir -p "$LAM_HEADER_ARTIFACTS"
+          cp "$RUNNER_TEMP/build.log" "$LAM_HEADER_ARTIFACTS/" 2>/dev/null || true
+          cp "$RUNNER_TEMP/pods.log" "$LAM_HEADER_ARTIFACTS/" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lam-iphone-header-native
+          path: native-header-artifacts
+          retention-days: 7
