@@ -165,6 +165,7 @@ struct WatchHomeView: View {
                         open(cards[selectedIndex])
                     }
                     .frame(maxHeight: .infinity)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: selectedIndex)
                     .simultaneousGesture(DragGesture(minimumDistance: 19).onEnded { value in
                         guard abs(value.translation.width) > abs(value.translation.height),
                               abs(value.translation.width) > 24 else { return }
@@ -181,7 +182,7 @@ struct WatchHomeView: View {
             .focused($crownFocused)
             .digitalCrownRotation(
                 $crownPosition, from: 0.0, through: Double(WatchHomeCard.allCases.count - 1), by: 1.0,
-                sensitivity: .medium, isContinuous: true, isHapticFeedbackEnabled: true
+                sensitivity: .medium, isContinuous: false, isHapticFeedbackEnabled: true
             )
             .navigationBarHidden(true)
             .onAppear {
@@ -196,9 +197,7 @@ struct WatchHomeView: View {
             .onChange(of: scenePhase) { _, _ in openSiriDestination() }
             .onChange(of: scenePhase) { _, phase in
                 guard phase == .active, path.isEmpty, !editing else { return }
-                // Respect the current card when returning from another screen. A fresh launch
-                // already starts at index zero and restores the preferred ordering.
-                refreshOrder(keepingSelection: true)
+                // Restore focus only. A wrist raise must not reorder the visible deck.
                 crownFocused = true
             }
             .onChange(of: path) { _, routes in crownFocused = routes.isEmpty && !editing }
@@ -280,22 +279,20 @@ struct WatchHomeView: View {
     }
 
     private func select(_ index: Int) {
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.17)) {
-            crownPosition = Double(index)
-        }
+        let bounded = max(0, min(index, cards.count - 1))
+        if bounded != selectedIndex { crownPosition = Double(bounded) }
         crownFocused = true
     }
 
     private func moveSelection(by offset: Int) {
-        select((selectedIndex + offset + cards.count) % cards.count)
+        select(selectedIndex + offset)
     }
 
-    private func refreshOrder(keepingSelection: Bool = false) {
-        let selection = keepingSelection ? cards[selectedIndex] : nil
+    private func refreshOrder() {
         cards = WatchHomeCard.ordered(manual: savedOrder, usage: [
             .translate: translateUses, .voice: voiceUses, .piano: pianoUses
         ])
-        crownPosition = Double(selection.flatMap { cards.firstIndex(of: $0) } ?? 0)
+        crownPosition = 0
     }
 
     private func openSiriDestination() {
