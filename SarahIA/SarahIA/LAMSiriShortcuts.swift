@@ -321,3 +321,87 @@ private final class LAMPhonePianoMIDI: ObservableObject {
     }
 }
 #endif
+
+// Opt-in development or internal TestFlight variant only. Keep the standard
+// iPhone target and the Watch target on their existing App Shortcuts.
+#if os(iOS) && LAM_SIRI_AI_PREVIEW
+@available(iOS 27.3, *)
+@AppIntent(.tool)
+struct LAMPreviewOpenTranslateIntent: AppIntent {
+    static let title: LocalizedStringResource = "Ouvrir Translate Live"
+    static let description = IntentDescription("Ouvre l’écran de traduction en direct de LAM. Choisis cette action pour « Translate Live » ou « traduction en direct ». L’utilisateur démarre ensuite la traduction dans l’app.")
+    static let openAppWhenRun = true
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        LAMSiriNavigation.shared.request(.translate)
+        return .result()
+    }
+}
+
+@available(iOS 27.3, *)
+@AppIntent(.tool)
+struct LAMPreviewOpenPianoIntent: AppIntent {
+    static let title: LocalizedStringResource = "Ouvrir Piano Live"
+    static let description = IntentDescription("Ouvre les exercices de piano et de clavier MIDI de LAM. Cette action ne lance pas l’écoute du clavier.")
+    static let openAppWhenRun = true
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        LAMSiriNavigation.shared.request(.piano)
+        return .result()
+    }
+}
+
+@available(iOS 27.3, *)
+@AppIntent(.tool)
+struct LAMPreviewOpenVoiceIntent: AppIntent {
+    static let title: LocalizedStringResource = "Ouvrir Parler à Sarah"
+    static let description = IntentDescription("Ouvre l’écran vocal de Sarah dans LAM sans transmettre de message à l’agent. L’utilisateur garde le contrôle de l’enregistrement.")
+    static let openAppWhenRun = true
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        LAMSiriNavigation.shared.request(.voice)
+        return .result()
+    }
+}
+
+@available(iOS 27.3, *)
+@AppIntent(.tool)
+struct LAMPreviewOpenToolIntent: AppIntent {
+    static let title: LocalizedStringResource = "Ouvrir une fonction de LAM"
+    static let description = IntentDescription("Ouvre uniquement l’écran choisi dans LAM. Aucun fichier, message ou brouillon n’est transmis.")
+    static let openAppWhenRun = true
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+    @Parameter(title: "Fonction", description: "Écran à ouvrir : Discussions, Vision, Studio Raphaël, lecture de photo, image, musique, Connexions, Outils, Réglages ou Moteur local.")
+    var destination: LAMSiriTool
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        LAMSiriNavigation.shared.request(.tool(destination))
+        return .result()
+    }
+}
+
+@available(iOS 27.3, *)
+@AppIntent(.tool)
+struct LAMPreviewOpenAgentIntent: AppIntent {
+    static let title: LocalizedStringResource = "Ouvrir un agent de LAM"
+    static let description = IntentDescription("Ouvre la conversation avec l’agent choisi sans envoyer de message ni renvoyer le contenu de la conversation à Siri.")
+    static let openAppWhenRun = true
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+    @Parameter(title: "Agent", description: "Agent à ouvrir : Sarah, Yohan, Raphaël, Ethel, Nathan ou Tom.")
+    var destination: LAMSiriAgent
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        LAMSiriNavigation.shared.request(.agent(destination))
+        return .result()
+    }
+}
+
+#endif
