@@ -33,7 +33,10 @@ class WatchTranslationSource(unittest.TestCase):
     def test_wrist_down_does_not_stop_healthy_capture(self):
         scene = segment(self.source, "    func sceneChanged(", "    func session(")
         dark = scene.split("guard phase == .active else", 1)[0]
-        self.assertIn("phase == .background", dark)
+        self.assertIn("let wasActive = sceneIsActive", dark)
+        self.assertIn("sceneIsActive = phase == .active", dark)
+        self.assertIn('if wasActive, !sceneIsActive, isRecording, mode == "translate"', dark)
+        self.assertIn("checkTranslationLink()", dark)
         self.assertNotIn("recoverCaptureIfNeeded", dark)
         self.assertNotIn("stop()", dark)
 
@@ -119,7 +122,7 @@ class WatchTranslationSource(unittest.TestCase):
         self.assertIn("let status = reply?.first", receipt)
         self.assertIn("Data(reply.dropFirst())", receipt)
         self.assertIn("applyPhoneTranscript(transcript)", receipt)
-        self.assertIn("updatedAt > lastTranscriptAt", self.source)
+        self.assertIn("updatedAt > max(lastTranscriptAt, languageChangeFloor)", self.source)
 
 
 if __name__ == "__main__":

@@ -14,7 +14,7 @@ assert 'case temporarilyUnavailable = 0' in live
 assert 'case consumed = 1' in live and 'case resumeRequired = 2' in live
 assert 'var reply = Data([receipt.rawValue])' in bridge
 assert 'reply.append(json)' in bridge and 'let status = reply?.first' in watch
-assert 'Data(reply.dropFirst())' in watch and 'updatedAt > lastTranscriptAt' in watch
+assert 'Data(reply.dropFirst())' in watch and 'updatedAt > max(lastTranscriptAt, languageChangeFloor)' in watch
 queued=bridge.split('func session(_ session: WCSession, didReceiveUserInfo',1)[1].split('func session(',1)[0]
 assert 'type == "watch.resume"' in queued and 'scheduleLocalLaunchNotice' in queued
 assert 'sessionAt > self.suppressedLaunchAt' in queued

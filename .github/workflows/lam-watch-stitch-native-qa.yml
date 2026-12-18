@@ -1,0 +1,56 @@
+name: LAM Watch — maquettes, langues et continuité (simulateur)
+on:
+  push:
+    branches: [qa/lam-watch-stitch-translate-20261218]
+    paths: [.github/workflows/lam-watch-stitch-native-qa-trigger]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lam-testflight-single-provider
+  cancel-in-progress: false
+jobs:
+  guard:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Aucune autre exécution GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = false
+          for state in in_progress queued waiting pending requested; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs?status=$state&per_page=100" --paginate |
+              jq -e --arg own "$GITHUB_RUN_ID" 'all(.workflow_runs[]; (.id | tostring) == $own)' >/dev/null ||
+              { echo "::error::Autre exécution active ou état GitHub non vérifié. Aucun Mac lancé."; exit 1; }
+          done
+  watch:
+    needs: guard
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Xcode et candidat exact
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(cat .github/workflows/lam-watch-stitch-native-qa-trigger)" = "$(git rev-parse HEAD^)"
+          xcodebuild -version
+          xcrun --sdk watchsimulator --show-sdk-version
+      - name: Vérifier les contrats et la syntaxe du lien iPhone
+        run: |
+          set -euo pipefail
+          for test in test_lam_watch_stitch_ui test_lam_watch_languages test_lam_watch_carousel test_lam_watch_piano_midi test_watch_phone_recovery_contract test_watch_translate_notification test_watch_translate_recovery test_watch_wrist_audio; do
+            python3 ".github/scripts/$test.py"
+          done
+          xcrun swiftc -frontend -parse SarahIA/SarahIA/Services/SarahWatchBridge.swift SarahIA/SarahIA/Services/LiveTranslationSession.swift
+          plutil -lint SarahIA/SarahiaWatch/Info.plist
+          plutil -extract UIBackgroundModes.0 raw SarahIA/SarahiaWatch/Info.plist | grep -Fx audio
+      - name: Compiler l’app Watch pour le simulateur sans signature
+        run: |
+          set -euo pipefail
+          xcodebuild -project SarahIA/SarahIA.xcodeproj -target SarahiaWatch -configuration Debug -sdk watchsimulator CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
