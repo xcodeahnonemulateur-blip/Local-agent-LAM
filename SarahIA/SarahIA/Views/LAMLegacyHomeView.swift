@@ -29,6 +29,7 @@ struct LAMLegacyHomeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tab: Tab = .chat
+    @AppStorage(LAMModules.visionKey) private var visionEnabled = true
     @State private var visionOpened = false
     @State private var translationOpened = false
     @State private var agent: LiteOfficeAgent = .sarah
@@ -49,7 +50,7 @@ struct LAMLegacyHomeView: View {
                 LegacyAppearance.background(colorScheme).ignoresSafeArea()
 
                 ZStack(alignment: .bottom) {
-                    if visionOpened {
+                    if visionEnabled && visionOpened {
                         studio
                             .opacity(tab == .studio ? 1 : 0)
                             .allowsHitTesting(tab == .studio)
@@ -115,7 +116,7 @@ struct LAMLegacyHomeView: View {
                 switch LAMAppearance.startup(existingInstallation: existingInstallation, stored: appearance) {
                 case .installer: presentedSheet = .engine
                 case .prompt: showAppearancePrompt = true
-                case .none: break
+                case .none: if !SarahEnginePackInstaller.ready { presentedSheet = .engine }
                 }
             }
         }
@@ -128,8 +129,18 @@ struct LAMLegacyHomeView: View {
             interruptedAppearanceLaunch = true
             showAppearancePrompt = false
         }
+        .onChange(of: visionEnabled) { enabled in
+            guard !enabled else { return }
+            if tab == .studio { tab = .chat }
+            visionOpened = false
+        }
         .onChange(of: agent) { selected in
             chatAgent = selected == .raphael ? .raphael : (AgentType(rawValue: selected.label) ?? .sarah)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("SarahEngineInstallRequested"))) { _ in
+            guard presentedSheet == nil, !LiveTranslationSession.shared.isActive else { return }
+            showAppearancePrompt = false
+            presentedSheet = .engine
         }
         .onReceive(NotificationCenter.default.publisher(for: AppDelegate.engineProgressNotification)) { _ in
             presentPendingEngineProgress()
@@ -159,6 +170,7 @@ struct LAMLegacyHomeView: View {
     }
 
     private func open(_ target: Tab) {
+        guard target != .studio || visionEnabled else { return }
         if target == .studio { visionOpened = true }
         if target == .translate { translationOpened = true }
         if target != tab { dismissKeyboard() }
@@ -187,8 +199,10 @@ struct LAMLegacyHomeView: View {
             LAMHomeChrome.menu(onDarkCanvas: colorScheme == .dark) { setDrawer(true) }
                 .accessibilityIdentifier("legacy.menu.button")
             HStack(spacing: 8) {
-                LAMHomeChrome.mode("Vision", icon: "eye.fill", selected: tab == .studio, onDarkCanvas: colorScheme == .dark) { open(.studio) }
-                    .accessibilityIdentifier("legacy.mode.vision")
+                if visionEnabled {
+                    LAMHomeChrome.mode("Vision", icon: "eye.fill", selected: tab == .studio, onDarkCanvas: colorScheme == .dark) { open(.studio) }
+                        .accessibilityIdentifier("legacy.mode.vision")
+                }
                 LAMHomeChrome.mode("Chat", icon: "bubble.left.and.bubble.right.fill", selected: tab == .chat, onDarkCanvas: colorScheme == .dark) { open(.chat) }
                     .accessibilityIdentifier("legacy.mode.chat")
             }
@@ -376,6 +390,9 @@ struct LAMLegacyHomeView: View {
         case .settings:
             NavigationView {
                 List {
+                    Section {
+                        LAMModuleControls().listRowInsets(EdgeInsets())
+                    }
                     #if LAM_STAFF_PILOT
                     if LAMStaffPilot.endpoint != nil {
                         Section {
@@ -411,7 +428,7 @@ struct LAMLegacyHomeView: View {
                     }
                     Section("Cet iPhone") {
                         LAMSettingsRow(title: SarahEnginePackInstaller.detectedDeviceName, icon: "iphone", tint: Color(white: 0.39))
-                        LAMSettingsRow(title: "Moteur léger intégré", icon: "cpu", tint: Color(red: 0.19, green: 0.82, blue: 0.35))
+                        LAMSettingsRow(title: SarahEnginePackInstaller.textModelStatus, icon: "cpu", tint: Color(red: 0.19, green: 0.82, blue: 0.35))
                         LAMShakeReportToggle()
                     }
                     Section("Local Agent") {
@@ -966,23 +983,11 @@ private final class LiteOfficeViewport: SCNView {
     }
 }
 
-/// Assets are verified against the upstream SHA-256 by release CI. The signed
-/// resource is read from the bundle directly (never downloaded or duplicated).
+/// For the compact runtime and the optional low-memory retry, only reuse a
+/// previously verified download. Never start a second download implicitly.
 enum LegacyBundledModel {
     static let basename = "qwen2.5-0.5b-instruct-q2_k"
-    static let folder = "LegacyModels"
-
-    static func locate(in bundle: Bundle = .main) -> URL? {
-        guard let url = bundle.url(forResource: basename, withExtension: "gguf", subdirectory: folder),
-              let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
-              values.isRegularFile == true, (values.fileSize ?? 0) > 400_000_000,
-              let file = try? FileHandle(forReadingFrom: url) else { return nil }
-        defer { try? file.close() }
-        guard let header = try? file.read(upToCount: 4), header == Data([0x47, 0x47, 0x55, 0x46]) else {
-            return nil
-        }
-        return url
-    }
+    static func locate() -> URL? { SarahEnginePackInstaller.compactFallbackURL }
 }
 
 private struct LegacyChatTurn: Identifiable, Codable {
@@ -1085,7 +1090,6 @@ private struct LegacyBundledChatView: View {
     @ObservedObject private var whisper = WhisperService.shared
     @ObservedObject private var translator = LiveTranslationSession.shared
     @State private var input = ""
-    @State private var didCheck = false
     @State private var model: URL?
     @State private var activeTurn: UUID?
     @State private var status = ""
@@ -1130,7 +1134,10 @@ private struct LegacyBundledChatView: View {
                 )
             }
         }
-        .onAppear(perform: checkBundle)
+        .onAppear(perform: refreshModel)
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("SarahModelDownloadCompleted"))) { _ in
+            refreshModel()
+        }
         .onDisappear(perform: stopVoice)
         .onChange(of: isVisible) { if !$0 { closeVoice() } }
         .onChange(of: scenePhase) { if $0 == .background { closeVoice() } }
@@ -1351,16 +1358,14 @@ private struct LegacyBundledChatView: View {
         status = ""
     }
 
-    private func checkBundle() {
-        guard !didCheck else { return }
-        didCheck = true
+    private func refreshModel() {
         guard QwenLocalCodeRuntime.shared.isRuntimeLinked else {
             status = "Cette version ne contient pas le moteur de conversation."
             return
         }
-        model = LegacyBundledModel.locate()
-        if model == nil {
-            status = "Cette version ne contient pas un modèle local utilisable."
+        model = SarahEnginePackInstaller.chatURL
+        if activeTurn == nil {
+            status = model == nil ? SarahEnginePackInstaller.textModelStatus : ""
         }
     }
 
@@ -1424,6 +1429,11 @@ private struct LegacyBundledChatView: View {
             readVoiceReply(answer, as: .sarah, session: spokenSession)
             return
         }
+        refreshModel()
+        if model == nil, history.codeHandoff(in: conversationID) != nil {
+            BackgroundModelDownloader.requestConversationModelInstaller()
+            return
+        }
         if sendCodingHandoffIfActive(clean) { return }
         guard clean.utf8.count <= 320 else {
             status = "Écris une question plus courte."
@@ -1475,7 +1485,8 @@ private struct LegacyBundledChatView: View {
             return
         }
         guard let model else {
-            status = "Cette version ne contient pas un modèle local utilisable."
+            status = SarahEnginePackInstaller.textModelStatus
+            BackgroundModelDownloader.requestConversationModelInstaller()
             if spokenSession != nil { voiceNotice = status }
             return
         }

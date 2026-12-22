@@ -75,7 +75,7 @@ def arm64_ios_minimum(stream):
     return result
 
 
-def verify(archive, *, oldest, model, digest):
+def verify(archive, *, oldest, model=None, digest=None):
     names = archive.namelist()
     if len(names) != len(set(names)):
         raise ValueError("IPA contains duplicate ZIP entries")
@@ -123,6 +123,16 @@ def verify(archive, *, oldest, model, digest):
             or watch.get("CFBundleVersion") != info.get("CFBundleVersion")
             or watch.get("CFBundleShortVersionString") != info.get("CFBundleShortVersionString")):
         raise ValueError("Apple Watch companion is not paired with the same app/build/version")
+    if model is None:
+        for path in names:
+            lower = path.lower()
+            if lower.endswith((".gguf", ".safetensors")) or (
+                lower.endswith(".bin") and ("/whispermodels/" in lower or "/ggml-" in lower)
+            ):
+                raise ValueError(f"Unexpected embedded weights: {path}")
+        return info["CFBundleVersion"], len(executable_paths)
+
+    # Compatibility with archived workflows that explicitly request a signed model.
     relative = PurePosixPath(model)
     if relative.is_absolute() or ".." in relative.parts or relative.suffix != ".gguf":
         raise ValueError("The bundled model must be a relative GGUF resource path")
@@ -146,19 +156,22 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ipa")
     parser.add_argument("--oldest", default="15.8.8", help="Actual iOS version of the target iPhone 7")
-    parser.add_argument("--model", required=True, help="Reviewed bundled model path relative to the app")
-    parser.add_argument("--model-sha256", required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--model", help="Historical build with an embedded model")
+    mode.add_argument("--pack-only", action="store_true", help="Reject embedded language and voice models")
+    parser.add_argument("--model-sha256")
     args = parser.parse_args()
     try:
-        if len(args.model_sha256) != 64:
-            raise ValueError("Expected a full SHA-256 checksum")
-        int(args.model_sha256, 16)
+        if not args.pack_only:
+            if not args.model_sha256 or len(args.model_sha256) != 64:
+                raise ValueError("Expected a full SHA-256 checksum")
+            int(args.model_sha256, 16)
         with zipfile.ZipFile(args.ipa) as archive:
             build, executable_count = verify(archive, oldest=version(args.oldest),
                                              model=args.model, digest=args.model_sha256)
     except (ValueError, KeyError, OSError, struct.error, zipfile.BadZipFile) as error:
         parser.exit(1, f"LAM release blocked: {error}\n")
-    print(f"LAM build {build}: one host, {executable_count} ARM64 iOS binaries checked, bundled model and Watch verified.")
+    print(f"LAM build {build}: one host, {executable_count} ARM64 iOS binaries checked, model policy and Watch verified.")
     print("Installation, speed, translation, microphone, and Apple review still require separate verification.")
 
 

@@ -9,10 +9,11 @@ chat = (root / "Views/ChatScreenView.swift").read_text()
 vm = (root / "ViewModels/ChatViewModel.swift").read_text()
 
 class RaphaelWebsitePOV(unittest.TestCase):
-    def test_request_switches_to_vision(self):
+    def test_request_respects_vision_choice(self):
         route = vm.split("if opensWebsite {", 1)[1]
-        self.assertLess(route.index("isShowingBureau = true"),
+        self.assertLess(route.index("isShowingBureau = LAMModules.vision"),
                         route.index("bureauWebsiteRequest = BureauWebsiteRequest("))
+        self.assertIn("isShowingWebsiteBuilder = true", route.split("if isShowingBureau {", 1)[1].split("withAnimation", 1)[0])
         self.assertIn("isShowingWebsiteBuilder = true", vm.split("func finishWebsiteHandoff", 1)[1])
 
     def test_camera_waits_until_raphael_returns(self):

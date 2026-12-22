@@ -219,3 +219,10 @@
 "Limite atteinte. Tu peux réessayer après :" = "Limite atteinte. Tu peux réessayer après :";
 "Ton brouillon est conservé." = "Ton brouillon est conservé.";
 "Le serveur a bloqué les signalements de cette installation. Ton brouillon est conservé." = "Le serveur a bloqué les signalements de cette installation. Ton brouillon est conservé.";
+"pack.Pack de conversation et de voix" = "Pack de conversation et de voix";
+"pack.Les fichiers du pack sont vérifiés et installés." = "Les fichiers du pack sont vérifiés et installés.";
+"pack.Le pack télécharge la conversation et la voix adaptées à ton appareil. Le téléchargement continue en arrière-plan. Les fichiers sont vérifiés avant utilisation." = "Le pack télécharge la conversation et la voix adaptées à ton appareil. Le téléchargement continue en arrière-plan. Les fichiers sont vérifiés avant utilisation.";
+"Modules" = "Modules";
+"Vision · Bureau 3D" = "Vision · Bureau 3D";
+"Piano Live" = "Piano Live";
+"Les modules désactivés sont masqués. Tu peux les réactiver ici sans perdre tes données." = "Les modules désactivés sont masqués. Tu peux les réactiver ici sans perdre tes données.";

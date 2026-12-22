@@ -83,7 +83,7 @@ class LegacyPackEntry(unittest.TestCase):
         self.assertIn("session.microphoneSource == .watch", legacy)
 
     def test_scene_stays_lightweight_and_fills_vision(self):
-        self.assertIn('if visionOpened {', legacy)
+        self.assertIn('if visionEnabled && visionOpened {', legacy)
         self.assertRegex(legacy, r'LiteOfficeScene\(selection: \$agent, active: [^\n]*\)\s*\.ignoresSafeArea\(')
         self.assertIn("optics.orthographicScale = LiteOfficeViewport.baseScale", legacy)
         self.assertIn("static let baseScale = 4.65", legacy)
@@ -192,12 +192,12 @@ class LegacyPackEntry(unittest.TestCase):
         mirror = content.split("static func shouldTryBackup", 1)[1].split("static func shouldCheckFirstByte", 1)[0]
         self.assertNotIn(".networkConnectionLost", mirror)
 
-    def test_signed_legacy_model_no_redownload(self):
-        self.assertIn('identifier.hasPrefix("iPhone9,")', content)
-        self.assertIn('guard tier == "Legacy" else { return nil }', content)
-        self.assertIn("static var chatURL: URL? { bundledLiteChatURL ?? installed(recommended[0]) }", content)
-        self.assertIn("if bundledLiteChatURL != nil { return 0 }", content)
-        self.assertIn("model = LegacyBundledModel.locate()", legacy)
+    def test_legacy_reloads_verified_pack(self):
+        self.assertIn('profile == "Legacy" ? legacyChat', content)
+        self.assertIn("model = SarahEnginePackInstaller.chatURL", legacy)
+        self.assertIn('Notification.Name("SarahModelDownloadCompleted")', legacy)
+        self.assertIn('if !SarahEnginePackInstaller.ready { presentedSheet = .engine }', legacy)
+        self.assertNotIn("bundledLiteChatURL", content)
 
 
 if __name__ == "__main__":

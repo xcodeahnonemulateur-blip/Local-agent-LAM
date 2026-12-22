@@ -17,7 +17,8 @@ class WatchCarouselContracts(unittest.TestCase):
         for phrase in (
             "case .card(.translate): WatchListeningView(mode: .translate)",
             "case .card(.voice): WatchListeningView(mode: .voice)",
-            "case .card(.piano): WatchPianoView()",
+            "case .card(.piano):",
+            "if link.pianoEnabled { WatchPianoView() }",
             "case .agents: WatchAgentsView()",
         ):
             self.assertIn(phrase, WATCH)

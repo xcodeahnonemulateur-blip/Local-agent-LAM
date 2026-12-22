@@ -1028,7 +1028,7 @@ public final class LiveSpeechTranslationPipeline: NSObject, SFSpeechRecognizerDe
 // MARK: - Whisper hors ligne pour la traduction en direct
 
 /// Transcription hors ligne pour la traduction en direct, avec le même moteur et le même modèle
-/// que le mode vocal (whisper.cpp + `WhisperModels/ggml-base.bin` déjà inclus dans l'app).
+/// que le mode vocal (whisper.cpp et modèle de base du pack installé).
 /// Contexte séparé : le mode vocal du chat n'est jamais touché. Libéré à la fermeture de l'écran.
 final class LiveWhisperTranscriber {
     static let shared = LiveWhisperTranscriber()
@@ -1066,8 +1066,20 @@ final class LiveWhisperTranscriber {
         case small = "ggml-small-q5_1"
         case turbo = "ggml-large-v3-turbo-q5_0"
 
-        var bundledURL: URL? {
-            Bundle.main.url(forResource: rawValue, withExtension: "bin", subdirectory: "WhisperModels")
+        var installedURL: URL? {
+            switch self {
+            case .base: return SarahEnginePackInstaller.speechURL
+            case .small: return SarahEnginePackInstaller.smallSpeechURL
+            case .turbo: return SarahEnginePackInstaller.turboSpeechURL
+            }
+        }
+    }
+
+    static func enhancement(for identifier: String) -> SarahEnginePackInstaller.Asset? {
+        switch deviceTier(for: identifier) {
+        case .base: return nil
+        case .small: return SarahEnginePackInstaller.standardSpeech
+        case .turbo: return SarahEnginePackInstaller.turboSpeech
         }
     }
 
@@ -1116,18 +1128,14 @@ final class LiveWhisperTranscriber {
     }
 
     static var hasEligibleEnhancedModel: Bool {
-        eligibleEnhancedTiers.contains { $0.bundledURL != nil }
+        eligibleEnhancedTiers.contains { $0.installedURL != nil }
     }
 
     private static var modelCandidates: [URL] {
-        // Old local installs without the embedded base retain their previous
-        // emergency fallback. Production archives always include the pinned base.
-        let bundled = WeightTier.base.bundledURL
-        let installed = bundled == nil ? SarahEnginePackInstaller.speechURL : nil
-        return [bundled, installed].compactMap { $0 }
+        [WeightTier.base.installedURL].compactMap { $0 }
     }
 
-    /// Vrai si Whisper et son modèle sont présents dans l'app.
+    /// Available as soon as the corresponding files have passed verification.
     static var isAvailable: Bool {
         #if canImport(whisper)
         return !modelCandidates.isEmpty || hasEligibleEnhancedModel
@@ -1214,7 +1222,7 @@ final class LiveWhisperTranscriber {
         #if !targetEnvironment(simulator)
         if !gpuUnavailable {
             for tier in Self.eligibleEnhancedTiers where !failedEnhancedTiers.contains(tier) {
-                guard let url = tier.bundledURL else { continue }
+                guard let url = tier.installedURL else { continue }
                 if let gpu = load(url, useGPU: true, flashAttention: true)
                         ?? load(url, useGPU: true, flashAttention: false) {
                     context = gpu

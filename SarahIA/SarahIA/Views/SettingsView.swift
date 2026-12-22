@@ -1053,6 +1053,7 @@ private struct SettingsCapabilityTile: View {
 
 @available(iOS 15.0, *)
 struct ConnectionsSettingsView: View {
+    @AppStorage(LAMModules.pianoKey) private var pianoEnabled = true
     @ObservedObject private var watch = SarahWatchBridge.shared
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -1083,12 +1084,14 @@ struct ConnectionsSettingsView: View {
                                            icon: "airpodspro", tint: .cyan, actionable: true)
                 }
                 .buttonStyle(.plain)
-                NavigationLink(destination: PianoBluetoothPicker()) {
-                    SettingsCapabilityTile(title: "Clavier MIDI", detail: "Jumeler un clavier Bluetooth pour Piano Live",
-                                           icon: "pianokeys", tint: .purple, actionable: true)
+                if pianoEnabled {
+                    NavigationLink(destination: PianoBluetoothPicker()) {
+                        SettingsCapabilityTile(title: "Clavier MIDI", detail: "Jumeler un clavier Bluetooth pour Piano Live",
+                                               icon: "pianokeys", tint: .purple, actionable: true)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("lam.connections.piano-midi")
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("lam.connections.piano-midi")
             }
 
             Text("Sur l’ordinateur")
@@ -1953,7 +1956,7 @@ private struct TranslationEngineSettingsCard: View {
                 .font(.headline)
                 .foregroundColor(.white)
 
-            Text("Hébreu ⇄ français, gratuit, avec ou sans Internet. La voix utilise le Whisper déjà intégré à Sarah ; la traduction utilise le pack hors ligne de Google Traduction.")
+            Text("Hébreu ⇄ français. Pour traduire hors ligne, installe le pack vocal de Sarah Engine et les langues de Google Traduction.")
                 .font(.footnote)
                 .foregroundColor(Color.white.opacity(0.54))
 
@@ -2009,6 +2012,7 @@ private struct SarahEngineSettingsView: View {
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 16) {
+                    LAMModuleControls()
                     Button {
                         showInstaller = true
                     } label: {

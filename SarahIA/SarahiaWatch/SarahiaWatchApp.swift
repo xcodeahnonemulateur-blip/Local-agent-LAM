@@ -132,7 +132,9 @@ struct WatchHomeView: View {
     @FocusState private var crownFocused: Bool
 
     @State private var path: [WatchHomeRoute] = []
-    @State private var cards = WatchHomeCard.allCases
+    @State private var cards = WatchHomeCard.allCases.filter {
+        $0 != .piano || SarahiaWatchLink.savedPianoEnabled
+    }
     @State private var crownPosition = 0.0
     @State private var firstAppearance = true
     @State private var editing = false
@@ -179,7 +181,7 @@ struct WatchHomeView: View {
             .focusable()
             .focused($crownFocused)
             .digitalCrownRotation(
-                $crownPosition, from: 0.0, through: Double(WatchHomeCard.allCases.count - 1), by: 1.0,
+                $crownPosition, from: 0.0, through: Double(cards.count - 1), by: 1.0,
                 sensitivity: .medium, isContinuous: true, isHapticFeedbackEnabled: true
             )
             .navigationBarHidden(true)
@@ -201,6 +203,7 @@ struct WatchHomeView: View {
             .sheet(isPresented: $editing, onDismiss: { crownFocused = path.isEmpty }) {
                 WatchHomeOrderEditor(cards: cards) { order in
                     let selected = cards[selectedIndex]
+                    guard Set(order) == Set(cards) else { return }
                     savedOrder = WatchHomeCard.encode(order)
                     cards = order
                     crownPosition = Double(order.firstIndex(of: selected) ?? 0)
@@ -210,10 +213,17 @@ struct WatchHomeView: View {
                 switch route {
                 case .card(.translate): WatchListeningView(mode: .translate)
                 case .card(.voice): WatchListeningView(mode: .voice)
-                case .card(.piano): WatchPianoView()
+                case .card(.piano):
+                    if link.pianoEnabled { WatchPianoView() }
                 case .agents: WatchAgentsView()
                 }
             }
+        }
+        .onChange(of: link.pianoEnabled) { _, enabled in
+            editing = false
+            if !enabled && path.contains(.card(.piano)) { path.removeAll() }
+            refreshOrder(keepingSelection: true)
+            crownFocused = path.isEmpty
         }
         .tint(.white)
     }
@@ -290,11 +300,12 @@ struct WatchHomeView: View {
         let selection = keepingSelection ? cards[selectedIndex] : nil
         cards = WatchHomeCard.ordered(manual: savedOrder, usage: [
             .translate: translateUses, .voice: voiceUses, .piano: pianoUses
-        ])
+        ]).filter { $0 != .piano || link.pianoEnabled }
         crownPosition = Double(selection.flatMap { cards.firstIndex(of: $0) } ?? 0)
     }
 
     private func open(_ card: WatchHomeCard) {
+        guard card != .piano || link.pianoEnabled else { return }
         // Count launches only, not Crown movement, finger swipes, or menu previews.
         switch card {
         case .translate: if translateUses < Int.max { translateUses += 1 }
@@ -884,6 +895,17 @@ private struct WatchAgentsView: View {
 /// WatchConnectivity transporte les blocs PCM mono 16 kHz en temps réel.
 /// La capture est indépendante de l'écran; le transport peut être suspendu par watchOS.
 final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
+    private static let pianoKey = "lam.modules.piano.v1"
+    static var savedPianoEnabled: Bool { UserDefaults.standard.object(forKey: pianoKey) as? Bool ?? true }
+    @Published private(set) var pianoEnabled = SarahiaWatchLink.savedPianoEnabled
+
+    private func applyModuleSettings(_ values: [String: Any]) {
+        guard let enabled = values[Self.pianoKey] as? Bool else { return }
+        UserDefaults.standard.set(enabled, forKey: Self.pianoKey)
+        if !enabled { stopPiano() }
+        if pianoEnabled != enabled { pianoEnabled = enabled }
+    }
+
     let pianoNotes = PassthroughSubject<[Int], Never>()
     @Published private(set) var pianoReady = false
     @Published private(set) var pianoExercise = WatchPianoExercise.sample
@@ -979,7 +1001,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     func beginPiano() {
-        guard pianoID == nil else { return }
+        guard pianoEnabled, pianoID == nil else { return }
         pianoRunning = true
         pianoPacket = 0
         pianoExercise = .sample
@@ -988,7 +1010,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     func connectPiano() {
-        guard let id = pianoID, pianoRequest == nil else { return }
+        guard pianoEnabled, let id = pianoID, pianoRequest == nil else { return }
         pianoReady = false
         let session = WCSession.default
         guard session.activationState == .activated, session.isReachable else {
@@ -1003,6 +1025,7 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
                 guard let self, self.pianoID == id, self.pianoRequest == request else { return }
                 self.pianoRequest = nil
                 guard reply["accepted"] as? Bool == true else {
+                    self.applyModuleSettings(reply)
                     self.pianoStatus = "Piano indisponible sur cet iPhone"
                     return
                 }
@@ -1772,11 +1795,13 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
 
     func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String : Any]) {
         SarahWatchPushRelay.store(applicationContext)
+        DispatchQueue.main.async { self.applyModuleSettings(applicationContext) }
     }
 
     func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState,
                  error: Error?) {
         DispatchQueue.main.async {
+            if state == .activated { self.applyModuleSettings(session.receivedApplicationContext) }
             self.reachable = state == .activated && session.isReachable
             if self.reachable { self.connectPiano() }
             SarahWatchPushRelay.store(session.receivedApplicationContext)
@@ -1854,6 +1879,8 @@ final class SarahiaWatchLink: NSObject, ObservableObject, WCSessionDelegate {
     func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
         DispatchQueue.main.async {
             switch message["type"] as? String {
+            case "lam.modules":
+                self.applyModuleSettings(message)
             case "piano.status", "piano.notes", "piano.expired":
                 self.receivePiano(message)
             case "iphone.start":

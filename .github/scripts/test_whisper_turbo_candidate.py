@@ -5,7 +5,7 @@ import unittest
 
 root = Path(__file__).resolve().parents[2]
 src = (root / "SarahIA/SarahIA/Services/LiveSpeechTranslationPipeline.swift").read_text()
-package = (root / ".github/workflows/lam-testflight-1226.yml").read_text()
+package = (root / ".github/workflows/lam-testflight-1254.yml").read_text()
 turbo = "ggml-large-v3-turbo-q5_0"
 small = "ggml-small-q5_1"
 
@@ -36,17 +36,19 @@ class WhisperFamiliesTests(unittest.TestCase):
         self.assertIn("return runInference(audio, language: language)", src)
         self.assertIn("params.translate = false", src)
 
-    def test_three_pinned_models_are_packaged(self):
-        download = (root / ".github/scripts/stage_whisper_variants.sh").read_text()
-        self.assertIn("394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2", download)
-        self.assertIn("ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb", download)
-        self.assertLess(download.index("shasum"), download.index("mv -f"))
-        build = re.search(r"(?m)^\s+LAM_BUILD_NUMBER: '(\d+)'$", package)
-        self.assertIsNotNone(build)
-        self.assertIn(f"branches: [ci/lam-native-testflight-{build.group(1)}]", package)
-        for model in (turbo, small, "ggml-base"):
-            self.assertIn(f"WhisperModels/{model}.bin", package)
-        self.assertLess(package.index("stage_whisper_variants.sh"), package.index("ipa-entries.txt"))
+    def test_models_are_delivered_after_install(self):
+        installer = (root / "SarahIA/SarahIA/ContentView.swift").read_text()
+        for name in (turbo, small, "ggml-base-q5_1"):
+            self.assertIn(name + ".bin", installer)
+        self.assertIn("digest == asset.sha", installer)
+        self.assertIn("394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2", installer)
+        self.assertIn("ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb", installer)
+        for workflow in (package, (root / "codemagic.yaml").read_text()):
+            self.assertNotIn("stage_whisper_variants.sh", workflow)
+            self.assertNotIn("LAM_LEGACY_MODEL", workflow)
+            self.assertNotIn("WhisperModels/ggml-", workflow)
+            self.assertIn("--pack-only", workflow)
+            self.assertIn("WhisperModels/OpenAI-Whisper-MIT.txt", workflow)
 
 
 if __name__ == "__main__":

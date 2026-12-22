@@ -12,6 +12,7 @@ import ImageIO
 /// déplacer la barre de saisie. Le mode vocal reste indépendant de cette vue.
 @available(iOS 16.2, *)
 public struct ChatScreenView: View {
+    @AppStorage(LAMModules.visionKey) private var visionEnabled = true
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var viewModel: ChatViewModel
@@ -131,21 +132,21 @@ public struct ChatScreenView: View {
         ZStack {
             modernBackground
 
-            // Le bureau est toujours présent (préparé dès l'ouverture de l'app) : le bouton Vision
-            // l'affiche instantanément. Il occupe tout l'écran, y compris sous les boutons du haut
-            // et sous la barre de saisie, qui sont posés par-dessus.
-            BureauOvaleView(viewModel: viewModel, isVisible: viewModel.isShowingBureau) { owner in
-                guard !isShowingLiveTranslation, !isShowingAgentChat else { return }
-                agentChatDesktop = owner
-                keyboard.dismiss()
-                isShowingAgentChat = true
+            // Do not construct or preload the 3D scene when Vision is off.
+            if visionEnabled {
+                BureauOvaleView(viewModel: viewModel, isVisible: viewModel.isShowingBureau) { owner in
+                    guard !isShowingLiveTranslation, !isShowingAgentChat else { return }
+                    agentChatDesktop = owner
+                    keyboard.dismiss()
+                    isShowingAgentChat = true
+                }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .ignoresSafeArea()
+                    .accessibilityIdentifier("sarah.vision.bureau")
+                    .opacity(viewModel.isShowingBureau ? 1 : 0)
+                    .accessibilityHidden(!viewModel.isShowingBureau)
+                    .allowsHitTesting(viewModel.isShowingBureau)
             }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .ignoresSafeArea()
-                .accessibilityIdentifier("sarah.vision.bureau")
-                .opacity(viewModel.isShowingBureau ? 1 : 0)
-                .accessibilityHidden(!viewModel.isShowingBureau)
-                .allowsHitTesting(viewModel.isShowingBureau)
 
             VStack(spacing: 0) {
                 topBar
@@ -292,6 +293,15 @@ public struct ChatScreenView: View {
         .onReceive(NotificationCenter.default.publisher(for: .lamStudioChatAttachmentQueued)) { _ in
             presentPinnedStudioAttachment()
         }
+        .onChange(of: visionEnabled) { enabled in
+            if enabled {
+                viewModel.bureauAgentChatStore.prepareIfNeeded()
+                viewModel.enterOfficeVisit()
+            } else {
+                isShowingAgentChat = false
+                viewModel.leaveDisabledOffice()
+            }
+        }
         .onAppear(perform: presentPinnedStudioAttachment)
         .onChange(of: viewModel.isTyping) { if !$0 { presentPinnedStudioAttachment() } }
         .onReceive(NotificationCenter.default.publisher(for: .sarahPresentLiveTranslation)) { notice in
@@ -312,8 +322,12 @@ public struct ChatScreenView: View {
             viewModel.enterOfficeVisit()
         }
         .onAppear {
-            viewModel.bureauAgentChatStore.prepareIfNeeded()
-            viewModel.enterOfficeVisit()
+            if visionEnabled {
+                viewModel.bureauAgentChatStore.prepareIfNeeded()
+                viewModel.enterOfficeVisit()
+            } else {
+                viewModel.leaveDisabledOffice()
+            }
             if LiveTranslationSession.shared.isActive && LiveTranslationSession.shared.microphoneSource == .watch && !isShowingLiveTranslation {
                 presentContinuousTranslation()
             }
@@ -556,16 +570,18 @@ public struct ChatScreenView: View {
             }
 
             HStack(spacing: 8) {
-                LAMHomeChrome.mode(
-                    "Vision",
-                    icon: "eye.fill",
-                    selected: viewModel.isShowingBureau,
-                    onDarkCanvas: viewModel.isShowingBureau
-                ) {
-                    HapticService.shared.buttonTap()
-                    selectMode(showBureau: true)
+                if visionEnabled {
+                    LAMHomeChrome.mode(
+                        "Vision",
+                        icon: "eye.fill",
+                        selected: viewModel.isShowingBureau,
+                        onDarkCanvas: viewModel.isShowingBureau
+                    ) {
+                        HapticService.shared.buttonTap()
+                        selectMode(showBureau: true)
+                    }
+                    .accessibilityIdentifier("sarah.mode.vision")
                 }
-                .accessibilityIdentifier("sarah.mode.vision")
 
                 LAMHomeChrome.mode(
                     "Chat",
@@ -592,6 +608,7 @@ public struct ChatScreenView: View {
     }
 
     private func selectMode(showBureau: Bool) {
+        guard !showBureau || visionEnabled else { return }
         guard viewModel.isShowingBureau != showBureau else { return }
         if showBureau { keyboard.dismiss() }
         // The existing office instance stays mounted, including meeting state.

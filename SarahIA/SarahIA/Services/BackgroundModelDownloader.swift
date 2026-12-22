@@ -68,9 +68,7 @@ public final class BackgroundModelDownloader: NSObject {
            let legacy = localModelURL, hasGGUFHeader(legacy) {
             return legacy
         }
-        // The signed universal IPA carries this small model for the legacy UI.
-        // Chat and Bureau can also use it offline while the recommended pack
-        // is missing, without downloading anything or marking that pack installed.
+        // Reuse a verified compact download if one exists on this device.
         return LegacyBundledModel.locate()
     }
 

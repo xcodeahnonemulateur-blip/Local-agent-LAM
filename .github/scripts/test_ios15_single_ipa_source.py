@@ -13,8 +13,11 @@ legacy = read(APP / "Views/LAMLegacyHomeView.swift")
 class LegacyBootstrap(unittest.TestCase):
     def test_existing_entry_selects_ui_before_hosting(self):
         startup = read(APP / "SarahIAApp.swift")
-        self.assertIn("if #available(iOS 16.2, *) {\n            hostingController = UIHostingController(rootView: ContentView())", startup)
-        self.assertIn("hostingController = UIHostingController(rootView: LAMLegacyHomeView())", startup)
+        modern, legacy_branch = startup.split("if #available(iOS 16.2, *) {\n            let home = ContentView(", 1)[1].split("} else {", 1)
+        self.assertIn("UIHostingController(rootView: LAMAppearanceRoot", modern)
+        self.assertIn("LAMStudioIncomingHost(content: home)", modern)
+        self.assertIn("let home = LAMLegacyHomeView(showsAppearanceOnLaunch:", legacy_branch)
+        self.assertIn("LAMStudioIncomingHost(content: home)", legacy_branch)
         self.assertNotIn("@main", legacy)
         proj = read(ROOT / "SarahIA/SarahIA.xcodeproj/project.pbxproj")
         self.assertIn("/* LAMLegacyHomeView.swift in Sources */", proj)
@@ -41,11 +44,10 @@ class LegacyBootstrap(unittest.TestCase):
         self.assertLess(rotation.index("if #available(iOS 16.0, *)"), rotation.index("requestGeometryUpdate"))
         self.assertIn("UIViewController.attemptRotationToDeviceOrientation()", rotation)
 
-    def test_legacy_has_a_signed_bundle_asset_not_a_download(self):
-        self.assertIn('folder = "LegacyModels"', legacy)
-        self.assertIn('basename = "qwen2.5-0.5b-instruct-q2_k"', legacy)
-        self.assertIn("bundle.url(forResource:", legacy)
-        self.assertIn("Data([0x47, 0x47, 0x55, 0x46])", legacy)
+    def test_legacy_uses_the_shared_pack(self):
+        self.assertIn('SarahEnginePackInstaller.chatURL', legacy)
+        self.assertIn('SarahEnginePackInstaller.compactFallbackURL', legacy)
+        self.assertNotIn('folder = "LegacyModels"', legacy)
         for not_legacy in ("URLSession", "download", "NavigationStack", "PhotosPicker"):
             code = "\n".join(line for line in legacy.splitlines() if not line.lstrip().startswith("//"))
             self.assertNotIn(not_legacy, code)
@@ -63,7 +65,7 @@ class LegacyBootstrap(unittest.TestCase):
         self.assertIn("session.startPhone(voiceEnabled: readsTranslation)", view)
         self.assertIn("if session.isActive { session.stop() }", view)
         self.assertIn("item.attribution", view)
-        self.assertIn("guard current.isActive, current.microphoneSource == .watch", legacy)
+        self.assertIn("guard fromWatchNotice || (current.isActive && current.microphoneSource == .watch)", legacy)
         self.assertNotIn(".onAppear", view)
         self.assertNotIn(".onDisappear", view)
 

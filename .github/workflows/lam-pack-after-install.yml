@@ -1,0 +1,24 @@
+name: Vérifier le pack après installation
+on:
+  push:
+    branches: [fix/lam-pack-after-install]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Syntaxe Swift et tests du pack sans téléchargement des modèles
+        run: |
+          set -euo pipefail
+          swift --version
+          swiftc -frontend -parse SarahIA/SarahIA/{ContentView,Models/AgentType,ViewModels/ChatViewModel,Services/{WhisperService,LiveSpeechTranslationPipeline,BackgroundModelDownloader,SarahWatchBridge},Views/{ChatScreenView,SettingsView,LAMLegacyHomeView}}.swift
+          swiftc -frontend -parse SarahIA/SarahiaWatch/SarahiaWatchApp.swift
+          for name in lam_module_visibility lam_first_chat_quick_start lam_watch_carousel lam_pack_plan check_universal_lam_ipa lam_device_model_selection lam_ios15_pack_entry live_whisper_bootstrap whisper_turbo_candidate chat_model_readiness lam_background_model_install; do
+            python3 ".github/scripts/test_${name}.py"
+          done

@@ -219,3 +219,10 @@
 "Limite atteinte. Tu peux réessayer après :" = "Límite alcanzado. Puedes volver a intentarlo en:";
 "Ton brouillon est conservé." = "Tu borrador está guardado.";
 "Le serveur a bloqué les signalements de cette installation. Ton brouillon est conservé." = "El servidor ha bloqueado los informes de esta instalación. Tu borrador está guardado.";
+"pack.Pack de conversation et de voix" = "Paquete de chat y voz";
+"pack.Les fichiers du pack sont vérifiés et installés." = "Los archivos del paquete se han verificado e instalado.";
+"pack.Le pack télécharge la conversation et la voix adaptées à ton appareil. Le téléchargement continue en arrière-plan. Les fichiers sont vérifiés avant utilisation." = "El paquete descarga modelos de chat y voz para tu dispositivo. La descarga continúa en segundo plano. Los archivos se verifican antes de usarlos.";
+"Modules" = "Módulos";
+"Vision · Bureau 3D" = "Vision · Oficina 3D";
+"Piano Live" = "Piano Live";
+"Les modules désactivés sont masqués. Tu peux les réactiver ici sans perdre tes données." = "Los módulos desactivados se ocultan. Puedes reactivarlos aquí sin perder tus datos.";

@@ -6,7 +6,7 @@ import Combine
 #endif
 
 /// Local speech-to-text powered by OpenAI Whisper model weights through whisper.cpp.
-/// The model is bundled with the IPA and inference stays on-device.
+/// The voice pack is verified after download and inference stays on-device.
 @available(iOS 13.0, *)
 public final class WhisperService: ObservableObject {
     public static let shared = WhisperService()
@@ -373,11 +373,7 @@ public final class WhisperService: ObservableObject {
     private func ensureModelLoaded() throws {
         if context != nil { return }
 
-        guard let modelURL = SarahEnginePackInstaller.speechURL ?? Bundle.main.url(
-            forResource: "ggml-base",
-            withExtension: "bin",
-            subdirectory: "WhisperModels"
-        ) else {
+        guard let modelURL = SarahEnginePackInstaller.speechURL else {
             throw NSError(
                 domain: "SarahIA.Whisper",
                 code: 1,

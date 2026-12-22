@@ -761,6 +761,8 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
     static let standardChat = Asset(name: "qwen2.5-1.5b-instruct-q4_k_m.gguf", size: 1117320736, sha: "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e")
     static let liteSpeech = Asset(name: "ggml-base-q5_1.bin", size: 59707625, sha: "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898")
     static let standardSpeech = Asset(name: "ggml-small-q5_1.bin", size: 190085487, sha: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb")
+    static let legacyChat = Asset(name: "qwen2.5-0.5b-instruct-q2_k.gguf", size: 415182688, sha: "9ee36184e616dfc76df4f5dd66f908dbde6979524ae36e6cefb67f532f798cb8")
+    static let turboSpeech = Asset(name: "ggml-large-v3-turbo-q5_0.bin", size: 574041195, sha: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2")
     static var memory: UInt64 { ProcessInfo.processInfo.physicalMemory }
     static let deviceIdentifier: String = {
         #if targetEnvironment(simulator)
@@ -849,35 +851,54 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
         return min(safe, deviceProfile?.contextTokens ?? safe)
     }
     static var packLabel: String {
-        let mode = tier == "Legacy" ? SarahPackCopy.text("Intégré") : (tier == "Lite" ? SarahPackCopy.text("Léger") : (tier == "Performance" ? "Performance" : SarahPackCopy.text("Optimisé")))
+        let mode = usesSmallDownload ? SarahPackCopy.text("Léger") : (tier == "Performance" ? "Performance" : SarahPackCopy.text("Optimisé"))
         return detectedDeviceName + " · " + mode
     }
     static var textModelStatus: String {
-        if bundledLiteChatURL != nil { return SarahPackCopy.text("0,5B · ultra-léger intégré") }
         let label = usesSmallDownload ? SarahPackCopy.text("0,5B · léger") : SarahPackCopy.text("1,5B · optimisé")
         return chatURL != nil ? SarahPackCopy.format("%@ · installé", label) : SarahPackCopy.format("%@ · à installer", label)
     }
-    static var bundledLiteChatURL: URL? {
-        guard tier == "Legacy" else { return nil }
-        return LegacyBundledModel.locate()
-    }
     private static var usesSmallDownload: Bool { tier == "Legacy" || tier == "Lite" }
-    static var bundledSpeechURL: URL? {
-        Bundle.main.url(forResource: "ggml-base", withExtension: "bin", subdirectory: "WhisperModels")
+
+    // Base is required for dictation, CPU fallback and screen-off operation.
+    // Pick at most one extra GPU model. Never change the plan with thermal state.
+    static func plan(identifier: String, memory: UInt64, enhanced: Bool) -> [Asset] {
+        let profile = packTier(identifier: identifier, memory: memory)
+        let chat = profile == "Legacy" ? legacyChat : (profile == "Lite" ? liteChat : standardChat)
+        var assets = [chat, liteSpeech]
+        if enhanced, profile != "Legacy",
+           let extra = LiveWhisperTranscriber.enhancement(for: identifier) {
+            assets.append(extra)
+        }
+        return assets
     }
-    static var recommended: [Asset] {
-        [usesSmallDownload ? liteChat : standardChat]
-    }
+    static let recommended: [Asset] = {
+        if #available(iOS 16.2, *) {
+            return plan(identifier: deviceIdentifier, memory: memory, enhanced: true)
+        }
+        return plan(identifier: deviceIdentifier, memory: memory, enhanced: false)
+    }()
     private static func downloadURL(for asset: Asset) -> URL? {
+        // These two files are absent from the GitHub release. Pin the exact
+        // upstream revisions previously verified by the packaging scripts.
+        if asset.name == legacyChat.name {
+            return URL(string: "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/6dd44a1fb35d11b5d1b28902876ce3cc9e882d0e/" + asset.name)
+        }
+        if asset.name == turboSpeech.name {
+            return URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/fb5ed9369c26eaf08392504d8446da431e0fffb9/" + asset.name)
+        }
         if asset.name == standardChat.name, let profile = deviceProfile {
             return URL(string: profile.chatURL)
         }
         return URL(string: release + asset.name)
     }
-    // Official Qwen mirrors, pinned to files with the same byte count and SHA-256.
+    // Official mirrors, pinned to files with the same byte count and SHA-256.
     private static func backupURL(for asset: Asset) -> URL? {
         let path: String
         switch asset.name {
+        case liteSpeech.name, standardSpeech.name:
+            let revision = asset.name == liteSpeech.name ? "f281eb45af861ab5e5297d23694b7d46e090c02c" : "fb5ed9369c26eaf08392504d8446da431e0fffb9"
+            return URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/" + revision + "/" + asset.name)
         case liteChat.name:
             path = "Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/"
         case standardChat.name:
@@ -906,11 +927,13 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
         }
         return url
     }
-    static var chatURL: URL? { bundledLiteChatURL ?? installed(recommended[0]) }
-    static var speechURL: URL? { bundledSpeechURL ?? installed(liteSpeech) ?? installed(standardSpeech) }
-    static var ready: Bool { chatURL != nil }
+    static var chatURL: URL? { installed(recommended[0]) }
+    static var compactFallbackURL: URL? { installed(legacyChat) }
+    static var speechURL: URL? { installed(liteSpeech) }
+    static var smallSpeechURL: URL? { installed(standardSpeech) }
+    static var turboSpeechURL: URL? { installed(turboSpeech) }
+    static var ready: Bool { recommended.allSatisfy { installed($0) != nil } }
     static var downloadBytes: Int64 {
-        if bundledLiteChatURL != nil { return 0 }
         return recommended.filter { installed($0) == nil }.reduce(0) { $0 + $1.size }
     }
     @Published private(set) var isInstalled = SarahEnginePackInstaller.ready
@@ -1045,7 +1068,7 @@ final class SarahEnginePackInstaller: NSObject, ObservableObject, URLSessionDown
     private static func asset(for task: URLSessionTask) -> Asset? {
         let description = task.taskDescription?.split(separator: "|").first.map(String.init)
         let name = description ?? task.originalRequest?.url?.lastPathComponent
-        return [liteChat, standardChat, liteSpeech, standardSpeech].first { $0.name == name }
+        return recommended.first { $0.name == name }
     }
 
     private static func prepareDirectory() throws {
@@ -1857,7 +1880,7 @@ struct SarahEngineInstallerView: View {
 
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Text(engine.isInstalled ? packText("Modèle prêt") : packText("Modèle de conversation"))
+                        Text(engine.isInstalled ? packText("Modèle prêt") : packText("Pack de conversation et de voix"))
                             .font(.subheadline.weight(.semibold))
                         Spacer()
                         Text(percentLabel).monospacedDigit().font(.subheadline.weight(.semibold))
@@ -1873,6 +1896,7 @@ struct SarahEngineInstallerView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(LAMInterfaceColors.card, in: RoundedRectangle(cornerRadius: 16))
 
+                LAMModuleControls()
                 LAMAppearanceChoice(title: "Apparence") {
                     if engine.isInstalled || engine.isInstalling { dismiss() }
                 }
@@ -1904,7 +1928,7 @@ struct SarahEngineInstallerView: View {
                         .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                 }
                 if more {
-                    Text(packText("Le téléchargement utilise le Wi-Fi ou tes données mobiles quand tu touches Installer. Il continue quand tu changes d’app. La barre atteint 100 % seulement quand le fichier a été vérifié et que le modèle est prêt."))
+                    Text(packText("Le pack télécharge la conversation et la voix adaptées à ton appareil. Le téléchargement continue en arrière-plan. Les fichiers sont vérifiés avant utilisation."))
                         .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
             }
@@ -1918,9 +1942,7 @@ struct SarahEngineInstallerView: View {
 
     private var details: String {
         if engine.isInstalled {
-            return SarahEnginePackInstaller.bundledLiteChatURL != nil
-                ? packText("Intégré à cette version. Aucun téléchargement nécessaire.")
-                : packText("Le fichier est vérifié et installé sur ton iPhone.")
+            return packText("Les fichiers du pack sont vérifiés et installés.")
         }
         if engine.transferredBytes > 0 && engine.isInstalling && percent < 99 {
             let bytes = ByteCountFormatter.string(fromByteCount: engine.transferredBytes, countStyle: .file)
@@ -1938,5 +1960,38 @@ struct SarahEngineInstallerView: View {
             .padding(.horizontal, 10).padding(.vertical, 12)
             .frame(maxWidth: .infinity, minHeight: 48)
             .background(pink, in: RoundedRectangle(cornerRadius: 14))
+    }
+}
+
+
+/// The pack and Settings edit the same persistent choices. No model or user
+/// data belongs solely to these two interface modules.
+@available(iOS 15.0, *)
+struct LAMModuleControls: View {
+    @AppStorage(LAMModules.visionKey) private var vision = true
+    @AppStorage(LAMModules.pianoKey) private var piano = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Modules").font(.headline).accessibilityAddTraits(.isHeader)
+            Toggle(isOn: $vision) {
+                Label("Vision · Bureau 3D", systemImage: "eye")
+            }
+            .accessibilityIdentifier("lam.modules.vision")
+            Divider()
+            Toggle(isOn: Binding(get: { piano }, set: { value in
+                piano = value
+                SarahWatchBridge.shared.setPianoEnabled(value)
+            })) {
+                Label("Piano Live", systemImage: "pianokeys")
+            }
+            .accessibilityIdentifier("lam.modules.piano")
+            Text("Les modules désactivés sont masqués. Tu peux les réactiver ici sans perdre tes données.")
+                .font(.footnote).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(LAMInterfaceColors.ink)
+        .padding(15)
+        .background(LAMInterfaceColors.card, in: RoundedRectangle(cornerRadius: 16))
     }
 }

@@ -45,6 +45,30 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
 
     @objc private func phoneDidBecomeActive(_ notification: Notification) {
         resumePendingNotification()
+        syncPianoPreference()
+    }
+
+    func setPianoEnabled(_ enabled: Bool) {
+        if !enabled { pianoInput.stop() }
+        syncPianoPreference()
+    }
+
+    private func syncPianoPreference() {
+        guard WCSession.isSupported() else { return }
+        let session = WCSession.default
+        guard session.activationState == .activated, session.isPaired, session.isWatchAppInstalled else { return }
+        // Merge with the existing relay context. Unlike a transient message,
+        // this also reaches a watch that was not reachable during the edit.
+        var context = session.applicationContext
+        let enabled = LAMModules.piano
+        if (context[LAMModules.pianoKey] as? Bool) != enabled {
+            context[LAMModules.pianoKey] = enabled
+            try? session.updateApplicationContext(context)
+        }
+        if session.isReachable {
+            session.sendMessage(["type": "lam.modules", LAMModules.pianoKey: enabled],
+                                replyHandler: nil, errorHandler: nil)
+        }
     }
 
     private func updateStatus(_ session: WCSession) {
@@ -52,6 +76,7 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
         DispatchQueue.main.async {
             self.isWatchInstalled = installed
             self.isWatchReachable = installed && session.isReachable
+            if installed { self.syncPianoPreference() }
         }
     }
 
@@ -163,6 +188,10 @@ final class SarahWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
         let type = message["type"] as? String
         if type == "piano.start" {
             DispatchQueue.main.async {
+                guard LAMModules.piano else {
+                    replyHandler(["accepted": false, LAMModules.pianoKey: false])
+                    return
+                }
                 guard let tokenText = message["pianoID"] as? String,
                       let token = UUID(uuidString: tokenText) else { replyHandler(["accepted": false]); return }
                 replyHandler(self.pianoInput.start(token, session: session))

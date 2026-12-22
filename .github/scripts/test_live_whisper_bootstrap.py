@@ -7,13 +7,11 @@ SOURCE = (ROOT / "SarahIA/SarahIA/Services/LiveSpeechTranslationPipeline.swift")
 
 
 class TranslateLiveWhisperBootstrapTests(unittest.TestCase):
-    def test_archive_model_is_preferred_over_optional_pack(self):
-        candidates = SOURCE.split("private static var modelCandidates: [URL]", 1)[1]
-        candidates = candidates.split("static var isAvailable", 1)[0]
-        self.assertIn('subdirectory: "WhisperModels"', SOURCE)
-        self.assertIn('let bundled = WeightTier.base.bundledURL', candidates)
-        self.assertIn('bundled == nil ? SarahEnginePackInstaller.speechURL : nil', candidates)
-        self.assertIn("return [bundled, installed]", candidates)
+    def test_voice_models_come_from_verified_pack(self):
+        self.assertNotIn('subdirectory: "WhisperModels"', SOURCE)
+        self.assertIn('WeightTier.base.installedURL', SOURCE)
+        for name in ("speechURL", "smallSpeechURL", "turboSpeechURL"):
+            self.assertIn("SarahEnginePackInstaller." + name, SOURCE)
 
     def test_next_candidate_when_init_fails(self):
         loader = SOURCE.split("private func loadIfNeeded() -> Bool", 1)[1]

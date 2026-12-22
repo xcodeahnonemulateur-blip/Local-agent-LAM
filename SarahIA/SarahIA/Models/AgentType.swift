@@ -243,6 +243,17 @@ public enum AgentType: String, CaseIterable, Identifiable, Codable {
     #endif
 }
 
+/// Absent keys keep the previous experience on existing installations.
+enum LAMModules {
+    static let visionKey = "lam.modules.vision.v1"
+    static let pianoKey = "lam.modules.piano.v1"
+    static func enabled(_ key: String, in defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: key) as? Bool ?? true
+    }
+    static var vision: Bool { enabled(visionKey) }
+    static var piano: Bool { enabled(pianoKey) }
+}
+
 /// Shared first-chat help. It is intentionally answered without starting a model.
 enum LAMChatQuickStart {
     static let question = "Qu’est-ce que tu sais faire ?"
@@ -282,7 +293,9 @@ enum LAMChatQuickStart {
             features.append("• Studios : crée la maquette d’un site ou importe ta propre vidéo pour préparer un doublage ou une voix off.")
         }
         features += [
-            "• Apple Watch compatible : retrouve Translate Live sur la montre. Pour Piano Live, jumelle d’abord un clavier Bluetooth MIDI sur l’iPhone.",
+            LAMModules.piano
+                ? "• Apple Watch compatible : retrouve Translate Live sur la montre. Pour Piano Live, jumelle d’abord un clavier Bluetooth MIDI sur l’iPhone."
+                : "• Apple Watch compatible : retrouve Translate Live sur la montre.",
             "• Signalement : si le geste est activé, secoue l’iPhone, décris le bug et vérifie la capture. Le rapport est partagé quand tu appuies sur « Envoyer »."
         ]
         return [

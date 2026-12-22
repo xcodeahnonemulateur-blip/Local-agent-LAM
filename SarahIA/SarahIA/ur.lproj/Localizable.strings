@@ -219,3 +219,10 @@
 "Limite atteinte. Tu peux réessayer après :" = "حد پوری ہو گئی۔ دوبارہ کوشش کرنے کا وقت:";
 "Ton brouillon est conservé." = "آپ کا مسودہ محفوظ ہے۔";
 "Le serveur a bloqué les signalements de cette installation. Ton brouillon est conservé." = "سرور نے اس انسٹالیشن سے رپورٹ بھیجنے پر پابندی لگا دی ہے۔ آپ کا مسودہ محفوظ ہے۔";
+"pack.Pack de conversation et de voix" = "چیٹ اور آواز کا پیک";
+"pack.Les fichiers du pack sont vérifiés et installés." = "پیک کی فائلوں کی تصدیق اور تنصیب مکمل ہو گئی ہے۔";
+"pack.Le pack télécharge la conversation et la voix adaptées à ton appareil. Le téléchargement continue en arrière-plan. Les fichiers sont vérifiés avant utilisation." = "اس پیک میں آپ کے آلے کے لیے موزوں چیٹ اور آواز کے ماڈل ڈاؤن لوڈ ہوتے ہیں۔ ڈاؤن لوڈ پس منظر میں جاری رہتا ہے۔ استعمال سے پہلے فائلوں کی تصدیق کی جاتی ہے۔";
+"Modules" = "ماڈیولز";
+"Vision · Bureau 3D" = "Vision · تھری ڈی دفتر";
+"Piano Live" = "Piano Live";
+"Les modules désactivés sont masqués. Tu peux les réactiver ici sans perdre tes données." = "غیر فعال ماڈیول چھپ جاتے ہیں۔ انہیں یہاں اپنا ڈیٹا کھوئے بغیر دوبارہ فعال کریں۔";

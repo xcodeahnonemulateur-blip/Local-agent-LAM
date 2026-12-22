@@ -374,7 +374,16 @@ public final class ChatViewModel: ObservableObject {
     var officeVisitActive = false
     @Published private(set) var officeMeetingEnd: Date?
 
+    func leaveDisabledOffice() {
+        isShowingBureau = false
+        officeVisitActive = false
+        officeMeetingEnd = nil
+        if let pending = bureauWebsiteRequest { finishWebsiteHandoff(pending.messageID) }
+        if bureauAgentCall?.remote == false { bureauAgentCall = nil }
+    }
+
     func enterOfficeVisit() {
+        guard LAMModules.vision else { return }
         guard !officeVisitActive else { return }
         officeVisitActive = true
         let now = Date()
@@ -1449,11 +1458,17 @@ public final class ChatViewModel: ObservableObject {
         // Le même parcours sert aussi à reprendre et améliorer la dernière maquette créée.
         if opensWebsite {
             bureauAgentCall = nil
-            isShowingBureau = true
+            isShowingBureau = LAMModules.vision
             let isRefinement = WebsiteBrief.isRefinementRequest(text)
                 && VAICodeEngine.shared.currentWebProjectHTML() != nil
             websiteBuildRequest = WebsiteBuildRequest(instruction: text, isRefinement: isRefinement)
-            bureauWebsiteRequest = BureauWebsiteRequest(messageID: userMessage.id, text: text)
+            if isShowingBureau {
+                bureauWebsiteRequest = BureauWebsiteRequest(messageID: userMessage.id, text: text)
+            } else {
+                // With no scene there is no animation to complete the handoff.
+                bureauWebsiteRequest = nil
+                isShowingWebsiteBuilder = true
+            }
             withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
                 activeAgent = .esther
             }

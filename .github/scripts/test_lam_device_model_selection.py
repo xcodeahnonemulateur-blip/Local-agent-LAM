@@ -32,13 +32,14 @@ class DeviceModelSelection(unittest.TestCase):
         self.assertIn("deviceNames[identifier] != nil, memory >=", body)
         self.assertIn('identifier.hasPrefix("iPhone9,")', body)
         self.assertIn('memory >= 5_200_000_000 else { return "Lite" }', body)
-        self.assertIn('[usesSmallDownload ? liteChat : standardChat]', content)
+        self.assertIn('profile == "Lite" ? liteChat : standardChat', content)
 
-    def test_lite_uses_signed_bundle_before_download(self):
-        self.assertIn('guard tier == "Legacy" else { return nil }', content)
-        self.assertIn('return LegacyBundledModel.locate()', content)
-        self.assertIn('bundledLiteChatURL ?? installed(recommended[0])', content)
-        self.assertIn('static var ready: Bool { chatURL != nil }', content)
+    def test_download_plan_uses_one_chat_and_required_voice_files(self):
+        self.assertIn('profile == "Legacy" ? legacyChat', content)
+        self.assertIn('var assets = [chat, liteSpeech]', content)
+        self.assertIn('LiveWhisperTranscriber.enhancement(for: identifier)', content)
+        self.assertIn('recommended.allSatisfy { installed($0) != nil }', content)
+        self.assertIn('recommended.filter { installed($0) == nil }', content)
         self.assertIn('guard (!isInstalling || restoring), !Self.ready else { return }', content)
         self.assertIn('if let pack = SarahEnginePackInstaller.chatURL', downloader)
         self.assertIn('modelURL.lastPathComponent == LegacyBundledModel.basename + ".gguf"', runtime)
