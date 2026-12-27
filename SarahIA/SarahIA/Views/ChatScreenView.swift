@@ -148,11 +148,21 @@ public struct ChatScreenView: View {
                 .allowsHitTesting(viewModel.isShowingBureau)
 
             VStack(spacing: 0) {
-                topBar
-                    .padding(.top, 6)
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 8)
+                if !viewModel.isAvatarCallExpanded {
+                    topBar
+                        .padding(.top, 6)
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 8)
+                }
 
+                if viewModel.isAvatarCallActive {
+                    LAMAvatarCallView(viewModel: viewModel)
+                        .frame(maxWidth: .infinity,
+                               maxHeight: viewModel.isAvatarCallExpanded ? .infinity : 180)
+                        .zIndex(1)
+                }
+
+                Group {
                 if viewModel.isCodingHandoffActive && !viewModel.isShowingBureau {
                     HStack {
                         Label("Raphaël · Développement", systemImage: "chevron.left.forwardslash.chevron.right")
@@ -231,14 +241,22 @@ public struct ChatScreenView: View {
                     .frame(maxWidth: readingColumnWidth, maxHeight: .infinity)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+                }
+                .frame(height: viewModel.isAvatarCallExpanded ? 0 : nil)
+                .clipped()
+                .opacity(viewModel.isAvatarCallExpanded ? 0 : 1)
+                .allowsHitTesting(!viewModel.isAvatarCallExpanded)
+                .accessibilityHidden(viewModel.isAvatarCallExpanded)
             }
             // La barre reste disponible pendant le brief, y compris dans Vision.
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            composerDock
-                .frame(maxWidth: readingColumnWidth)
-                .frame(maxWidth: .infinity)
+            if !viewModel.isAvatarCallExpanded {
+                composerDock
+                    .frame(maxWidth: readingColumnWidth)
+                    .frame(maxWidth: .infinity)
+            }
         }
         .photosPicker(
             isPresented: $isShowingPhotoPicker,
@@ -550,9 +568,24 @@ public struct ChatScreenView: View {
                 }
                 .accessibilityIdentifier("sarah.menu.button")
                 Spacer()
-                Color.clear
-                    .frame(width: 44, height: 44)
-                    .accessibilityHidden(true)
+                if viewModel.isAvatarCallActive {
+                    Color.clear.frame(width: 44, height: 44)
+                        .accessibilityHidden(true)
+                } else {
+                    Button {
+                        keyboard.dismiss()
+                        viewModel.beginAvatarCall()
+                    } label: {
+                        Image(systemName: "phone.fill")
+                            .font(.system(size: 19, weight: .semibold))
+                            .foregroundColor(.white)
+                            .frame(width: 44, height: 44)
+                            .background(LAMInterfaceColors.rose, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Appeler " + viewModel.activeAgent.displayName)
+                    .accessibilityIdentifier("lam.avatar.call.start")
+                }
             }
 
             HStack(spacing: 8) {
@@ -580,6 +613,7 @@ public struct ChatScreenView: View {
             }
         }
             if viewModel.isContinuousConversationActive &&
+               !viewModel.isAvatarCallActive &&
                !viewModel.isShowingVoiceOrbModal &&
                !isShowingLiveTranslation &&
                !viewModel.isDrawerOpen {

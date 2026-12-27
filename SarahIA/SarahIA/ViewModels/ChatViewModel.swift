@@ -296,6 +296,10 @@ public final class ChatViewModel: ObservableObject {
     @Published public var isMicRunning: Bool = false
     @Published public var isContinuousConversationActive: Bool = false
     @Published public var isVoiceMicrophoneMuted: Bool = false
+    @Published private(set) var isAvatarCallActive = false
+    @Published var isAvatarCallExpanded = false
+    @Published var avatarPiPError = false
+    lazy var avatarPiP = LAMAvatarPictureInPicture()
     
     // MARK: - Navigation, Studio VAI Coding & Voice Orb
     @Published var isShowingBureau = false
@@ -956,9 +960,46 @@ public final class ChatViewModel: ObservableObject {
         }
     }
 
+    // The phone button starts one continuous session with the selected agent.
+    // Presentations (chat, full screen and AVKit PiP) never start it again.
+    func beginAvatarCall() {
+        guard UIApplication.shared.applicationState == .active,
+              !LiveTranslationSession.shared.isActive else { return }
+        guard !isAvatarCallActive else { return }
+        isShowingVoiceOrbModal = false
+        isAvatarCallExpanded = false
+        avatarPiPError = false
+        isAvatarCallActive = true
+        if !isContinuousConversationActive { startVoiceConversation() }
+    }
+
+    /// The system may start PiP just after entering the background.
+    /// Give that transition a bounded grace period, then release the mic
+    /// if AVKit did not actually open a window. Old callbacks cannot end a new call.
+    func handleAvatarCallBackground() {
+        guard isAvatarCallActive, isContinuousConversationActive else { return }
+        if avatarPiP.isActive { return }
+        guard avatarPiP.hasConfiguredSource else {
+            stopVoiceConversation()
+            return
+        }
+        let generation = voiceSessionGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self, self.voiceSessionGeneration == generation,
+                  self.isAvatarCallActive,
+                  UIApplication.shared.applicationState == .background,
+                  !self.avatarPiP.isActive else { return }
+            self.stopVoiceConversation()
+        }
+    }
+
     // Called only by the explicit voice buttons, never by navigation.
     func requestVoiceModeFromButton() {
         guard !LiveTranslationSession.shared.isActive else { return }
+        if isAvatarCallActive {
+            isAvatarCallExpanded = true
+            return
+        }
         if !isContinuousConversationActive {
             didRequestVoiceStart = true
         }
@@ -1088,6 +1129,12 @@ public final class ChatViewModel: ObservableObject {
     /// Cette méthode doit être appelée à chaque fermeture de l'écran vocal,
     /// même si Sarah est en train de parler et que le micro est déjà arrêté.
     public func stopVoiceConversation(stopSpeech: Bool = true) {
+        if isAvatarCallActive {
+            isAvatarCallActive = false
+            isAvatarCallExpanded = false
+            avatarPiPError = false
+            avatarPiP.stop()
+        }
         didRequestVoiceStart = false
         isContinuousConversationActive = false
         voiceSessionGeneration = UUID()

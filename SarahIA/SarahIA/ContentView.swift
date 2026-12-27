@@ -220,13 +220,15 @@ public struct ContentView: View {
                 TranslationEngine.shared.prepareOfflinePacks(for: ["he", "fr", "en"])
             }
         }
-        // La voix continue fonctionne dans le mini-orbe tant que l'application
-        // reste au premier plan. En arrière-plan on rend le micro à iOS.
+        // Only a deliberate avatar call with a native PiP window may keep
+        // its audio session when leaving LAM. The ordinary voice mode still stops.
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
             didRequestVoiceTestFromSettings = false
             didRequestTranslationFromSettings = false
             viewModel.isShowingVoiceOrbModal = false
-            if viewModel.isContinuousConversationActive {
+            if viewModel.isAvatarCallActive {
+                viewModel.handleAvatarCallBackground()
+            } else if viewModel.isContinuousConversationActive {
                 viewModel.stopVoiceConversation()
             }
         }

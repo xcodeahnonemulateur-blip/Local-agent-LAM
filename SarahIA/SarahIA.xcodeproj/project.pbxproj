@@ -78,6 +78,7 @@
 		A1B2C3D40001000100000075 /* MultiAgentVoiceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000075 /* MultiAgentVoiceManager.swift */; };
 		A1B2C3D40001000100000076 /* MultiAgentOrbView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000076 /* MultiAgentOrbView.swift */; };
 		A1B2C3D40001000100000077 /* VoiceOrbModalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000077 /* VoiceOrbModalView.swift */; };
+		E7A110CA1100000000000001 /* LAMAvatarCallView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7A110CA1100000000000002 /* LAMAvatarCallView.swift */; };
 		A1B2C3D40001000100000078 /* VAICodingStudioView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000078 /* VAICodingStudioView.swift */; };
 		A1B2C3D40001000100000079 /* CommonStyles.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000079 /* CommonStyles.swift */; };
 		A1B2C3D40001000100000080 /* DeviceCapabilityProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000080 /* DeviceCapabilityProfile.swift */; };
@@ -209,6 +210,7 @@ D1000000000000000000000D /* PBXContainerItemProxy */ = {isa = PBXContainerItemPr
 		A1B2C3D40002000100000075 /* MultiAgentVoiceManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MultiAgentVoiceManager.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000076 /* MultiAgentOrbView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MultiAgentOrbView.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000077 /* VoiceOrbModalView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceOrbModalView.swift; sourceTree = "<group>"; };
+		E7A110CA1100000000000002 /* LAMAvatarCallView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LAMAvatarCallView.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000078 /* VAICodingStudioView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VAICodingStudioView.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000079 /* CommonStyles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommonStyles.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000080 /* DeviceCapabilityProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceCapabilityProfile.swift; sourceTree = "<group>"; };
@@ -383,6 +385,7 @@ D10000000000000000000006 /* SarahWatchBridge.swift */,
 			children = (
 				A1B2C3D40002000100000076 /* MultiAgentOrbView.swift */,
 				A1B2C3D40002000100000077 /* VoiceOrbModalView.swift */,
+				E7A110CA1100000000000002 /* LAMAvatarCallView.swift */,
 				A1B2C3D40002000100000078 /* VAICodingStudioView.swift */,
 				A1B2C3D40002000100000079 /* CommonStyles.swift */,
 				A1B2C3D40002000100000007 /* ChatBubbleView.swift */,
@@ -615,6 +618,7 @@ D1000000000000000000000A /* Sources Watch */ = {isa = PBXSourcesBuildPhase; buil
 				A1B2C3D40001000100000075 /* MultiAgentVoiceManager.swift in Sources */,
 				A1B2C3D40001000100000076 /* MultiAgentOrbView.swift in Sources */,
 				A1B2C3D40001000100000077 /* VoiceOrbModalView.swift in Sources */,
+				E7A110CA1100000000000001 /* LAMAvatarCallView.swift in Sources */,
 				A1B2C3D40001000100000078 /* VAICodingStudioView.swift in Sources */,
 				A1B2C3D40001000100000079 /* CommonStyles.swift in Sources */,
 				A1B2C3D40001000100000080 /* DeviceCapabilityProfile.swift in Sources */,
